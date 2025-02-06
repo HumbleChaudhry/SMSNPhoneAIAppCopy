@@ -8,7 +8,7 @@
   - [x] Login screen (`app/(auth)/login.tsx`)
   - [x] Register screen (`app/(auth)/register.tsx`)
 - [ ] Authentication context and services
-  - [ ] Supabase client setup
+  - [x] Supabase client setup
   - [ ] Auth context provider
   - [ ] Auth service implementation
 
