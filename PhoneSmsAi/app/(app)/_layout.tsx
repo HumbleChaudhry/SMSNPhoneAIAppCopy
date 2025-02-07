@@ -35,14 +35,6 @@ export default function AppLayout() {
         tabBarInactiveTintColor: 'gray',
       }}
     >
-      {/* Hidden route for redirection */}
-      <Tabs.Screen
-        name="index"
-        options={{
-          href: null,
-        }}
-      />
-
       {/* Main tabs */}
       <Tabs.Screen
         name="dashboard"
@@ -51,9 +43,6 @@ export default function AppLayout() {
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="apps" size={size} color={color} />
           ),
-          tabBarStyle: isRouteActive('dashboard')
-            ? undefined
-            : { display: 'none' },
         }}
       />
       <Tabs.Screen
@@ -67,9 +56,6 @@ export default function AppLayout() {
               color={color}
             />
           ),
-          tabBarStyle: isRouteActive('clients')
-            ? undefined
-            : { display: 'none' },
         }}
       />
       <Tabs.Screen
@@ -83,9 +69,6 @@ export default function AppLayout() {
               color={color}
             />
           ),
-          tabBarStyle: isRouteActive('messages')
-            ? undefined
-            : { display: 'none' },
         }}
       />
       <Tabs.Screen
@@ -95,9 +78,6 @@ export default function AppLayout() {
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="robot" size={size} color={color} />
           ),
-          tabBarStyle: isRouteActive('generators')
-            ? undefined
-            : { display: 'none' },
         }}
       />
       <Tabs.Screen
@@ -107,9 +87,6 @@ export default function AppLayout() {
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="cog" size={size} color={color} />
           ),
-          tabBarStyle: isRouteActive('settings')
-            ? undefined
-            : { display: 'none' },
         }}
       />
 
@@ -117,8 +94,8 @@ export default function AppLayout() {
       <Tabs.Screen
         name="company"
         options={{
-          href: null,
           tabBarButton: () => null,
+          headerShown: false,
         }}
       />
     </Tabs>
