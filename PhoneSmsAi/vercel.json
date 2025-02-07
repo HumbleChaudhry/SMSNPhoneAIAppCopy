@@ -23,10 +23,5 @@
         "Access-Control-Allow-Origin": "*"
       }
     }
-  ],
-  "env": {
-    "EXPO_PUBLIC_TWILIO_ACCOUNT_SID": "@expo_public_twilio_account_sid",
-    "EXPO_PUBLIC_TWILIO_AUTH_TOKEN": "@expo_public_twilio_auth_token",
-    "EXPO_PUBLIC_TWILIO_PHONE_NUMBER": "@expo_public_twilio_phone_number"
-  }
+  ]
 }
