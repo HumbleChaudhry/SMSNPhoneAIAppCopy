@@ -13,8 +13,8 @@ import {
   useTheme,
 } from 'react-native-paper';
 import { router } from 'expo-router';
-import { useClients } from '../../contexts/ClientContext';
-import { useCompany } from '../../contexts/CompanyContext';
+import { useClients } from '../../../contexts/ClientContext';
+import { useCompany } from '../../../contexts/CompanyContext';
 
 export default function ClientsScreen() {
   const theme = useTheme();
@@ -121,7 +121,7 @@ export default function ClientsScreen() {
             <Text style={styles.emptyStateText}>No clients found</Text>
             <Button
               mode="contained"
-              onPress={() => router.push('/clients/add')}
+              onPress={() => router.push('/clients/new')}
               style={styles.addButton}
             >
               Add Your First Client
@@ -157,7 +157,7 @@ export default function ClientsScreen() {
       <FAB
         icon="plus"
         style={styles.fab}
-        onPress={() => router.push('/clients/add')}
+        onPress={() => router.push('/clients/new')}
       />
 
       <Portal>
