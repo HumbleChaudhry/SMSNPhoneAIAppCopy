@@ -140,7 +140,12 @@ export default function ClientDetailScreen() {
         <Button
           mode="contained"
           icon="message"
-          onPress={() => router.push(`/clients/${client.id}/message`)}
+          onPress={() =>
+            router.push({
+              pathname: '/(app)/messages',
+              params: { clientId: client.id },
+            })
+          }
           style={styles.actionButton}
         >
           Send Message
@@ -148,7 +153,12 @@ export default function ClientDetailScreen() {
         <Button
           mode="contained"
           icon="robot"
-          onPress={() => router.push(`/clients/${client.id}/generator`)}
+          onPress={() =>
+            router.push({
+              pathname: '/(app)/generators',
+              params: { clientId: client.id },
+            })
+          }
           style={styles.actionButton}
         >
           Create Generator
