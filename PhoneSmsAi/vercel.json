@@ -8,20 +8,15 @@
   ],
   "routes": [
     {
-      "src": "/api/webhook/(.*)",
-      "dest": "/api/webhook/$1",
-      "methods": ["POST"],
+      "src": "/api/sms/send",
+      "dest": "/api/sms/send.ts",
+      "methods": ["POST", "OPTIONS"],
       "headers": {
-        "Access-Control-Allow-Origin": "*"
-      }
-    },
-    {
-      "src": "/api/sms/(.*)",
-      "dest": "/api/sms/$1",
-      "methods": ["POST"],
-      "headers": {
-        "Access-Control-Allow-Origin": "*"
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization"
       }
     }
-  ]
+  ],
+  "public": true
 }
