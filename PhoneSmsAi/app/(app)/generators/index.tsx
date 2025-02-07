@@ -13,7 +13,7 @@ import {
   Chip,
   IconButton,
 } from 'react-native-paper';
-import { useClients } from '../../contexts/ClientContext';
+import { useClients } from '../../../contexts/ClientContext';
 
 interface Generator {
   id: string;
