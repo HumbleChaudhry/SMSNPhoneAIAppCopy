@@ -175,6 +175,7 @@ Current tasks:
 
    - ✅ Configure Twilio client with credentials
    - [ ] Set up Express server for webhooks
+   - [ ] Fix build dependencies
    - [ ] Deploy webhook server
    - [ ] Test message sending and receiving
    - [ ] Set up message status updates
