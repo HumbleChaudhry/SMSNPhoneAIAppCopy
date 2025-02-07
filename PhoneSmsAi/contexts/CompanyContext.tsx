@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useAuth } from './AuthContext';
-import { router } from 'expo-router';
+import { router, usePathname } from 'expo-router';
 
 interface Company {
   id: string;
@@ -29,6 +29,7 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
   const [company, setCompany] = useState<Company | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const pathname = usePathname();
 
   const fetchCompany = async () => {
     try {
@@ -47,18 +48,23 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
         .single();
 
       if (dbError) {
-        // Check if the error is because the table doesn't exist
+        // Handle the specific "no rows" error gracefully
+        if (dbError.code === 'PGRST116') {
+          // No company found, but this is an expected state
+          setCompany(null);
+          // Only redirect if we're not already on the registration page
+          if (!pathname?.includes('/company/register')) {
+            router.replace('/(app)/company/register');
+          }
+          return;
+        }
+
+        // Handle other database errors
         if (dbError.code === '42P01') {
           setError('Database setup required. Please contact support.');
           return;
         }
         throw dbError;
-      }
-
-      if (!data) {
-        // No company found, redirect to company registration
-        router.replace('/(app)/company/register');
-        return;
       }
 
       setCompany(data);

@@ -44,14 +44,13 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       setLoading(true);
       setError(null);
 
-      // Don't fetch if company is still loading or there's a company error
+      // Don't fetch if company is still loading
       if (companyLoading) return;
-      if (companyError) {
-        setError(companyError);
-        return;
-      }
+
+      // If there's no company, clear clients and return without error
       if (!company) {
         setClients([]);
+        setLoading(false);
         return;
       }
 
