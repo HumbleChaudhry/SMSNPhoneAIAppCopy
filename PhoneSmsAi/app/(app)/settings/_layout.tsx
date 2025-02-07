@@ -20,6 +20,12 @@ export default function SettingsLayout() {
           title: 'Settings',
         }}
       />
+      <Stack.Screen
+        name="twilio-test"
+        options={{
+          title: 'Test Twilio',
+        }}
+      />
     </Stack>
   );
 }
