@@ -10,11 +10,15 @@ import {
   Dialog,
   Button,
   IconButton,
+  useTheme,
 } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useClients } from '../../contexts/ClientContext';
+import { useCompany } from '../../contexts/CompanyContext';
 
 export default function ClientsScreen() {
+  const theme = useTheme();
+  const { company } = useCompany();
   const {
     clients,
     loading,
@@ -59,7 +63,8 @@ export default function ClientsScreen() {
   if (loading && !refreshing) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" />
+        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <Text style={styles.loadingText}>Loading clients...</Text>
       </View>
     );
   }
@@ -67,8 +72,31 @@ export default function ClientsScreen() {
   if (error) {
     return (
       <View style={styles.centered}>
-        <Text>Error: {error}</Text>
-        <Button onPress={refreshClients}>Retry</Button>
+        <Text style={styles.errorText}>Error: {error}</Text>
+        <Button
+          mode="contained"
+          onPress={refreshClients}
+          style={styles.retryButton}
+        >
+          Retry
+        </Button>
+      </View>
+    );
+  }
+
+  if (!company) {
+    return (
+      <View style={styles.centered}>
+        <Text style={styles.errorText}>
+          Please set up your company profile first
+        </Text>
+        <Button
+          mode="contained"
+          onPress={() => router.push('/company/register')}
+          style={styles.retryButton}
+        >
+          Set Up Company
+        </Button>
       </View>
     );
   }
@@ -90,7 +118,14 @@ export default function ClientsScreen() {
       >
         {clients.length === 0 ? (
           <View style={styles.emptyState}>
-            <Text>No clients found</Text>
+            <Text style={styles.emptyStateText}>No clients found</Text>
+            <Button
+              mode="contained"
+              onPress={() => router.push('/clients/add')}
+              style={styles.addButton}
+            >
+              Add Your First Client
+            </Button>
           </View>
         ) : (
           clients.map((client) => (
@@ -165,12 +200,35 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 16,
+  },
+  errorText: {
+    fontSize: 16,
+    textAlign: 'center',
+    marginBottom: 20,
+    color: 'rgba(0, 0, 0, 0.6)',
+  },
+  retryButton: {
+    minWidth: 120,
   },
   emptyState: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+    minHeight: 200,
+  },
+  emptyStateText: {
+    fontSize: 16,
+    marginBottom: 20,
+    color: 'rgba(0, 0, 0, 0.6)',
+  },
+  addButton: {
+    minWidth: 200,
   },
   itemActions: {
     flexDirection: 'row',

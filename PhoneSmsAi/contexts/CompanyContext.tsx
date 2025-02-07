@@ -32,7 +32,13 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
 
   const fetchCompany = async () => {
     try {
-      if (!user) return;
+      setLoading(true);
+      setError(null);
+
+      if (!user) {
+        setCompany(null);
+        return;
+      }
 
       const { data, error: dbError } = await supabase
         .from('companies')
@@ -40,7 +46,14 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
         .eq('owner_id', user.id)
         .single();
 
-      if (dbError) throw dbError;
+      if (dbError) {
+        // Check if the error is because the table doesn't exist
+        if (dbError.code === '42P01') {
+          setError('Database setup required. Please contact support.');
+          return;
+        }
+        throw dbError;
+      }
 
       if (!data) {
         // No company found, redirect to company registration
@@ -49,9 +62,9 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
       }
 
       setCompany(data);
-      setError(null);
-    } catch (err) {
+    } catch (err: any) {
       setError(err.message);
+      console.error('Error fetching company:', err);
     } finally {
       setLoading(false);
     }
@@ -59,6 +72,7 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
 
   const updateCompany = async (data: Partial<Company>) => {
     try {
+      setError(null);
       if (!company) throw new Error('No company found');
 
       const { error: dbError } = await supabase
@@ -69,9 +83,9 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
       if (dbError) throw dbError;
 
       setCompany((prev) => ({ ...prev!, ...data }));
-      setError(null);
-    } catch (err) {
+    } catch (err: any) {
       setError(err.message);
+      console.error('Error updating company:', err);
       throw err;
     }
   };

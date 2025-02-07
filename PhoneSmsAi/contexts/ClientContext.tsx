@@ -30,14 +30,30 @@ interface ClientContextType {
 const ClientContext = createContext<ClientContextType | undefined>(undefined);
 
 export function ClientProvider({ children }: { children: React.ReactNode }) {
-  const { company } = useCompany();
+  const {
+    company,
+    loading: companyLoading,
+    error: companyError,
+  } = useCompany();
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchClients = async () => {
     try {
-      if (!company) return;
+      setLoading(true);
+      setError(null);
+
+      // Don't fetch if company is still loading or there's a company error
+      if (companyLoading) return;
+      if (companyError) {
+        setError(companyError);
+        return;
+      }
+      if (!company) {
+        setClients([]);
+        return;
+      }
 
       const { data, error: dbError } = await supabase
         .from('clients')
@@ -45,12 +61,19 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
         .eq('company_id', company.id)
         .order('name');
 
-      if (dbError) throw dbError;
+      if (dbError) {
+        // Check if the error is because the table doesn't exist
+        if (dbError.code === '42P01') {
+          setError('Database setup required. Please contact support.');
+          return;
+        }
+        throw dbError;
+      }
 
       setClients(data || []);
-      setError(null);
-    } catch (err) {
+    } catch (err: any) {
       setError(err.message);
+      console.error('Error fetching clients:', err);
     } finally {
       setLoading(false);
     }
@@ -58,6 +81,7 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
 
   const addClient = async (data: Omit<Client, 'id'>) => {
     try {
+      setError(null);
       if (!company) throw new Error('No company found');
 
       const { error: dbError } = await supabase.from('clients').insert([
@@ -70,14 +94,16 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       if (dbError) throw dbError;
 
       await fetchClients();
-    } catch (err) {
+    } catch (err: any) {
       setError(err.message);
+      console.error('Error adding client:', err);
       throw err;
     }
   };
 
   const updateClient = async (id: string, data: Partial<Client>) => {
     try {
+      setError(null);
       const { error: dbError } = await supabase
         .from('clients')
         .update(data)
@@ -90,14 +116,16 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
           client.id === id ? { ...client, ...data } : client
         )
       );
-    } catch (err) {
+    } catch (err: any) {
       setError(err.message);
+      console.error('Error updating client:', err);
       throw err;
     }
   };
 
   const deleteClient = async (id: string) => {
     try {
+      setError(null);
       const { error: dbError } = await supabase
         .from('clients')
         .delete()
@@ -106,14 +134,16 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       if (dbError) throw dbError;
 
       setClients((prev) => prev.filter((client) => client.id !== id));
-    } catch (err) {
+    } catch (err: any) {
       setError(err.message);
+      console.error('Error deleting client:', err);
       throw err;
     }
   };
 
   const searchClients = async (query: string) => {
     try {
+      setError(null);
       if (!company) return;
 
       const { data, error: dbError } = await supabase
@@ -128,22 +158,20 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
       if (dbError) throw dbError;
 
       setClients(data || []);
-      setError(null);
-    } catch (err) {
+    } catch (err: any) {
       setError(err.message);
+      console.error('Error searching clients:', err);
     }
   };
 
   useEffect(() => {
-    if (company) {
-      fetchClients();
-    }
-  }, [company]);
+    fetchClients();
+  }, [company, companyLoading, companyError]);
 
   const value = {
     clients,
-    loading,
-    error,
+    loading: loading || companyLoading,
+    error: error || companyError,
     refreshClients: fetchClients,
     addClient,
     updateClient,
