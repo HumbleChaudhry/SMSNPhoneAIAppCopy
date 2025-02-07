@@ -23,24 +23,30 @@ export default function CompanyRegistrationScreen() {
       return;
     }
 
+    if (!user?.id) {
+      setError('You must be logged in to register a company');
+      return;
+    }
+
     setLoading(true);
     try {
-      const { error: dbError } = await supabase.from('companies').insert([
-        {
-          name: formData.name,
-          phone: formData.phone,
-          address: formData.address,
-          business_hours: formData.businessHours,
-          service_area: formData.serviceArea,
-          owner_id: user?.id,
-        },
-      ]);
+      const { error: dbError } = await supabase.from('companies').insert({
+        name: formData.name,
+        phone: formData.phone,
+        address: formData.address,
+        business_hours: formData.businessHours,
+        service_area: formData.serviceArea,
+        owner_id: user.id,
+        subscription_tier: 'free',
+        settings: {},
+      });
 
       if (dbError) throw dbError;
 
       router.replace('/(app)/dashboard');
-    } catch (err) {
-      setError(err.message);
+    } catch (err: any) {
+      console.error('Error registering company:', err);
+      setError(err.message || 'Failed to register company');
     } finally {
       setLoading(false);
     }
