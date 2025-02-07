@@ -2,26 +2,50 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ViewStyle } from 'react-native';
 
 export default function AppLayout() {
   const { user } = useAuth();
 
   if (!user) return null;
 
+  // Define the tab bar style outside the options for proper typing
+  const getTabBarStyle = ({
+    route,
+  }: {
+    route: { name: string };
+  }): ViewStyle => {
+    const hideOnScreens = ['index', 'company'];
+    return hideOnScreens.some((screen) => route.name.includes(screen))
+      ? { display: 'none' }
+      : { display: 'flex' };
+  };
+
   return (
     <Tabs
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: '#007AFF',
         tabBarInactiveTintColor: 'gray',
-      }}
+        tabBarStyle: getTabBarStyle({ route }),
+      })}
     >
+      <Tabs.Screen
+        name="index"
+        options={{
+          href: null,
+        }}
+      />
       <Tabs.Screen
         name="dashboard"
         options={{
           title: 'Dashboard',
           tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="apps" size={size} color={color} />
+            <MaterialCommunityIcons
+              name="view-dashboard"
+              size={size}
+              color={color}
+            />
           ),
         }}
       />

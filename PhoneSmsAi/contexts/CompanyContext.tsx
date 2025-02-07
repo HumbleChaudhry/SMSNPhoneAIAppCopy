@@ -48,22 +48,18 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
         .single();
 
       if (dbError) {
-        // Handle the specific "no rows" error gracefully
         if (dbError.code === 'PGRST116') {
-          // No company found, but this is an expected state
           setCompany(null);
-          // Only redirect if we're not already on the registration page and if we're mounted
-          if (!pathname?.includes('/clients/company/register') && pathname) {
-            try {
-              router.push('/(app)/clients/company/register');
-            } catch (err) {
-              console.warn('Navigation failed:', err);
-            }
+          // Only redirect to company registration if we're on the clients screen
+          if (
+            pathname?.startsWith('/(app)/clients') &&
+            !pathname?.includes('/company/register')
+          ) {
+            router.push('/(app)/clients/company/register');
           }
           return;
         }
 
-        // Handle other database errors
         if (dbError.code === '42P01') {
           setError('Database setup required. Please contact support.');
           return;
