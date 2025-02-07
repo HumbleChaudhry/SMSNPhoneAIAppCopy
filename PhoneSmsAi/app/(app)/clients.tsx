@@ -9,6 +9,7 @@ import {
   Portal,
   Dialog,
   Button,
+  IconButton,
 } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useClients } from '../../contexts/ClientContext';
@@ -100,21 +101,19 @@ export default function ClientsScreen() {
                 client.email || 'No email'
               }`}
               left={(props) => <List.Icon {...props} icon="account" />}
-              right={(props) => (
+              onPress={() => handleClientPress(client.id)}
+              right={() => (
                 <View style={styles.itemActions}>
-                  <List.Icon
-                    {...props}
+                  <IconButton
                     icon="pencil"
                     onPress={() => router.push(`/clients/${client.id}/edit`)}
                   />
-                  <List.Icon
-                    {...props}
+                  <IconButton
                     icon="delete"
                     onPress={() => handleDeletePress(client.id)}
                   />
                 </View>
               )}
-              onPress={() => handleClientPress(client.id)}
             />
           ))
         )}

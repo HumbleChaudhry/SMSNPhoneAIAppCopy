@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { Tabs } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -22,22 +22,21 @@ export default function AppLayout() {
         tabBarInactiveTintColor: 'gray',
       }}
     >
+      {/* Hidden route for redirection */}
       <Tabs.Screen
         name="index"
         options={{
           href: null,
         }}
       />
+
+      {/* Main tabs */}
       <Tabs.Screen
         name="dashboard"
         options={{
           title: 'Dashboard',
           tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons
-              name="view-dashboard"
-              size={size}
-              color={color}
-            />
+            <MaterialCommunityIcons name="apps" size={size} color={color} />
           ),
         }}
       />
@@ -83,6 +82,38 @@ export default function AppLayout() {
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="cog" size={size} color={color} />
           ),
+        }}
+      />
+
+      {/* Hidden routes - these will be accessed through stack navigation */}
+      <Tabs.Screen
+        name="clients/add"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="clients/[id]"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="clients/[id]/edit"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="company/register"
+        options={{
+          href: null,
+        }}
+      />
+      <Tabs.Screen
+        name="company/settings"
+        options={{
+          href: null,
         }}
       />
     </Tabs>
