@@ -22,4 +22,20 @@ export const sendSMS = async (to: string, body: string) => {
     console.error('Error sending SMS:', error);
     throw error;
   }
+};
+
+export const testTwilioSetup = async () => {
+  try {
+    // Test sending a message
+    const message = await sendSMS(
+      process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER!, // Your verified number for testing
+      'Test message from SMSnPhoneAI'
+    );
+    
+    console.log('Test message sent:', message.sid);
+    return true;
+  } catch (error) {
+    console.error('Twilio setup test failed:', error);
+    return false;
+  }
 }; 
