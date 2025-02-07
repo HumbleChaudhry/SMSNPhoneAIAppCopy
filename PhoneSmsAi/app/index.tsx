@@ -1,6 +1,8 @@
 import { Redirect } from 'expo-router';
+import { useAuth } from '../contexts/AuthContext';
 
 export default function Index() {
-  // TODO: Check authentication status and redirect accordingly
-  return <Redirect href="/(auth)" />;
+  const { user } = useAuth();
+
+  return <Redirect href={user ? '/(app)/dashboard' : '/(auth)'} />;
 }

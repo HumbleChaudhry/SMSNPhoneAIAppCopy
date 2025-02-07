@@ -7,21 +7,29 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  Alert,
 } from 'react-native';
 import { Link } from 'expo-router';
+import { useAuth } from '../../contexts/AuthContext';
 
 export default function RegisterScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const { signUp } = useAuth();
 
-  const handleRegister = () => {
-    // TODO: Implement registration functionality
+  const handleRegister = async () => {
     if (password !== confirmPassword) {
-      console.log('Passwords do not match');
+      Alert.alert('Error', 'Passwords do not match');
       return;
     }
-    console.log('Register attempt with:', { email });
+
+    try {
+      await signUp(email, password);
+      Alert.alert('Success', 'Please check your email to verify your account');
+    } catch (error: any) {
+      Alert.alert('Error', error.message);
+    }
   };
 
   return (

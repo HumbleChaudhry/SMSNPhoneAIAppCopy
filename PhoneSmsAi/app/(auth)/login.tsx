@@ -7,16 +7,22 @@ import {
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
+  Alert,
 } from 'react-native';
 import { Link } from 'expo-router';
+import { useAuth } from '../../contexts/AuthContext';
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const { signIn } = useAuth();
 
-  const handleLogin = () => {
-    // TODO: Implement login functionality
-    console.log('Login attempt with:', { email });
+  const handleLogin = async () => {
+    try {
+      await signIn(email, password);
+    } catch (error: any) {
+      Alert.alert('Error', error.message);
+    }
   };
 
   return (

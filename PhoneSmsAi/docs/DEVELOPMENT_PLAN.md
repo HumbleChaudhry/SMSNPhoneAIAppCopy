@@ -2,16 +2,16 @@
 
 ## 1. Authentication Setup (Current Phase)
 
-- [] Project setup and configuration
-- [] Basic folder structure
-- [] Authentication screens
-  - [] Create auth layout (`app/(auth)/_layout.tsx`)
-  - [] Login screen (`app/(auth)/login.tsx`)
-  - [] Register screen (`app/(auth)/register.tsx`)
-- [ ] Authentication context and services
-  - [] Supabase client setup
-  - [ ] Auth context provider
-  - [ ] Auth service implementation
+- [x] Project setup and configuration
+- [x] Basic folder structure
+- [x] Authentication screens
+  - [x] Create auth layout (`app/(auth)/_layout.tsx`)
+  - [x] Login screen (`app/(auth)/login.tsx`)
+  - [x] Register screen (`app/(auth)/register.tsx`)
+- [x] Authentication context and services
+  - [x] Supabase client setup
+  - [x] Auth context provider
+  - [x] Auth service implementation
 
 ## 2. Protected App Layout
 
