@@ -18,11 +18,5 @@
       },
       "continue": true
     }
-  ],
-  "public": true,
-  "security": {
-    "authentication": {
-      "required": false
-    }
-  }
+  ]
 }

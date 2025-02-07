@@ -1,9 +1,0 @@
-{
-  "version": 2,
-  "public": true,
-  "security": {
-    "authentication": {
-      "required": false
-    }
-  }
-}
