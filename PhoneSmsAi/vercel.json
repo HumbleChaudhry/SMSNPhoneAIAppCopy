@@ -15,14 +15,14 @@
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
         "Access-Control-Allow-Headers": "*"
-      }
+      },
+      "continue": true
     }
   ],
   "public": true,
-  "functions": {
-    "api/**/*.ts": {
-      "memory": 1024,
-      "maxDuration": 10
+  "security": {
+    "authentication": {
+      "required": false
     }
   }
 }
