@@ -40,7 +40,7 @@ export default function SettingsScreen() {
         <List.Item
           title="Test Twilio Integration"
           description="Test SMS sending capabilities"
-          left={(props) => <List.Icon {...props} icon="message-check" />}
+          left={(props) => <List.Icon {...props} icon="message-text-outline" />}
           right={(props) => <List.Icon {...props} icon="chevron-right" />}
           onPress={() => router.push('/settings/twilio-test')}
         />
