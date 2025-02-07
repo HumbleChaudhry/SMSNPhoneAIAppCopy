@@ -1,30 +1,39 @@
 export const testTwilioSetup = async () => {
   try {
-    // Use the production URL from your Vercel deployment
-    const response = await fetch('https://phone-sms-pda4jw9zv-humgts-projects.vercel.app/api/sms/send', {
+    const phoneNumber = process.env.EXPO_PUBLIC_TWILIO_TEST_PHONE_NUMBER;
+    if (!phoneNumber) {
+      throw new Error('Test phone number not configured');
+    }
+
+    console.log('Sending test to:', phoneNumber);
+
+    const response = await fetch('https://phone-sms-m9vflbf37-humgts-projects.vercel.app/api/sms/send', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       },
       body: JSON.stringify({
-        to: process.env.EXPO_PUBLIC_TWILIO_TEST_PHONE_NUMBER,
+        to: phoneNumber,
       }),
     });
 
-    // Check if response is JSON
+    // Log full response for debugging
+    console.log('Response status:', response.status);
+    console.log('Response headers:', response.headers);
+
     const contentType = response.headers.get('content-type');
     if (!contentType || !contentType.includes('application/json')) {
-      // Log the actual response for debugging
       const text = await response.text();
-      console.error('Received non-JSON response:', text);
-      throw new Error('Server returned non-JSON response');
+      console.error('Non-JSON response:', text);
+      throw new Error(`Server returned non-JSON response (${response.status}): ${text.substring(0, 100)}...`);
     }
 
     const data = await response.json();
+    console.log('Response data:', data);
     return data.success;
   } catch (error) {
-    console.error('Error testing Twilio:', error);
+    console.error('Full error details:', error);
     throw error;
   }
 }; 
