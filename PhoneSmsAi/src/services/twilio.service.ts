@@ -26,16 +26,20 @@ export const sendSMS = async (to: string, body: string) => {
 
 export const testTwilioSetup = async () => {
   try {
-    // Test sending a message
-    const message = await sendSMS(
-      process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER!, // Your verified number for testing
-      'Test message from SMSnPhoneAI'
-    );
-    
-    console.log('Test message sent:', message.sid);
-    return true;
+    const response = await fetch('https://phone-sms-qmhon7rt9-humgts-projects.vercel.app/api/sms/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        to: process.env.EXPO_PUBLIC_TWILIO_TEST_PHONE_NUMBER, // Add this to .env
+      }),
+    });
+
+    const data = await response.json();
+    return data.success;
   } catch (error) {
-    console.error('Twilio setup test failed:', error);
-    return false;
+    console.error('Error testing Twilio:', error);
+    throw error;
   }
 }; 
