@@ -34,6 +34,20 @@ export default function ClientsLayout() {
         }}
       />
       <Stack.Screen
+        name="[id]/message"
+        options={{
+          title: 'Send Message',
+          presentation: 'modal',
+        }}
+      />
+      <Stack.Screen
+        name="[id]/generator"
+        options={{
+          title: 'Create Generator',
+          presentation: 'modal',
+        }}
+      />
+      <Stack.Screen
         name="company/register"
         options={{
           title: 'Company Registration',
