@@ -53,8 +53,8 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
           // No company found, but this is an expected state
           setCompany(null);
           // Only redirect if we're not already on the registration page
-          if (!pathname?.includes('/company/register')) {
-            router.replace('/(app)/company/register');
+          if (!pathname?.includes('company-register')) {
+            router.replace('/(app)/clients/company-register');
           }
           return;
         }

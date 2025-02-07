@@ -2,22 +2,9 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { usePathname } from 'expo-router';
 
 export default function AppLayout() {
   const { user } = useAuth();
-  const pathname = usePathname();
-
-  // Helper function to determine if a tab should be active
-  const isRouteActive = (route: string) => {
-    if (route === 'clients') {
-      // Keep clients tab active for company registration
-      return (
-        pathname?.includes('clients') || pathname?.includes('company/register')
-      );
-    }
-    return pathname?.includes(route);
-  };
 
   if (!user) return null;
 
@@ -35,7 +22,6 @@ export default function AppLayout() {
         tabBarInactiveTintColor: 'gray',
       }}
     >
-      {/* Main tabs */}
       <Tabs.Screen
         name="dashboard"
         options={{
@@ -87,15 +73,6 @@ export default function AppLayout() {
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="cog" size={size} color={color} />
           ),
-        }}
-      />
-
-      {/* Hidden routes */}
-      <Tabs.Screen
-        name="company"
-        options={{
-          tabBarButton: () => null,
-          headerShown: false,
         }}
       />
     </Tabs>
