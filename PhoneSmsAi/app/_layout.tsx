@@ -2,6 +2,7 @@ import React from 'react';
 import { Stack } from 'expo-router';
 import { AuthProvider } from '../contexts/AuthContext';
 import { CompanyProvider } from '../contexts/CompanyContext';
+import { ClientProvider } from '../contexts/ClientContext';
 import { PaperProvider } from 'react-native-paper';
 
 export default function RootLayout() {
@@ -9,7 +10,9 @@ export default function RootLayout() {
     <PaperProvider>
       <AuthProvider>
         <CompanyProvider>
-          <Stack screenOptions={{ headerShown: false }} />
+          <ClientProvider>
+            <Stack screenOptions={{ headerShown: false }} />
+          </ClientProvider>
         </CompanyProvider>
       </AuthProvider>
     </PaperProvider>
