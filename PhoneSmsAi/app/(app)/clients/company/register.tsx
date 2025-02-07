@@ -4,9 +4,11 @@ import { TextInput, Button, Text, HelperText } from 'react-native-paper';
 import { router } from 'expo-router';
 import { supabase } from '../../../../lib/supabase';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { useCompany } from '../../../../contexts/CompanyContext';
 
 export default function CompanyRegistrationScreen() {
   const { user } = useAuth();
+  const { refreshCompany } = useCompany();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState({
     name: '',
@@ -43,7 +45,9 @@ export default function CompanyRegistrationScreen() {
 
       if (dbError) throw dbError;
 
-      router.replace('/(app)/dashboard');
+      await refreshCompany();
+
+      router.replace('/(app)/clients');
     } catch (err: any) {
       console.error('Error registering company:', err);
       setError(err.message || 'Failed to register company');

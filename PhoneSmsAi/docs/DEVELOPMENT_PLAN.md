@@ -33,20 +33,23 @@
 ## 3. Client Management (Current Phase)
 
 - [x] Database setup
-  - [ ] Run database migrations
-  - [ ] Set up relationships
-  - [ ] Add necessary indexes
+  - [x] Run database migrations
+  - [x] Set up relationships
+  - [x] Add necessary indexes
 - [x] Client Context
   - [x] Create ClientContext
   - [x] Implement CRUD operations
   - [x] Add search functionality
-- [x] Client UI
+- [ ] Client UI
   - [x] Client list view
   - [x] Add client form
   - [x] Edit client details
   - [x] Client search and filtering
+  - [ ] Fix company registration flow
+  - [ ] Implement client details view
+  - [ ] Add client actions (message, generate)
 - [ ] Testing Suite
-  - [ ] Set up Jest and React Native Testing Library
+  - [x] Set up Jest and React Native Testing Library
   - [ ] Write unit tests for contexts
   - [ ] Write component tests for screens
   - [ ] Write integration tests for CRUD operations
@@ -123,13 +126,15 @@
 
 ## Current Focus: Client Management and Testing
 
-1. Set up and run database migrations
-2. Implement testing infrastructure
-3. Write tests for existing components
-4. Complete client management features
+Current tasks:
+
+1. Fix company registration flow and refresh
+2. Complete client details view with actions
+3. Implement client messaging and generator creation
+4. Write tests for existing components
 
 Next immediate tasks:
 
-1. Set up bottom tab navigation with main sections
-2. Enhance dashboard with quick actions and metrics
-3. Create company profile setup flow
+1. Set up Twilio integration
+2. Implement basic SMS sending
+3. Create message templates system
