@@ -4,16 +4,33 @@ import { TextInput, Button, Text, HelperText, Chip } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useClients } from '../../../contexts/ClientContext';
 
+interface FormData {
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+  notes: string;
+  tags: string[];
+  last_contact: string | null;
+  next_contact: string | null;
+  status: 'active' | 'inactive';
+  metadata: Record<string, any>;
+}
+
 export default function AddClientScreen() {
   const { addClient, error: contextError } = useClients();
   const [loading, setLoading] = useState(false);
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<FormData>({
     name: '',
     email: '',
     phone: '',
     address: '',
     notes: '',
-    tags: [] as string[],
+    tags: [],
+    last_contact: null,
+    next_contact: null,
+    status: 'active',
+    metadata: {},
   });
   const [newTag, setNewTag] = useState('');
   const [error, setError] = useState('');
@@ -47,15 +64,9 @@ export default function AddClientScreen() {
 
     setLoading(true);
     try {
-      await addClient({
-        ...formData,
-        status: 'active',
-        metadata: {},
-        last_contact: null,
-        next_contact: null,
-      });
+      await addClient(formData);
       router.back();
-    } catch (err) {
+    } catch (err: any) {
       setError(err.message);
     } finally {
       setLoading(false);
