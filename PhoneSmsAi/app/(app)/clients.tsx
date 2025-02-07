@@ -92,7 +92,7 @@ export default function ClientsScreen() {
         </Text>
         <Button
           mode="contained"
-          onPress={() => router.push('/company/register')}
+          onPress={() => router.push('/clients/company/register')}
           style={styles.retryButton}
         >
           Set Up Company

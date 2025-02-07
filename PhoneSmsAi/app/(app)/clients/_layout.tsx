@@ -3,7 +3,17 @@ import { Stack } from 'expo-router';
 
 export default function ClientsLayout() {
   return (
-    <Stack>
+    <Stack
+      screenOptions={{
+        headerStyle: {
+          backgroundColor: '#007AFF',
+        },
+        headerTintColor: '#fff',
+        headerTitleStyle: {
+          fontWeight: 'bold',
+        },
+      }}
+    >
       <Stack.Screen
         name="index"
         options={{
@@ -18,7 +28,7 @@ export default function ClientsLayout() {
         }}
       />
       <Stack.Screen
-        name="details"
+        name="[id]"
         options={{
           title: 'Client Details',
         }}

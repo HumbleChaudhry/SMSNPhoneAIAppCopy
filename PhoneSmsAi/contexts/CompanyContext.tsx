@@ -52,9 +52,13 @@ export function CompanyProvider({ children }: { children: React.ReactNode }) {
         if (dbError.code === 'PGRST116') {
           // No company found, but this is an expected state
           setCompany(null);
-          // Only redirect if we're not already on the registration page
-          if (!pathname?.includes('/company/register')) {
-            router.push('/(app)/clients/company/register');
+          // Only redirect if we're not already on the registration page and if we're mounted
+          if (!pathname?.includes('/clients/company/register') && pathname) {
+            try {
+              router.push('/(app)/clients/company/register');
+            } catch (err) {
+              console.warn('Navigation failed:', err);
+            }
           }
           return;
         }

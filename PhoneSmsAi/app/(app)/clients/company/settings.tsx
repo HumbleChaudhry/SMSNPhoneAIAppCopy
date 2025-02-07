@@ -8,7 +8,7 @@ import {
   Portal,
   Dialog,
 } from 'react-native-paper';
-import { useCompany } from '../../../contexts/CompanyContext';
+import { useCompany } from '../../../../contexts/CompanyContext';
 
 export default function CompanySettingsScreen() {
   const { company, updateCompany, error } = useCompany();
