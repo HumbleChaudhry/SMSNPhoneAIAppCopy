@@ -160,54 +160,32 @@
 - [ ] Load testing
 - [ ] Security testing
 
-## Current Focus: SMS Management
+## Current Focus: Company Management & Navigation
 
 Current tasks:
 
-1. ✅ Create database schema for messages
+1. Implement Company Hub
 
-   - ✅ Define message structure
-   - ✅ Set up status tracking fields
-   - ✅ Add necessary indexes
-   - ✅ Create message templates table
+   - [ ] Create companies list screen
+   - [ ] Design company card component
+     - [ ] Show company stats
+     - [ ] Quick action buttons
+     - [ ] Visual metrics
+   - [ ] Add company creation flow
+   - [ ] Implement company switching
 
-2. Set up Twilio integration
+2. Navigation Structure
 
-   - ✅ Configure Twilio client with credentials
-   - ✅ Set up Express server for webhooks
-   - ✅ Fix build dependencies
-   - ✅ Deploy webhook server
-   - ✅ Test message sending and receiving
-   - ✅ Set up message status updates
+   - [ ] Set up nested navigation
+     - [ ] Company selection layer
+     - [ ] Company-specific layer
+     - [ ] Global bottom tabs
+   - [ ] Create company header with dropdown
+   - [ ] Implement company-specific tabs
+   - [ ] Add global navigation features
 
-3. Implement message composition UI
-
-   - [ ] Create message composition screen
-   - [ ] Add template selection
-   - [ ] Implement recipient selection
-   - [ ] Add scheduling options
-
-4. Add message history view
-   - Create message list view
-   - Implement message status display
-   - Add filtering and search
-   - Show message details view
-
-Next immediate tasks:
-
-1. Create message templates system
-
-   - Template CRUD operations
-   - Template categories
-   - Variable substitution
-
-2. Set up scheduling system
-
-   - Message queue implementation
-   - Scheduling interface
-   - Recurring messages
-
-3. Implement automated follow-ups
-   - Follow-up rules engine
-   - Response tracking
-   - Automated triggers
+3. Company Dashboard
+   - [ ] Design metric cards
+   - [ ] Add activity feed
+   - [ ] Create quick actions
+   - [ ] Implement real-time updates
