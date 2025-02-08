@@ -24,6 +24,7 @@ export default function MessagesLayout() {
         name="compose"
         options={{
           title: 'New Message',
+          presentation: 'modal',
         }}
       />
     </Stack>

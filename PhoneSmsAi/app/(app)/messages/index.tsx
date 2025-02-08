@@ -69,7 +69,7 @@ export default function MessagesScreen() {
       <FAB
         icon="plus"
         style={styles.fab}
-        onPress={() => router.push('/messages/compose')}
+        onPress={() => router.push('/(app)/messages/compose')}
       />
     </View>
   );
