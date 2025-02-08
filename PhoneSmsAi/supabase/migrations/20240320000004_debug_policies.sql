@@ -13,7 +13,7 @@ CREATE POLICY "Debug companies insert"
     ON companies FOR INSERT
     WITH CHECK (auth.uid() = user_id);
 
--- Add logging function
+-- Add logging function for DML operations only (no SELECT)
 CREATE OR REPLACE FUNCTION log_auth_info()
 RETURNS trigger AS $$
 BEGIN
@@ -22,8 +22,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Add trigger for logging
+-- Add trigger for logging (without SELECT)
 CREATE TRIGGER companies_auth_log
-    BEFORE INSERT OR UPDATE OR DELETE OR SELECT ON companies
+    BEFORE INSERT OR UPDATE OR DELETE ON companies
     FOR EACH STATEMENT
     EXECUTE FUNCTION log_auth_info(); 
