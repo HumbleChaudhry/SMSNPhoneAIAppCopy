@@ -35,6 +35,7 @@ interface CompanyState {
   createCompany: (data: Partial<Company>) => Promise<void>;
   updateCompany: (id: string, data: Partial<Company>) => Promise<void>;
   refreshMetrics: (companyId: string) => Promise<void>;
+  updateMetrics: (metrics: CompanyMetrics) => void;
 }
 
 export const useCompanyStore = create<CompanyState>((set, get) => ({
@@ -205,4 +206,11 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       console.error('Failed to refresh metrics:', error);
     }
   },
+
+  updateMetrics: (metrics) => 
+    set((state) => ({
+      company: state.company 
+        ? { ...state.company, metrics }
+        : null
+    })),
 })); 

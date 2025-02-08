@@ -202,7 +202,7 @@ Current tasks:
      - [x] New message shortcut
      - [x] Add client button
      - [x] Create generator link
-   - [ ] Implement real-time updates
-     - [ ] Live metric updates
-     - [ ] Activity notifications
-     - [ ] Status changes
+   - [x] Implement real-time updates
+     - [x] Live metric updates
+     - [x] Activity notifications
+     - [x] Status changes

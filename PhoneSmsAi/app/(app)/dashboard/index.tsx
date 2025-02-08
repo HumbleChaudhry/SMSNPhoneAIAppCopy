@@ -4,6 +4,7 @@ import { Text, Card, Button, useTheme } from 'react-native-paper';
 import { useAuth } from '../../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
+import { useCompanyUpdates } from '../../../src/hooks/useCompanyUpdates';
 
 // Metric Card Component
 interface MetricCardProps {
@@ -93,6 +94,9 @@ export default function DashboardScreen() {
     generatorCount: 0,
     successRate: 0,
   };
+
+  // Enable real-time updates
+  useCompanyUpdates();
 
   const QuickAction = ({ icon, title, onPress }) => (
     <Card style={styles.actionCard} onPress={onPress}>
