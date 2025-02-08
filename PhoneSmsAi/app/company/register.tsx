@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { TextInput, Button, Text } from 'react-native-paper';
+import { View, StyleSheet, ScrollView } from 'react-native';
+import { TextInput, Button, Text, Surface, useTheme } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 
 export default function CompanyRegister() {
   const router = useRouter();
+  const theme = useTheme();
   const { createCompany } = useCompanyStore();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -15,17 +16,28 @@ export default function CompanyRegister() {
     address: '',
     business_hours: '',
     service_area: '',
+    status: 'active',
+    metrics: {
+      clientCount: 0,
+      messageCount: 0,
+      generatorCount: 0,
+    },
   });
 
   const handleSubmit = async () => {
+    if (!formData.name.trim()) {
+      setError('Company name is required');
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
     try {
       await createCompany(formData);
-      // Navigate back to company select screen
       router.replace('/(auth)/company-select');
     } catch (error) {
+      console.error('Failed to create company:', error);
       setError(
         error instanceof Error ? error.message : 'Failed to create company'
       );
@@ -35,71 +47,102 @@ export default function CompanyRegister() {
   };
 
   return (
-    <View style={styles.container}>
-      <TextInput
-        label="Company Name"
-        value={formData.name}
-        onChangeText={(text) => setFormData({ ...formData, name: text })}
-        style={styles.input}
-      />
-      <TextInput
-        label="Phone"
-        value={formData.phone}
-        onChangeText={(text) => setFormData({ ...formData, phone: text })}
-        style={styles.input}
-        keyboardType="phone-pad"
-      />
-      <TextInput
-        label="Address"
-        value={formData.address}
-        onChangeText={(text) => setFormData({ ...formData, address: text })}
-        style={styles.input}
-      />
-      <TextInput
-        label="Business Hours"
-        value={formData.business_hours}
-        onChangeText={(text) =>
-          setFormData({ ...formData, business_hours: text })
-        }
-        style={styles.input}
-        placeholder="e.g., Mon-Fri 9AM-5PM"
-      />
-      <TextInput
-        label="Service Area"
-        value={formData.service_area}
-        onChangeText={(text) =>
-          setFormData({ ...formData, service_area: text })
-        }
-        style={styles.input}
-      />
-      {error && <Text style={styles.error}>{error}</Text>}
-      <Button
-        mode="contained"
-        onPress={handleSubmit}
-        loading={loading}
-        disabled={loading || !formData.name}
-        style={styles.button}
-      >
-        Create Company
-      </Button>
-    </View>
+    <ScrollView style={styles.container}>
+      <Surface style={styles.card}>
+        <Text variant="headlineMedium" style={styles.title}>
+          Register New Company
+        </Text>
+
+        <TextInput
+          label="Company Name"
+          value={formData.name}
+          onChangeText={(text) => setFormData({ ...formData, name: text })}
+          style={styles.input}
+          mode="outlined"
+        />
+
+        <TextInput
+          label="Phone"
+          value={formData.phone}
+          onChangeText={(text) => setFormData({ ...formData, phone: text })}
+          style={styles.input}
+          keyboardType="phone-pad"
+          mode="outlined"
+        />
+
+        <TextInput
+          label="Address"
+          value={formData.address}
+          onChangeText={(text) => setFormData({ ...formData, address: text })}
+          style={styles.input}
+          mode="outlined"
+          multiline
+        />
+
+        <TextInput
+          label="Business Hours"
+          value={formData.business_hours}
+          onChangeText={(text) =>
+            setFormData({ ...formData, business_hours: text })
+          }
+          style={styles.input}
+          mode="outlined"
+          placeholder="e.g., Mon-Fri 9AM-5PM"
+        />
+
+        <TextInput
+          label="Service Area"
+          value={formData.service_area}
+          onChangeText={(text) =>
+            setFormData({ ...formData, service_area: text })
+          }
+          style={styles.input}
+          mode="outlined"
+        />
+
+        {error && (
+          <Text style={[styles.error, { color: theme.colors.error }]}>
+            {error}
+          </Text>
+        )}
+
+        <Button
+          mode="contained"
+          onPress={handleSubmit}
+          loading={loading}
+          disabled={loading || !formData.name}
+          style={styles.button}
+        >
+          Create Company
+        </Button>
+      </Surface>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#f5f5f5',
+  },
+  card: {
+    margin: 16,
     padding: 16,
-    backgroundColor: '#fff',
+    borderRadius: 12,
+  },
+  title: {
+    marginBottom: 24,
+    textAlign: 'center',
   },
   input: {
     marginBottom: 16,
   },
   button: {
-    marginTop: 16,
+    marginTop: 24,
+    paddingVertical: 6,
   },
   error: {
-    color: 'red',
     marginBottom: 16,
+    textAlign: 'center',
   },
 });
