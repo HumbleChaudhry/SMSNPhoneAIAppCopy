@@ -4,14 +4,15 @@ import { useAuth } from '../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ViewStyle } from 'react-native';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
+import { CompanyHeader } from '../../src/components/CompanyHeader';
 
 export default function AppLayout() {
   const { user } = useAuth();
-  const fetchCompany = useCompanyStore((state) => state.fetchCompany);
+  const { fetchCompanies } = useCompanyStore();
 
   useEffect(() => {
     if (user) {
-      fetchCompany();
+      fetchCompanies();
     }
   }, [user]);
 
@@ -31,12 +32,16 @@ export default function AppLayout() {
 
   return (
     <Tabs
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarActiveTintColor: '#007AFF',
-        tabBarInactiveTintColor: 'gray',
-        tabBarStyle: getTabBarStyle({ route }),
-      })}
+      screenOptions={{
+        headerStyle: {
+          backgroundColor: '#007AFF',
+        },
+        headerTintColor: '#fff',
+        headerTitleStyle: {
+          fontWeight: 'bold',
+        },
+        header: () => <CompanyHeader />,
+      }}
     >
       <Tabs.Screen
         name="index"

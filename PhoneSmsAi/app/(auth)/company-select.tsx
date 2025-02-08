@@ -1,25 +1,29 @@
 import React from 'react';
 import { View, StyleSheet, ScrollView, Platform } from 'react-native';
-import { Surface, Text, Button, useTheme, FAB } from 'react-native-paper';
+import {
+  Surface,
+  Text,
+  Button,
+  useTheme,
+  FAB,
+  ActivityIndicator,
+} from 'react-native-paper';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BackHandler } from 'react-native';
+import { useCompanyStore } from '../../src/stores/CompanyStore';
 
 interface CompanyCardProps {
   name: string;
-  clientCount: number;
-  messageCount: number;
-  generatorCount: number;
+  metrics: {
+    clientCount: number;
+    messageCount: number;
+    generatorCount: number;
+  };
   onPress: () => void;
 }
 
-const CompanyCard = ({
-  name,
-  clientCount,
-  messageCount,
-  generatorCount,
-  onPress,
-}: CompanyCardProps) => {
+const CompanyCard = ({ name, metrics, onPress }: CompanyCardProps) => {
   const theme = useTheme();
 
   return (
@@ -38,7 +42,7 @@ const CompanyCard = ({
             size={24}
             color={theme.colors.primary}
           />
-          <Text variant="titleMedium">{clientCount}</Text>
+          <Text variant="titleMedium">{metrics.clientCount}</Text>
           <Text variant="bodySmall">Clients</Text>
         </View>
         <View style={styles.metric}>
@@ -47,7 +51,7 @@ const CompanyCard = ({
             size={24}
             color={theme.colors.primary}
           />
-          <Text variant="titleMedium">{messageCount}</Text>
+          <Text variant="titleMedium">{metrics.messageCount}</Text>
           <Text variant="bodySmall">Messages</Text>
         </View>
         <View style={styles.metric}>
@@ -56,28 +60,9 @@ const CompanyCard = ({
             size={24}
             color={theme.colors.primary}
           />
-          <Text variant="titleMedium">{generatorCount}</Text>
+          <Text variant="titleMedium">{metrics.generatorCount}</Text>
           <Text variant="bodySmall">Generators</Text>
         </View>
-      </View>
-
-      <View style={styles.quickActions}>
-        <Button
-          mode="outlined"
-          icon="message-plus"
-          onPress={() => {}}
-          style={styles.actionButton}
-        >
-          New Message
-        </Button>
-        <Button
-          mode="outlined"
-          icon="account-plus"
-          onPress={() => {}}
-          style={styles.actionButton}
-        >
-          Add Client
-        </Button>
       </View>
     </Surface>
   );
@@ -85,12 +70,18 @@ const CompanyCard = ({
 
 export default function CompanySelectScreen() {
   const router = useRouter();
+  const { companies, loading, error, fetchCompanies, setCompany } =
+    useCompanyStore();
+
+  // Fetch companies on mount
+  React.useEffect(() => {
+    fetchCompanies();
+  }, []);
 
   // Handle back button
   useFocusEffect(
     React.useCallback(() => {
       const onBackPress = () => {
-        // Minimize app instead of navigation
         if (Platform.OS === 'android') {
           BackHandler.exitApp();
           return true;
@@ -104,41 +95,54 @@ export default function CompanySelectScreen() {
     }, [])
   );
 
-  // Placeholder data
-  const companies = [
-    {
-      id: '1',
-      name: 'Acme Corp',
-      clientCount: 45,
-      messageCount: 128,
-      generatorCount: 3,
-    },
-    {
-      id: '2',
-      name: 'TechStart Inc',
-      clientCount: 12,
-      messageCount: 67,
-      generatorCount: 1,
-    },
-  ];
-
   const handleCompanySelect = (companyId: string) => {
-    router.push('/(app)/dashboard');
+    const selectedCompany = companies.find((c) => c.id === companyId);
+    if (selectedCompany) {
+      setCompany(selectedCompany);
+      router.replace('/(app)/dashboard');
+    }
   };
+
+  if (loading) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator size="large" />
+        <Text style={styles.loadingText}>Loading companies...</Text>
+      </View>
+    );
+  }
+
+  if (error) {
+    return (
+      <View style={styles.centered}>
+        <Text style={styles.errorText}>{error}</Text>
+        <Button mode="contained" onPress={fetchCompanies}>
+          Retry
+        </Button>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
       <ScrollView style={styles.scroll}>
-        {companies.map((company) => (
-          <CompanyCard
-            key={company.id}
-            name={company.name}
-            clientCount={company.clientCount}
-            messageCount={company.messageCount}
-            generatorCount={company.generatorCount}
-            onPress={() => handleCompanySelect(company.id)}
-          />
-        ))}
+        {companies.length === 0 ? (
+          <View style={styles.centered}>
+            <Text>No companies found</Text>
+            <Text style={styles.subText}>
+              Create your first company to get started
+            </Text>
+          </View>
+        ) : (
+          companies.map((company) => (
+            <CompanyCard
+              key={company.id}
+              name={company.name}
+              metrics={company.metrics}
+              onPress={() => handleCompanySelect(company.id)}
+            />
+          ))
+        )}
       </ScrollView>
 
       <FAB
@@ -192,5 +196,22 @@ const styles = StyleSheet.create({
     margin: 16,
     right: 0,
     bottom: 0,
+  },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    marginTop: 10,
+  },
+  errorText: {
+    color: 'red',
+    marginBottom: 10,
+  },
+  subText: {
+    marginTop: 8,
+    opacity: 0.7,
   },
 });
