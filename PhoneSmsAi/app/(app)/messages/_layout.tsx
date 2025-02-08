@@ -20,6 +20,12 @@ export default function MessagesLayout() {
           title: 'Messages',
         }}
       />
+      <Stack.Screen
+        name="compose"
+        options={{
+          title: 'New Message',
+        }}
+      />
     </Stack>
   );
 }

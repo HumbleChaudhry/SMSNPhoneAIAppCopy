@@ -1,9 +1,11 @@
 import React from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';
 import { Text, FAB, List, Chip, useTheme } from 'react-native-paper';
+import { useRouter } from 'expo-router';
 
 export default function MessagesScreen() {
   const theme = useTheme();
+  const router = useRouter();
 
   // Placeholder data
   const messages = [
@@ -65,11 +67,9 @@ export default function MessagesScreen() {
       </ScrollView>
 
       <FAB
-        icon="message-plus"
+        icon="plus"
         style={styles.fab}
-        onPress={() => {
-          /* TODO: Navigate to compose message */
-        }}
+        onPress={() => router.push('/messages/compose')}
       />
     </View>
   );
