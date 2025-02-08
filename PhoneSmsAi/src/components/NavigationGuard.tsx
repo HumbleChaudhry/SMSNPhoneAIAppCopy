@@ -10,41 +10,35 @@ export function NavigationGuard() {
   const navigationState = useRootNavigationState();
 
   useEffect(() => {
+    // Don't do anything until navigation is ready
     if (!navigationState?.key) return;
 
     const currentPath = segments.join('/');
 
-    console.log('NavigationGuard state:', {
-      hasUser: !!user,
-      userId: user?.id,
-      hasCompany: !!company,
-      companyId: company?.id,
-      currentPath,
-      segments,
-    });
-
-    // If no user, redirect to sign-in
-    if (!user && !currentPath.includes('(auth)')) {
-      router.replace('/(auth)/sign-in');
-      return;
-    }
-
-    // If user but no company, ensure they're in company selection or registration
-    if (user && !company) {
-      if (
-        !currentPath.includes('company-select') &&
-        !currentPath.includes('company/register')
-      ) {
-        router.replace('/(auth)/company-select');
+    // Delay navigation to next tick to ensure layout is mounted
+    const timer = setTimeout(() => {
+      if (!user && !currentPath.includes('(auth)')) {
+        router.replace('/(auth)/sign-in');
+        return;
       }
-      return;
-    }
 
-    // If user and company, ensure they're not in auth routes
-    if (user && company && currentPath.includes('(auth)')) {
-      router.replace('/(app)/dashboard');
-      return;
-    }
+      if (user && !company) {
+        if (
+          !currentPath.includes('company-select') &&
+          !currentPath.includes('company/register')
+        ) {
+          router.replace('/(auth)/company-select');
+        }
+        return;
+      }
+
+      if (user && company && currentPath.includes('(auth)')) {
+        router.replace('/(app)/dashboard');
+        return;
+      }
+    }, 0);
+
+    return () => clearTimeout(timer);
   }, [navigationState?.key, user?.id, company?.id, segments[0]]);
 
   return null;

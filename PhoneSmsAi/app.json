@@ -10,6 +10,23 @@
     "experiments": {
       "newArchEnabled": true,
       "tsconfigPaths": true
+    },
+    "android": {
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "data": [
+            {
+              "scheme": "smsai",
+              "host": "*"
+            }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
+    },
+    "ios": {
+      "usesNonExemptEncryption": false
     }
   }
 }

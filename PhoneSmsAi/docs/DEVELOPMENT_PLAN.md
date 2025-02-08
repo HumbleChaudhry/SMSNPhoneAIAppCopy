@@ -184,12 +184,25 @@ Current tasks:
    - [x] Implement company-specific tabs
    - [ ] Add global navigation features
      - [x] Back navigation handling
-     - [ ] Deep linking support
+     - [x] Deep linking support
      - [x] Navigation history
      - [x] Error boundary routes
 
 3. Company Dashboard
-   - [ ] Design metric cards
-   - [ ] Add activity feed
-   - [ ] Create quick actions
+   - [x] Design metric cards
+     - [x] Client count with trend
+     - [x] Message volume stats
+     - [x] Generator usage metrics
+     - [x] Success rate indicators
+   - [x] Add activity feed
+     - [x] Recent messages
+     - [x] New clients
+     - [x] Generator activities
+   - [x] Create quick actions
+     - [x] New message shortcut
+     - [x] Add client button
+     - [x] Create generator link
    - [ ] Implement real-time updates
+     - [ ] Live metric updates
+     - [ ] Activity notifications
+     - [ ] Status changes

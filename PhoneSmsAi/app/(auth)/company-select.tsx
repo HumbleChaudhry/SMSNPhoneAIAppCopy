@@ -138,6 +138,7 @@ export default function CompanySelectScreen() {
       if (!selectedCompany) return;
 
       await setCompany(selectedCompany);
+      // NavigationGuard will handle the redirect
     } catch (error) {
       console.error('Error selecting company:', error);
     }

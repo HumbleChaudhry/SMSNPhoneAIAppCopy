@@ -1,42 +1,24 @@
-import React, { useEffect } from 'react';
-import { Stack } from 'expo-router';
-import { useAuth } from '../../contexts/AuthContext';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { ViewStyle } from 'react-native';
-import { useCompanyStore } from '../../src/stores/CompanyStore';
-import { CompanyHeader } from '../../src/components/CompanyHeader';
+import React from 'react';
 import { Tabs } from 'expo-router';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { CompanyHeader } from '../../src/components/CompanyHeader';
 
 export default function AppLayout() {
-  const { user } = useAuth();
-  const { fetchCompanies } = useCompanyStore();
-
-  useEffect(() => {
-    if (user) {
-      fetchCompanies();
-    }
-  }, [user]);
-
-  if (!user) return null;
-
-  // Define the tab bar style outside the options for proper typing
-  const getTabBarStyle = ({
-    route,
-  }: {
-    route: { name: string };
-  }): ViewStyle => {
-    const hideOnScreens = ['index', 'company'];
-    return hideOnScreens.some((screen) => route.name.includes(screen))
-      ? { display: 'none' }
-      : { display: 'flex' };
-  };
-
   return (
     <Tabs
-      screenOptions={{
-        header: (props) => <CompanyHeader {...props} />,
-      }}
+      screenOptions={({ route }) => ({
+        header: () => <CompanyHeader />,
+        tabBarItemStyle:
+          route.name === 'index' ? { display: 'none', width: 0 } : undefined,
+      })}
+      initialRouteName="dashboard"
     >
+      <Tabs.Screen
+        name="index"
+        options={{
+          tabBarButton: () => null,
+        }}
+      />
       <Tabs.Screen
         name="dashboard"
         options={{
@@ -92,14 +74,6 @@ export default function AppLayout() {
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="cog" size={size} color={color} />
           ),
-        }}
-      />
-
-      {/* Hide these screens from tabs but keep them accessible */}
-      <Tabs.Screen
-        name="index"
-        options={{
-          href: null, // This hides it from the tab bar
         }}
       />
     </Tabs>

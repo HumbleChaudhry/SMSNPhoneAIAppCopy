@@ -3,10 +3,96 @@ import { View, ScrollView, StyleSheet } from 'react-native';
 import { Text, Card, Button, useTheme } from 'react-native-paper';
 import { useAuth } from '../../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
+
+// Metric Card Component
+interface MetricCardProps {
+  title: string;
+  value: number;
+  icon: string;
+  trend?: number;
+  color?: string;
+}
+
+function MetricCard({ title, value, icon, trend, color }: MetricCardProps) {
+  const theme = useTheme();
+  return (
+    <Card style={styles.metricCard}>
+      <Card.Content>
+        <View style={styles.metricHeader}>
+          <MaterialCommunityIcons
+            name={icon}
+            size={24}
+            color={color || theme.colors.primary}
+          />
+          <Text variant="titleMedium">{title}</Text>
+        </View>
+        <Text variant="displaySmall">{value}</Text>
+        {trend !== undefined && (
+          <View style={styles.trend}>
+            <MaterialCommunityIcons
+              name={trend >= 0 ? 'trending-up' : 'trending-down'}
+              size={20}
+              color={trend >= 0 ? theme.colors.success : theme.colors.error}
+            />
+            <Text
+              style={{
+                color: trend >= 0 ? theme.colors.success : theme.colors.error,
+              }}
+            >
+              {Math.abs(trend)}%
+            </Text>
+          </View>
+        )}
+      </Card.Content>
+    </Card>
+  );
+}
+
+// Activity Feed Item Component
+interface ActivityItemProps {
+  type: 'message' | 'client' | 'generator';
+  title: string;
+  timestamp: string;
+}
+
+function ActivityItem({ type, title, timestamp }: ActivityItemProps) {
+  const theme = useTheme();
+  const icons = {
+    message: 'message-text',
+    client: 'account',
+    generator: 'robot',
+  };
+
+  return (
+    <Card style={styles.activityItem}>
+      <Card.Content style={styles.activityContent}>
+        <MaterialCommunityIcons
+          name={icons[type]}
+          size={24}
+          color={theme.colors.primary}
+        />
+        <View style={styles.activityText}>
+          <Text variant="bodyLarge">{title}</Text>
+          <Text variant="bodySmall" style={styles.timestamp}>
+            {timestamp}
+          </Text>
+        </View>
+      </Card.Content>
+    </Card>
+  );
+}
 
 export default function DashboardScreen() {
   const { user, signOut } = useAuth();
   const theme = useTheme();
+  const { company } = useCompanyStore();
+  const metrics = company?.metrics || {
+    clientCount: 0,
+    messageCount: 0,
+    generatorCount: 0,
+    successRate: 0,
+  };
 
   const QuickAction = ({ icon, title, onPress }) => (
     <Card style={styles.actionCard} onPress={onPress}>
@@ -69,35 +155,57 @@ export default function DashboardScreen() {
       </View>
 
       <View style={styles.section}>
-        <Text variant="titleMedium" style={styles.sectionTitle}>
-          Today's Overview
+        <Text variant="titleLarge" style={styles.sectionTitle}>
+          Overview
         </Text>
-        <View style={styles.statsGrid}>
-          <Card style={styles.statsCard}>
-            <Card.Content>
-              <Text variant="titleLarge">0</Text>
-              <Text variant="bodyMedium">Active Generators</Text>
-            </Card.Content>
-          </Card>
-          <Card style={styles.statsCard}>
-            <Card.Content>
-              <Text variant="titleLarge">0</Text>
-              <Text variant="bodyMedium">Messages Sent</Text>
-            </Card.Content>
-          </Card>
-          <Card style={styles.statsCard}>
-            <Card.Content>
-              <Text variant="titleLarge">0</Text>
-              <Text variant="bodyMedium">New Clients</Text>
-            </Card.Content>
-          </Card>
-          <Card style={styles.statsCard}>
-            <Card.Content>
-              <Text variant="titleLarge">0</Text>
-              <Text variant="bodyMedium">Responses</Text>
-            </Card.Content>
-          </Card>
+        <View style={styles.metricsGrid}>
+          <MetricCard
+            title="Clients"
+            value={metrics.clientCount}
+            icon="account-group"
+            trend={5}
+          />
+          <MetricCard
+            title="Messages"
+            value={metrics.messageCount}
+            icon="message-text"
+            trend={-2}
+          />
+          <MetricCard
+            title="Generators"
+            value={metrics.generatorCount}
+            icon="robot"
+            trend={10}
+          />
+          <MetricCard
+            title="Success Rate"
+            value={metrics.successRate}
+            icon="check-circle"
+            trend={3}
+            color="#4CAF50"
+          />
         </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text variant="titleLarge" style={styles.sectionTitle}>
+          Recent Activity
+        </Text>
+        <ActivityItem
+          type="message"
+          title="New message sent to John Doe"
+          timestamp="5 mins ago"
+        />
+        <ActivityItem
+          type="client"
+          title="Added new client: Sarah Smith"
+          timestamp="2 hours ago"
+        />
+        <ActivityItem
+          type="generator"
+          title="Created follow-up generator"
+          timestamp="Yesterday"
+        />
       </View>
 
       <Button mode="outlined" onPress={signOut} style={styles.signOutButton}>
@@ -123,10 +231,10 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   section: {
-    padding: 20,
+    padding: 16,
   },
   sectionTitle: {
-    marginBottom: 15,
+    marginBottom: 16,
   },
   actionsGrid: {
     flexDirection: 'row',
@@ -145,14 +253,40 @@ const styles = StyleSheet.create({
     marginTop: 8,
     textAlign: 'center',
   },
-  statsGrid: {
+  metricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 12,
   },
-  statsCard: {
+  metricCard: {
     width: '48%',
-    marginBottom: 10,
+    marginBottom: 12,
+  },
+  metricHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  trend: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 8,
+  },
+  activityItem: {
+    marginBottom: 8,
+  },
+  activityContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  activityText: {
+    flex: 1,
+  },
+  timestamp: {
+    opacity: 0.7,
   },
   signOutButton: {
     margin: 20,
