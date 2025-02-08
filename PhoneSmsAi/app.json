@@ -1,11 +1,15 @@
 {
   "expo": {
-    "scheme": "acme",
+    "scheme": "smsai",
+    "web": {
+      "bundler": "metro"
+    },
     "plugins": ["expo-router"],
     "name": "PhoneSmsAi",
     "slug": "PhoneSmsAi",
     "experiments": {
-      "newArchEnabled": true
+      "newArchEnabled": true,
+      "tsconfigPaths": true
     }
   }
 }

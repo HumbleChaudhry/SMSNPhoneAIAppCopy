@@ -22,3 +22,7 @@ const handleSignIn = async () => {
     setLoading(false);
   }
 };
+
+export default function SignInScreen() {
+  // ... existing component code
+}
