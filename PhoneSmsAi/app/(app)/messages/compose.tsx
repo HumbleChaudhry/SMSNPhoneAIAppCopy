@@ -1,4 +1,202 @@
-import MessageComposition from '../../../src/screens/MessageComposition';
+import React, { useState } from 'react';
+import { View, ScrollView, StyleSheet } from 'react-native';
+import {
+  TextInput,
+  Button,
+  Card,
+  Text,
+  Chip,
+  Portal,
+  Modal,
+  List,
+  Searchbar,
+} from 'react-native-paper';
+import { useClientStore } from '../../../src/stores/ClientStore';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 
-// Make sure to export as default
-export default MessageComposition;
+export default function MessageComposition() {
+  const [message, setMessage] = useState('');
+  const [selectedClients, setSelectedClients] = useState([]);
+  const [showClientPicker, setShowClientPicker] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const { clients } = useClientStore();
+
+  const filteredClients = clients.filter(
+    (client) =>
+      client.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      client.phone.includes(searchQuery)
+  );
+
+  const handleSend = async () => {
+    try {
+      // TODO: Implement message sending
+      console.log('Sending message:', { message, recipients: selectedClients });
+      router.back();
+    } catch (error) {
+      console.error('Failed to send message:', error);
+    }
+  };
+
+  return (
+    <ScrollView style={styles.container}>
+      {/* Recipients Section */}
+      <Card style={styles.section}>
+        <Card.Content>
+          <Text variant="titleMedium">Recipients</Text>
+          <View style={styles.chipContainer}>
+            {selectedClients.map((client) => (
+              <Chip
+                key={client.id}
+                onClose={() =>
+                  setSelectedClients((c) => c.filter((x) => x.id !== client.id))
+                }
+                style={styles.chip}
+              >
+                {client.name}
+              </Chip>
+            ))}
+            <Chip
+              icon="plus"
+              onPress={() => setShowClientPicker(true)}
+              style={styles.addChip}
+            >
+              Add Recipient
+            </Chip>
+          </View>
+        </Card.Content>
+      </Card>
+
+      {/* Message Input */}
+      <Card style={styles.section}>
+        <Card.Content>
+          <Text variant="titleMedium">Message</Text>
+          <TextInput
+            multiline
+            numberOfLines={4}
+            value={message}
+            onChangeText={setMessage}
+            placeholder="Type your message..."
+            style={styles.messageInput}
+          />
+        </Card.Content>
+      </Card>
+
+      {/* Quick Templates */}
+      <Card style={styles.section}>
+        <Card.Content>
+          <Text variant="titleMedium">Quick Templates</Text>
+          <ScrollView horizontal style={styles.templateScroll}>
+            <Button
+              mode="outlined"
+              onPress={() => setMessage('Thank you for your business!')}
+              style={styles.templateButton}
+            >
+              Thank You
+            </Button>
+            <Button
+              mode="outlined"
+              onPress={() => setMessage('Your appointment is confirmed.')}
+              style={styles.templateButton}
+            >
+              Confirm
+            </Button>
+            <Button
+              mode="outlined"
+              onPress={() => setMessage('How was your experience?')}
+              style={styles.templateButton}
+            >
+              Follow Up
+            </Button>
+          </ScrollView>
+        </Card.Content>
+      </Card>
+
+      {/* Send Button */}
+      <Button
+        mode="contained"
+        onPress={handleSend}
+        style={styles.sendButton}
+        disabled={!message || selectedClients.length === 0}
+      >
+        Send Message
+      </Button>
+
+      {/* Client Picker Modal */}
+      <Portal>
+        <Modal
+          visible={showClientPicker}
+          onDismiss={() => setShowClientPicker(false)}
+          contentContainerStyle={styles.modal}
+        >
+          <Searchbar
+            placeholder="Search clients..."
+            onChangeText={setSearchQuery}
+            value={searchQuery}
+            style={styles.searchBar}
+          />
+          <ScrollView>
+            {filteredClients.map((client) => (
+              <List.Item
+                key={client.id}
+                title={client.name}
+                description={client.phone}
+                left={(props) => <List.Icon {...props} icon="account" />}
+                onPress={() => {
+                  setSelectedClients((prev) => [...prev, client]);
+                  setShowClientPicker(false);
+                }}
+              />
+            ))}
+          </ScrollView>
+        </Modal>
+      </Portal>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#f5f5f5',
+  },
+  section: {
+    margin: 16,
+  },
+  chipContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 8,
+  },
+  chip: {
+    marginRight: 8,
+    marginBottom: 8,
+  },
+  addChip: {
+    backgroundColor: 'transparent',
+  },
+  messageInput: {
+    marginTop: 8,
+    backgroundColor: 'white',
+  },
+  templateScroll: {
+    marginTop: 8,
+  },
+  templateButton: {
+    marginRight: 8,
+  },
+  sendButton: {
+    margin: 16,
+  },
+  modal: {
+    backgroundColor: 'white',
+    margin: 20,
+    padding: 20,
+    borderRadius: 8,
+    maxHeight: '80%',
+  },
+  searchBar: {
+    marginBottom: 16,
+  },
+});

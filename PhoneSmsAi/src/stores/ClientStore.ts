@@ -1,0 +1,91 @@
+import { create } from 'zustand';
+import { supabase } from '../../lib/supabase';
+
+export interface Client {
+  id: string;
+  name: string;
+  phone: string;
+  email?: string;
+  company_id: string;
+  created_at: string;
+  notes?: string;
+}
+
+interface ClientStore {
+  clients: Client[];
+  loading: boolean;
+  error: string | null;
+  fetchClients: () => Promise<void>;
+  addClient: (data: Partial<Client>) => Promise<void>;
+  updateClient: (id: string, data: Partial<Client>) => Promise<void>;
+  deleteClient: (id: string) => Promise<void>;
+}
+
+export const useClientStore = create<ClientStore>((set, get) => ({
+  clients: [],
+  loading: false,
+  error: null,
+
+  fetchClients: async () => {
+    try {
+      set({ loading: true, error: null });
+      const { data: clients, error } = await supabase
+        .from('clients')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      set({ clients: clients || [], loading: false });
+    } catch (error) {
+      set({
+        error: error instanceof Error ? error.message : 'Failed to fetch clients',
+        loading: false,
+      });
+    }
+  },
+
+  addClient: async (data) => {
+    try {
+      set({ loading: true, error: null });
+      const { error } = await supabase.from('clients').insert([data]);
+      if (error) throw error;
+      await get().fetchClients();
+    } catch (error) {
+      set({
+        error: error instanceof Error ? error.message : 'Failed to add client',
+        loading: false,
+      });
+    }
+  },
+
+  updateClient: async (id, data) => {
+    try {
+      set({ loading: true, error: null });
+      const { error } = await supabase
+        .from('clients')
+        .update(data)
+        .eq('id', id);
+      if (error) throw error;
+      await get().fetchClients();
+    } catch (error) {
+      set({
+        error: error instanceof Error ? error.message : 'Failed to update client',
+        loading: false,
+      });
+    }
+  },
+
+  deleteClient: async (id) => {
+    try {
+      set({ loading: true, error: null });
+      const { error } = await supabase.from('clients').delete().eq('id', id);
+      if (error) throw error;
+      await get().fetchClients();
+    } catch (error) {
+      set({
+        error: error instanceof Error ? error.message : 'Failed to delete client',
+        loading: false,
+      });
+    }
+  },
+})); 
