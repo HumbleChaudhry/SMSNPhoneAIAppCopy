@@ -110,7 +110,12 @@ export default function MessageComposition() {
             </HelperText>
           </Dialog.Content>
           <Dialog.Actions>
-            <Button onPress={() => router.push('/settings/company')}>
+            <Button
+              onPress={() => {
+                setShowCompanyDialog(false);
+                router.push('/(app)/settings/company');
+              }}
+            >
               Set Up Company
             </Button>
             <Button onPress={() => router.back()}>Cancel</Button>
