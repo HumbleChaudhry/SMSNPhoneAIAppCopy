@@ -46,24 +46,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   const { to, body } = req.body;
   
-  // Debug log
-  console.log('Received message request:', { to, body, fullBody: req.body });
+  // Detailed request logging
+  console.log('Received request:', {
+    method: req.method,
+    headers: req.headers,
+    body: req.body,
+    parsedBody: { to, body }
+  });
 
   if (!to) {
     return res.status(400).json({ error: 'Missing recipient phone number' });
   }
 
   try {
+    // Log the message we're about to send
+    console.log('Creating Twilio message with:', {
+      to,
+      body,
+      from: twilioPhone
+    });
+
     const message = await client.messages.create({
-      body: body || 'Test message from SMSnPhoneAI',
+      body: body, // Remove the fallback to ensure we're using the provided message
       to: to,
       from: twilioPhone,
     });
 
-    // Debug log
-    console.log('Sent message:', { sid: message.sid, body: message.body });
+    console.log('Twilio response:', message);
 
-    return res.status(200).json({ success: true, messageId: message.sid });
+    return res.status(200).json({ 
+      success: true, 
+      messageId: message.sid,
+      sentBody: message.body // Include the sent message in response
+    });
   } catch (error) {
     console.error('Twilio error:', error);
     return res.status(500).json({ 

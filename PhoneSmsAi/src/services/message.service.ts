@@ -48,23 +48,32 @@ export const messageService = {
         }),
       });
 
-      // Add debug logging
-      console.log('Sending message:', {
+      // Debug the request
+      console.log('Sending message request:', {
         to: client.phone,
         body: content,
-        response: await response.clone().text()
+        requestBody: JSON.stringify({
+          to: client.phone,
+          body: content,
+        })
       });
 
+      const responseText = await response.text();
+      console.log('Raw response:', responseText);
+
       if (!response.ok) {
-        const errorData = await response.text();
-        console.error('API Error:', errorData);
-        throw new Error(`Failed to send message: ${errorData}`);
+        console.error('API Error:', responseText);
+        throw new Error(`Failed to send message: ${responseText}`);
       }
 
-      const data = await response.json();
-      console.log('API Response:', data);
-
-      return data;
+      try {
+        const data = JSON.parse(responseText);
+        console.log('API Response:', data);
+        return data;
+      } catch (error) {
+        console.error('Error parsing response:', error);
+        throw error;
+      }
     } catch (error) {
       console.error('Error sending message:', error);
       throw error;
