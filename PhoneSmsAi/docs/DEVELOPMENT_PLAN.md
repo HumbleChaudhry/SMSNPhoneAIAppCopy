@@ -176,13 +176,17 @@ Current tasks:
 
 2. Navigation Structure
 
-   - [ ] Set up nested navigation
-     - [ ] Company selection layer
-     - [ ] Company-specific layer
-     - [ ] Global bottom tabs
+   - [x] Set up nested navigation
+     - [x] Company selection layer
+     - [x] Company-specific layer
+     - [x] Global bottom tabs
    - [x] Create company header with dropdown
    - [x] Implement company-specific tabs
    - [ ] Add global navigation features
+     - [ ] Back navigation handling
+     - [ ] Deep linking support
+     - [ ] Navigation history
+     - [ ] Error boundary routes
 
 3. Company Dashboard
    - [ ] Design metric cards
