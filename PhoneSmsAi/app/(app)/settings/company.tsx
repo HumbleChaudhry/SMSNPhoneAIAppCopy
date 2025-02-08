@@ -43,12 +43,16 @@ export default function CompanySetup() {
       if (insertError) throw insertError;
 
       setCompany(company);
-      router.back();
+      router.replace('/(app)/dashboard');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to create company');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleBack = () => {
+    router.replace('/(auth)/company-select');
   };
 
   return (
@@ -82,14 +86,25 @@ export default function CompanySetup() {
           {error}
         </HelperText>
       ) : null}
-      <Button
-        mode="contained"
-        onPress={handleSubmit}
-        loading={loading}
-        disabled={loading || !name}
-      >
-        Create Company Profile
-      </Button>
+      <View style={styles.buttonContainer}>
+        <Button
+          mode="outlined"
+          onPress={handleBack}
+          style={styles.button}
+          disabled={loading}
+        >
+          Cancel
+        </Button>
+        <Button
+          mode="contained"
+          onPress={handleSubmit}
+          loading={loading}
+          disabled={loading || !name}
+          style={styles.button}
+        >
+          Create Company
+        </Button>
+      </View>
     </Surface>
   );
 }
@@ -101,5 +116,14 @@ const styles = StyleSheet.create({
   },
   input: {
     marginBottom: 16,
+  },
+  buttonContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 16,
+  },
+  button: {
+    flex: 1,
+    marginHorizontal: 4,
   },
 });

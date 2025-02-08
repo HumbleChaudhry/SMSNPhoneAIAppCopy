@@ -1,16 +1,38 @@
 import React from 'react';
 import { Stack } from 'expo-router';
-import { View } from 'react-native';
 
 export default function AuthLayout() {
   return (
-    <View style={{ flex: 1 }}>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: 'white' },
+    <Stack
+      screenOptions={{
+        headerStyle: {
+          backgroundColor: '#007AFF',
+        },
+        headerTintColor: '#fff',
+        headerTitleStyle: {
+          fontWeight: 'bold',
+        },
+      }}
+    >
+      <Stack.Screen
+        name="login"
+        options={{
+          title: 'Login',
         }}
       />
-    </View>
+      <Stack.Screen
+        name="register"
+        options={{
+          title: 'Register',
+        }}
+      />
+      <Stack.Screen
+        name="company-select"
+        options={{
+          title: 'Select Company',
+          headerBackVisible: false, // Can't go back from company select
+        }}
+      />
+    </Stack>
   );
 }

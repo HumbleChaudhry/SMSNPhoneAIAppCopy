@@ -16,12 +16,17 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const { signIn } = useAuth();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleLogin = async () => {
+    setLoading(true);
     try {
       await signIn(email, password);
-    } catch (error: any) {
-      Alert.alert('Error', error.message);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Failed to sign in');
+    } finally {
+      setLoading(false);
     }
   };
 
