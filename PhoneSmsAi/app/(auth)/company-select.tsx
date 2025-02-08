@@ -29,6 +29,18 @@ interface CompanyCardProps {
 const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
   const theme = useTheme();
   const router = useRouter();
+  const { setCompany } = useCompanyStore();
+
+  const handleQuickAction = async (route: string) => {
+    try {
+      // Set the company first
+      await setCompany(company);
+      // Then navigate
+      router.push(route);
+    } catch (error) {
+      console.error('Error handling quick action:', error);
+    }
+  };
 
   return (
     <Surface style={styles.card} elevation={2}>
@@ -77,7 +89,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
         <Button
           mode="outlined"
           icon="eye"
-          onPress={() => router.push('/(app)/dashboard')}
+          onPress={() => handleQuickAction('/(app)/clients')}
           style={styles.actionButton}
         >
           View
@@ -85,7 +97,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
         <Button
           mode="outlined"
           icon="message-plus"
-          onPress={() => router.push('/(app)/messages/new')}
+          onPress={() => handleQuickAction('/(app)/messages/compose')}
           style={styles.actionButton}
         >
           New
@@ -93,7 +105,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
         <Button
           mode="outlined"
           icon="robot"
-          onPress={() => router.push('/(app)/generators/new')}
+          onPress={() => handleQuickAction('/(app)/generators/new')}
           style={styles.actionButton}
         >
           Add
