@@ -77,7 +77,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
         <Button
           mode="outlined"
           icon="eye"
-          onPress={() => router.push('/(app)/clients')}
+          onPress={() => router.push('/(app)/dashboard')}
           style={styles.actionButton}
         >
           View
@@ -85,7 +85,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
         <Button
           mode="outlined"
           icon="message-plus"
-          onPress={() => router.push(`/(app)/${company.id}/messages/new`)}
+          onPress={() => router.push('/(app)/messages/new')}
           style={styles.actionButton}
         >
           New
@@ -93,7 +93,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
         <Button
           mode="outlined"
           icon="robot"
-          onPress={() => router.push(`/(app)/${company.id}/generators/new`)}
+          onPress={() => router.push('/(app)/generators/new')}
           style={styles.actionButton}
         >
           Add

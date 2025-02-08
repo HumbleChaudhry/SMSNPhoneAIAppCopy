@@ -42,7 +42,7 @@ export function NavigationGuard() {
 
     // If user and company, ensure they're not in auth routes
     if (user && company && currentPath.includes('(auth)')) {
-      router.replace('/(app)/clients');
+      router.replace('/(app)/dashboard');
       return;
     }
   }, [navigationState?.key, user?.id, company?.id, segments[0]]);
