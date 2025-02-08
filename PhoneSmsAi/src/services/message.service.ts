@@ -1,5 +1,5 @@
 import { supabase } from '../../lib/supabase';
-import { useCompany } from '../../contexts/CompanyContext';
+import { useCompanyStore } from '../../stores/CompanyStore';
 
 export interface SendMessageParams {
   to: string;
@@ -10,9 +10,9 @@ export interface SendMessageParams {
 
 export const sendMessage = async ({ to, body, templateId, scheduledFor }: SendMessageParams) => {
   try {
-    // Get current company
-    const { data: { company } } = await supabase.auth.getSession();
-    if (!company?.id) throw new Error('No company found');
+    // Get current company from store
+    const company = useCompanyStore.getState().company;
+    if (!company?.id) throw new Error('Please set up your company profile first');
 
     const response = await fetch('https://phone-sms-m9vflbf37-humgts-projects.vercel.app/api/sms/send', {
       method: 'POST',
