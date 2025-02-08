@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
+import { View, StyleSheet, ScrollView, Platform } from 'react-native';
 import { Surface, Text, Button, useTheme, FAB } from 'react-native-paper';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -86,16 +86,19 @@ const CompanyCard = ({
 export default function CompanySelectScreen() {
   const router = useRouter();
 
-  // Prevent back button on Android
+  // Handle back button
   useFocusEffect(
     React.useCallback(() => {
       const onBackPress = () => {
-        // Block default back behavior
-        return true;
+        // Minimize app instead of navigation
+        if (Platform.OS === 'android') {
+          BackHandler.exitApp();
+          return true;
+        }
+        return false;
       };
 
       BackHandler.addEventListener('hardwareBackPress', onBackPress);
-
       return () =>
         BackHandler.removeEventListener('hardwareBackPress', onBackPress);
     }, [])
