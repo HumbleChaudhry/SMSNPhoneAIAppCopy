@@ -54,7 +54,9 @@ export default function MessagesScreen() {
               <List.Icon
                 {...props}
                 icon={
-                  message.type === 'received' ? 'message-reply' : 'message-send'
+                  message.type === 'received'
+                    ? 'message-reply-outline'
+                    : 'message-arrow-right-outline'
                 }
                 color={
                   message.type === 'received' ? theme.colors.primary : undefined
