@@ -58,7 +58,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     const message = await client.messages.create({
-      body: 'Test message from SMSnPhoneAI',
+      body: 'Test message from SMSnPhoneAI - Your SMS integration is working! 🎉',
       to: req.body.to,
       from: twilioPhone,
     });

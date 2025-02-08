@@ -5,7 +5,19 @@ export const testTwilioSetup = async () => {
       throw new Error('Test phone number not configured');
     }
 
+    // Add more detailed logging
+    console.log('Environment variables:', {
+      testNumber: process.env.EXPO_PUBLIC_TWILIO_TEST_PHONE_NUMBER,
+      twilioNumber: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+    });
+
     console.log('Sending test to:', phoneNumber);
+
+    const requestBody = JSON.stringify({
+      to: phoneNumber,
+    });
+    
+    console.log('Request body:', requestBody);
 
     const response = await fetch('https://phone-sms-m9vflbf37-humgts-projects.vercel.app/api/sms/send', {
       method: 'POST',
@@ -13,9 +25,7 @@ export const testTwilioSetup = async () => {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       },
-      body: JSON.stringify({
-        to: phoneNumber,
-      }),
+      body: requestBody,
     });
 
     // Log full response for debugging
