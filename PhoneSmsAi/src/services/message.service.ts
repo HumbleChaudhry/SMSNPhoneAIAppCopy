@@ -1,0 +1,44 @@
+import { supabase } from './supabase';
+
+export interface SendMessageParams {
+  to: string;
+  body: string;
+  templateId?: string;
+  scheduledFor?: Date;
+}
+
+export const sendMessage = async ({ to, body, templateId, scheduledFor }: SendMessageParams) => {
+  try {
+    const response = await fetch('https://phone-sms-m9vflbf37-humgts-projects.vercel.app/api/sms/send', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        to,
+        body,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (data.success) {
+      // Log the message in our database
+      const { error } = await supabase.from('messages').insert({
+        to,
+        body,
+        template_id: templateId,
+        scheduled_for: scheduledFor?.toISOString(),
+        twilio_sid: data.messageId,
+        status: 'sent',
+      });
+
+      if (error) throw error;
+    }
+
+    return data;
+  } catch (error) {
+    console.error('Error sending message:', error);
+    throw error;
+  }
+}; 

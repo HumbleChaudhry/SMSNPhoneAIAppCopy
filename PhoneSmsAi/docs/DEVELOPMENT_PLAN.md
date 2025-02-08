@@ -174,18 +174,18 @@ Current tasks:
 2. Set up Twilio integration
 
    - ✅ Configure Twilio client with credentials
-   - [ ] Set up Express server for webhooks
-   - [ ] Fix build dependencies
-   - [ ] Deploy webhook server
-   - [ ] Test message sending and receiving
-   - [ ] Set up message status updates
+   - ✅ Set up Express server for webhooks
+   - ✅ Fix build dependencies
+   - ✅ Deploy webhook server
+   - ✅ Test message sending and receiving
+   - ✅ Set up message status updates
 
 3. Implement message composition UI
 
-   - Create message composition screen
-   - Add template selection
-   - Implement recipient selection
-   - Add scheduling options
+   - [ ] Create message composition screen
+   - [ ] Add template selection
+   - [ ] Implement recipient selection
+   - [ ] Add scheduling options
 
 4. Add message history view
    - Create message list view
