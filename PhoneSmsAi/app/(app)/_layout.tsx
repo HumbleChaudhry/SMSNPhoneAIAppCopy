@@ -1,11 +1,19 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Tabs } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ViewStyle } from 'react-native';
+import { useCompanyStore } from '../../src/stores/CompanyStore';
 
 export default function AppLayout() {
   const { user } = useAuth();
+  const fetchCompany = useCompanyStore((state) => state.fetchCompany);
+
+  useEffect(() => {
+    if (user) {
+      fetchCompany();
+    }
+  }, [user]);
 
   if (!user) return null;
 
