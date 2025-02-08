@@ -183,10 +183,10 @@ Current tasks:
    - [x] Create company header with dropdown
    - [x] Implement company-specific tabs
    - [ ] Add global navigation features
-     - [ ] Back navigation handling
+     - [x] Back navigation handling
      - [ ] Deep linking support
-     - [ ] Navigation history
-     - [ ] Error boundary routes
+     - [x] Navigation history
+     - [x] Error boundary routes
 
 3. Company Dashboard
    - [ ] Design metric cards
