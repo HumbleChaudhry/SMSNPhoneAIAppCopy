@@ -25,8 +25,10 @@ export const sendMessage = async ({ to, body, templateId, scheduledFor }: SendMe
     if (data.success) {
       // Log the message in our database
       const { error } = await supabase.from('messages').insert({
-        to,
+        to_number: to,
+        from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
         body,
+        direction: 'outbound',
         template_id: templateId,
         scheduled_for: scheduledFor?.toISOString(),
         twilio_sid: data.messageId,
