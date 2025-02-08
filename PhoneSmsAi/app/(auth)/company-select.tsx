@@ -14,22 +14,26 @@ import { BackHandler } from 'react-native';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 
 interface CompanyCardProps {
-  name: string;
-  metrics: {
-    clientCount: number;
-    messageCount: number;
-    generatorCount: number;
+  company: {
+    id: string;
+    name: string;
+    metrics: {
+      clientCount: number;
+      messageCount: number;
+      generatorCount: number;
+    };
   };
   onPress: () => void;
 }
 
-const CompanyCard = ({ name, metrics, onPress }: CompanyCardProps) => {
+const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
   const theme = useTheme();
+  const router = useRouter();
 
   return (
     <Surface style={styles.card} elevation={2}>
       <View style={styles.cardHeader}>
-        <Text variant="titleLarge">{name}</Text>
+        <Text variant="titleLarge">{company.name}</Text>
         <Button mode="contained" onPress={onPress}>
           Select
         </Button>
@@ -42,7 +46,7 @@ const CompanyCard = ({ name, metrics, onPress }: CompanyCardProps) => {
             size={24}
             color={theme.colors.primary}
           />
-          <Text variant="titleMedium">{metrics.clientCount}</Text>
+          <Text variant="titleMedium">{company.metrics?.clientCount || 0}</Text>
           <Text variant="bodySmall">Clients</Text>
         </View>
         <View style={styles.metric}>
@@ -51,7 +55,9 @@ const CompanyCard = ({ name, metrics, onPress }: CompanyCardProps) => {
             size={24}
             color={theme.colors.primary}
           />
-          <Text variant="titleMedium">{metrics.messageCount}</Text>
+          <Text variant="titleMedium">
+            {company.metrics?.messageCount || 0}
+          </Text>
           <Text variant="bodySmall">Messages</Text>
         </View>
         <View style={styles.metric}>
@@ -60,9 +66,38 @@ const CompanyCard = ({ name, metrics, onPress }: CompanyCardProps) => {
             size={24}
             color={theme.colors.primary}
           />
-          <Text variant="titleMedium">{metrics.generatorCount}</Text>
+          <Text variant="titleMedium">
+            {company.metrics?.generatorCount || 0}
+          </Text>
           <Text variant="bodySmall">Generators</Text>
         </View>
+      </View>
+
+      <View style={styles.quickActions}>
+        <Button
+          mode="outlined"
+          icon="pencil"
+          onPress={() => router.push(`/(auth)/company/edit/${company.id}`)}
+          style={styles.actionButton}
+        >
+          Edit
+        </Button>
+        <Button
+          mode="outlined"
+          icon="message-plus"
+          onPress={() => router.push(`/(app)/messages/new`)}
+          style={styles.actionButton}
+        >
+          New Message
+        </Button>
+        <Button
+          mode="outlined"
+          icon="robot"
+          onPress={() => router.push(`/(app)/generators/new`)}
+          style={styles.actionButton}
+        >
+          Add Generator
+        </Button>
       </View>
     </Surface>
   );
@@ -95,11 +130,20 @@ export default function CompanySelectScreen() {
     }, [])
   );
 
-  const handleCompanySelect = (companyId: string) => {
-    const selectedCompany = companies.find((c) => c.id === companyId);
-    if (selectedCompany) {
-      setCompany(selectedCompany);
-      router.replace('/(app)/dashboard');
+  const handleCompanySelect = async (companyId: string) => {
+    try {
+      const selectedCompany = companies.find((c) => c.id === companyId);
+      if (!selectedCompany) return;
+
+      // Set company first
+      await setCompany(selectedCompany);
+
+      // Then navigate after a brief delay
+      requestAnimationFrame(() => {
+        router.replace('/(app)/dashboard');
+      });
+    } catch (error) {
+      console.error('Error selecting company:', error);
     }
   };
 
@@ -137,8 +181,7 @@ export default function CompanySelectScreen() {
           companies.map((company) => (
             <CompanyCard
               key={company.id}
-              name={company.name}
-              metrics={company.metrics}
+              company={company}
               onPress={() => handleCompanySelect(company.id)}
             />
           ))
@@ -149,7 +192,10 @@ export default function CompanySelectScreen() {
         icon="plus"
         label="Add Company"
         style={styles.fab}
-        onPress={() => router.push('/(app)/settings/company')}
+        onPress={() => {
+          console.log('Navigating to register...'); // Debug log
+          router.push('/(auth)/company/register');
+        }}
       />
     </View>
   );
@@ -186,10 +232,10 @@ const styles = StyleSheet.create({
   quickActions: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: 8,
   },
   actionButton: {
     flex: 1,
-    marginHorizontal: 4,
   },
   fab: {
     position: 'absolute',

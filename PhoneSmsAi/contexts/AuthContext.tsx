@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { useRouter, useSegments } from 'expo-router';
+import { router, useSegments, useRootNavigationState } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { Session, User } from '@supabase/supabase-js';
 import { ActivityIndicator, View } from 'react-native';
@@ -14,68 +14,94 @@ interface AuthContextType {
   signOut: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextType>({} as AuthContextType);
+export const AuthContext = createContext<AuthContextType>(
+  {} as AuthContextType
+);
 
 // This hook can be used to access the user info.
 export function useAuth() {
-  return useContext(AuthContext);
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
+  return context;
 }
 
 // This hook will protect the route access based on user authentication.
-function useProtectedRoute(user: User | null, loading: boolean) {
+function useProtectedRoute(user: User | null) {
   const segments = useSegments();
-  const router = useRouter();
-  const [isNavigationReady, setIsNavigationReady] = useState(false);
+  const navigationState = useRootNavigationState();
   const company = useCompanyStore((state) => state.company);
-
-  // Wait for navigation to be ready
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      setIsNavigationReady(true);
-    }, 100);
-    return () => clearTimeout(timeout);
-  }, []);
+  const lastPathRef = React.useRef('');
+  const isNavigatingRef = React.useRef(false);
 
   useEffect(() => {
-    if (!isNavigationReady || loading) return;
+    // Wait for navigation to be ready
+    if (!navigationState?.key) return;
 
-    const inAuthGroup = segments[0] === '(auth)';
-    const inAppGroup = segments[0] === '(app)';
+    // Prevent concurrent navigation
+    if (isNavigatingRef.current) return;
 
-    if (!user && !inAuthGroup) {
-      router.replace('/login');
-    } else if (user && !company && !inAuthGroup && segments[1] !== 'settings') {
-      // If no company is selected, force company selection
-      router.replace('/company-select');
-    } else if (user && company && inAuthGroup) {
-      // If company is selected and we're still in auth group, go to dashboard
-      router.replace('/(app)/dashboard');
-    }
-  }, [user, company, segments, loading, isNavigationReady]);
+    const currentPath = segments.join('/');
+
+    // Don't re-navigate to the same path
+    if (currentPath === lastPathRef.current) return;
+
+    const navigate = async () => {
+      try {
+        isNavigatingRef.current = true;
+
+        const isAuthPath = currentPath.startsWith('(auth)');
+        const isCompanyPath = currentPath.includes('company');
+        const isCompanySelect = currentPath === 'company-select';
+
+        // Determine target path
+        let targetPath = currentPath;
+
+        if (!user && !isAuthPath) {
+          targetPath = '/(auth)/sign-in';
+        } else if (user && !company && !isCompanyPath) {
+          targetPath = '/company-select';
+        } else if (user && company && isAuthPath && !isCompanyPath) {
+          targetPath = '/(app)/dashboard';
+        }
+
+        // Only navigate if path needs to change
+        if (targetPath !== currentPath) {
+          lastPathRef.current = targetPath;
+          await router.replace(targetPath);
+        } else {
+          lastPathRef.current = currentPath;
+        }
+      } finally {
+        isNavigatingRef.current = false;
+      }
+    };
+
+    navigate();
+  }, [navigationState?.key, user?.id, company?.id]);
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
-  const router = useRouter();
-  const [initialized, setInitialized] = useState(false);
 
-  useProtectedRoute(user, loading);
-
+  // Only fetch session once on mount
   useEffect(() => {
+    let mounted = true;
+
     const initializeAuth = async () => {
       try {
         const {
           data: { session },
         } = await supabase.auth.getSession();
-        setSession(session);
-        setUser(session?.user ?? null);
-      } catch (error) {
-        console.error('Error initializing auth:', error);
+        if (mounted) {
+          setSession(session);
+          setUser(session?.user ?? null);
+        }
       } finally {
-        setLoading(false);
-        setInitialized(true);
+        if (mounted) setLoading(false);
       }
     };
 
@@ -83,83 +109,79 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      setLoading(false);
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (mounted) {
+        setSession(session);
+        setUser(session?.user ?? null);
+      }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  const handleNavigation = (path: string) => {
-    // Ensure we're not in a loading state
-    if (!loading && initialized) {
-      setTimeout(() => {
-        router.replace(path);
-      }, 100);
-    }
-  };
-
+  // Auth methods without navigation
   const signIn = async (email: string, password: string) => {
-    setLoading(true);
+    console.log('Starting sign in process...');
     try {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
       });
-      if (error) throw error;
-      handleNavigation('/company-select');
-    } finally {
-      setLoading(false);
+
+      console.log('Sign in response:', {
+        hasData: !!data,
+        hasSession: !!data?.session,
+        error: error?.message,
+      });
+
+      if (error) {
+        console.error('Sign in error:', error.message);
+        return { data: null, error: error.message };
+      }
+
+      // Verify we have a session
+      if (!data?.session) {
+        console.error('No session created');
+        return { data: null, error: 'No session created' };
+      }
+
+      console.log('Setting user state...');
+      // Set the user state
+      setUser(data.session.user);
+      setSession(data.session);
+
+      console.log('Sign in successful');
+      return { data, error: null };
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : 'Failed to sign in';
+      console.error('Sign in exception:', errorMessage);
+      return {
+        data: null,
+        error: errorMessage,
+      };
     }
   };
 
   const signUp = async (email: string, password: string) => {
-    setLoading(true);
-    try {
-      const { error } = await supabase.auth.signUp({
-        email,
-        password,
-      });
-      if (error) throw error;
-      handleNavigation('/company-select');
-    } finally {
-      setLoading(false);
-    }
+    return supabase.auth.signUp({ email, password });
   };
 
   const signOut = async () => {
-    setLoading(true);
-    try {
-      const { error } = await supabase.auth.signOut();
-      if (error) throw error;
-      handleNavigation('/login');
-    } finally {
-      setLoading(false);
-    }
+    return supabase.auth.signOut();
   };
 
-  if (!initialized) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color="#007AFF" />
-      </View>
-    );
-  }
+  const value = {
+    user,
+    session,
+    loading,
+    signIn,
+    signUp,
+    signOut,
+  };
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        session,
-        loading,
-        signIn,
-        signUp,
-        signOut,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

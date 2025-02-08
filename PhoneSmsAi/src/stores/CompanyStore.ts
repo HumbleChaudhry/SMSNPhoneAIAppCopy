@@ -43,42 +43,24 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   loading: false,
   error: null,
 
-  setCompany: (company) => set({ company }),
+  setCompany: (company) => {
+    set({ company, loading: false, error: null });
+  },
 
   fetchCompanies: async () => {
-    set({ loading: true, error: null });
     try {
+      set({ loading: true, error: null });
       const { data: { user } } = await supabase.auth.getUser();
-      console.log('Current user:', user); // Debug log
-      
-      if (!user) throw new Error('No user found');
+      if (!user) return;
 
-      // First, log memberships query
-      const { data: memberships, error: membershipError } = await supabase
-        .from('company_members')
-        .select('company_id')
-        .eq('user_id', user.id);
-
-      console.log('Memberships:', memberships, 'Error:', membershipError); // Debug log
-
-      if (membershipError) throw membershipError;
-
-      const companyIds = memberships.map(m => m.company_id);
-      console.log('Company IDs:', companyIds); // Debug log
-
-      // Then log companies query
       const { data: companies, error } = await supabase
         .from('companies')
-        .select('*, metrics:companies_metrics(*)')
-        .in('id', companyIds)
+        .select('*')
         .order('created_at', { ascending: false });
 
-      console.log('Companies:', companies, 'Error:', error); // Debug log
-
       if (error) throw error;
-      set({ companies, loading: false });
+      set({ companies: companies || [], loading: false });
     } catch (error) {
-      console.error('Detailed fetch error:', error); // Detailed error log
       set({ 
         error: error instanceof Error ? error.message : 'Failed to fetch companies',
         loading: false 
