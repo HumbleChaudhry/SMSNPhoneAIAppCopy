@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, ScrollView, StyleSheet } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
 import {
   TextInput,
   Button,
@@ -20,12 +20,17 @@ export default function MessageComposition() {
   const [selectedClients, setSelectedClients] = useState([]);
   const [showClientPicker, setShowClientPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const { clients } = useClientStore();
+  const { clients, fetchClients, loading } = useClientStore();
+
+  useEffect(() => {
+    fetchClients();
+  }, []);
 
   const filteredClients = clients.filter(
     (client) =>
       client.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      client.phone.includes(searchQuery)
+      client.phone.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (client.email?.toLowerCase() || '').includes(searchQuery.toLowerCase())
   );
 
   const handleSend = async () => {
@@ -122,32 +127,52 @@ export default function MessageComposition() {
         Send Message
       </Button>
 
-      {/* Client Picker Modal */}
+      {/* Improved Client Picker Modal */}
       <Portal>
         <Modal
           visible={showClientPicker}
-          onDismiss={() => setShowClientPicker(false)}
+          onDismiss={() => {
+            setShowClientPicker(false);
+            setSearchQuery('');
+          }}
           contentContainerStyle={styles.modal}
         >
           <Searchbar
-            placeholder="Search clients..."
+            placeholder="Search by name, phone, or email..."
             onChangeText={setSearchQuery}
             value={searchQuery}
             style={styles.searchBar}
+            autoFocus
           />
           <ScrollView>
-            {filteredClients.map((client) => (
-              <List.Item
-                key={client.id}
-                title={client.name}
-                description={client.phone}
-                left={(props) => <List.Icon {...props} icon="account" />}
-                onPress={() => {
-                  setSelectedClients((prev) => [...prev, client]);
-                  setShowClientPicker(false);
-                }}
-              />
-            ))}
+            {loading ? (
+              <ActivityIndicator style={styles.loading} />
+            ) : filteredClients.length === 0 ? (
+              <Text style={styles.noResults}>No clients found</Text>
+            ) : (
+              filteredClients.map((client) => (
+                <List.Item
+                  key={client.id}
+                  title={client.name}
+                  description={`${client.phone}${
+                    client.email ? ` • ${client.email}` : ''
+                  }`}
+                  left={(props) => <List.Icon {...props} icon="account" />}
+                  onPress={() => {
+                    if (!selectedClients.find((c) => c.id === client.id)) {
+                      setSelectedClients((prev) => [...prev, client]);
+                    }
+                    setSearchQuery('');
+                    setShowClientPicker(false);
+                  }}
+                  style={
+                    selectedClients.find((c) => c.id === client.id)
+                      ? styles.selectedItem
+                      : undefined
+                  }
+                />
+              ))
+            )}
           </ScrollView>
         </Modal>
       </Portal>
@@ -198,5 +223,16 @@ const styles = StyleSheet.create({
   },
   searchBar: {
     marginBottom: 16,
+  },
+  loading: {
+    padding: 20,
+  },
+  noResults: {
+    textAlign: 'center',
+    padding: 20,
+    opacity: 0.5,
+  },
+  selectedItem: {
+    backgroundColor: 'rgba(0, 122, 255, 0.1)',
   },
 });
