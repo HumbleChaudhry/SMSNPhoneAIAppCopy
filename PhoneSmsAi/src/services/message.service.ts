@@ -1,4 +1,5 @@
 import { supabase } from '../../lib/supabase';
+import { useCompany } from '../../contexts/CompanyContext';
 
 export interface SendMessageParams {
   to: string;
@@ -9,6 +10,10 @@ export interface SendMessageParams {
 
 export const sendMessage = async ({ to, body, templateId, scheduledFor }: SendMessageParams) => {
   try {
+    // Get current company
+    const { data: { company } } = await supabase.auth.getSession();
+    if (!company?.id) throw new Error('No company found');
+
     const response = await fetch('https://phone-sms-m9vflbf37-humgts-projects.vercel.app/api/sms/send', {
       method: 'POST',
       headers: {
@@ -33,6 +38,7 @@ export const sendMessage = async ({ to, body, templateId, scheduledFor }: SendMe
         scheduled_for: scheduledFor?.toISOString(),
         twilio_sid: data.messageId,
         status: 'sent',
+        company_id: company.id,
       });
 
       if (error) throw error;
