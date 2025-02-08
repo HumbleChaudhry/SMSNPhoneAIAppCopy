@@ -1,10 +1,11 @@
 import React, { useEffect } from 'react';
-import { Tabs } from 'expo-router';
+import { Stack } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ViewStyle } from 'react-native';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { CompanyHeader } from '../../src/components/CompanyHeader';
+import { Tabs } from 'expo-router';
 
 export default function AppLayout() {
   const { user } = useAuth();
@@ -33,22 +34,9 @@ export default function AppLayout() {
   return (
     <Tabs
       screenOptions={{
-        headerStyle: {
-          backgroundColor: '#007AFF',
-        },
-        headerTintColor: '#fff',
-        headerTitleStyle: {
-          fontWeight: 'bold',
-        },
-        header: () => <CompanyHeader />,
+        header: (props) => <CompanyHeader {...props} />,
       }}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          href: null,
-        }}
-      />
       <Tabs.Screen
         name="dashboard"
         options={{
@@ -104,6 +92,14 @@ export default function AppLayout() {
           tabBarIcon: ({ color, size }) => (
             <MaterialCommunityIcons name="cog" size={size} color={color} />
           ),
+        }}
+      />
+
+      {/* Hide these screens from tabs but keep them accessible */}
+      <Tabs.Screen
+        name="index"
+        options={{
+          href: null, // This hides it from the tab bar
         }}
       />
     </Tabs>

@@ -71,44 +71,24 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   createCompany: async (data) => {
     set({ loading: true, error: null });
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('No user found');
-
-      // Create company
-      const { data: company, error: companyError } = await supabase
+      const { data: company, error } = await supabase
         .from('companies')
-        .insert({
-          ...data,
-          user_id: user.id,
-          status: 'active',
-          metrics: {
-            clientCount: 0,
-            messageCount: 0,
-            generatorCount: 0,
-          },
-        })
+        .insert([data])
         .select()
         .single();
 
-      if (companyError) throw companyError;
+      if (error) throw error;
 
-      // Add user as company owner
-      const { error: memberError } = await supabase
-        .from('company_members')
-        .insert({
-          company_id: company.id,
-          user_id: user.id,
-          role: 'owner',
-        });
-
-      if (memberError) throw memberError;
-
+      // Refresh the companies list
       await get().fetchCompanies();
+      
+      return company;
     } catch (error) {
       set({ 
         error: error instanceof Error ? error.message : 'Failed to create company',
         loading: false 
       });
+      throw error;
     }
   },
 

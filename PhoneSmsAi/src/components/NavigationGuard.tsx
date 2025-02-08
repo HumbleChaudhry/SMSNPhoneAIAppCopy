@@ -23,24 +23,26 @@ export function NavigationGuard() {
       segments,
     });
 
-    // If we have a user, redirect to company-select
-    if (user && currentPath.includes('(auth)')) {
-      console.log('User logged in - redirecting to company select');
-      router.replace('/company-select');
-      return;
-    }
-
-    // If no user, ensure we're on sign-in
-    if (!user && !currentPath.includes('sign-in')) {
-      console.log('No user - redirecting to sign-in');
+    // If no user, redirect to sign-in
+    if (!user && !currentPath.includes('(auth)')) {
       router.replace('/(auth)/sign-in');
       return;
     }
 
-    // If we have both user and company, go to dashboard
+    // If user but no company, ensure they're in company selection or registration
+    if (user && !company) {
+      if (
+        !currentPath.includes('company-select') &&
+        !currentPath.includes('company/register')
+      ) {
+        router.replace('/(auth)/company-select');
+      }
+      return;
+    }
+
+    // If user and company, ensure they're not in auth routes
     if (user && company && currentPath.includes('(auth)')) {
-      console.log('User and company present - redirecting to dashboard');
-      router.replace('/(app)/dashboard');
+      router.replace('/(app)/clients');
       return;
     }
   }, [navigationState?.key, user?.id, company?.id, segments[0]]);

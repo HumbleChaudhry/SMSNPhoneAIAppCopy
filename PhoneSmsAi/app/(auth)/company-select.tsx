@@ -76,27 +76,27 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
       <View style={styles.quickActions}>
         <Button
           mode="outlined"
-          icon="pencil"
-          onPress={() => router.push(`/(auth)/company/edit/${company.id}`)}
+          icon="eye"
+          onPress={() => router.push('/(app)/clients')}
           style={styles.actionButton}
         >
-          Edit
+          View
         </Button>
         <Button
           mode="outlined"
           icon="message-plus"
-          onPress={() => router.push(`/(app)/messages/new`)}
+          onPress={() => router.push(`/(app)/${company.id}/messages/new`)}
           style={styles.actionButton}
         >
-          New Message
+          New
         </Button>
         <Button
           mode="outlined"
           icon="robot"
-          onPress={() => router.push(`/(app)/generators/new`)}
+          onPress={() => router.push(`/(app)/${company.id}/generators/new`)}
           style={styles.actionButton}
         >
-          Add Generator
+          Add
         </Button>
       </View>
     </Surface>
@@ -135,13 +135,8 @@ export default function CompanySelectScreen() {
       const selectedCompany = companies.find((c) => c.id === companyId);
       if (!selectedCompany) return;
 
-      // Set company first
       await setCompany(selectedCompany);
-
-      // Then navigate after a brief delay
-      requestAnimationFrame(() => {
-        router.replace('/(app)/dashboard');
-      });
+      // Let NavigationGuard handle the redirect
     } catch (error) {
       console.error('Error selecting company:', error);
     }
@@ -193,8 +188,7 @@ export default function CompanySelectScreen() {
         label="Add Company"
         style={styles.fab}
         onPress={() => {
-          console.log('Navigating to register...'); // Debug log
-          router.push('/(auth)/company/register');
+          router.push('../company/register');
         }}
       />
     </View>
@@ -233,9 +227,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: 8,
+    marginTop: 16,
   },
   actionButton: {
     flex: 1,
+    minWidth: 80,
   },
   fab: {
     position: 'absolute',
