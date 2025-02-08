@@ -6,6 +6,7 @@ import {
   Avatar,
   useTheme,
   ActivityIndicator,
+  FAB,
 } from 'react-native-paper';
 import { useMessageStore } from '../../../src/stores/MessageStore';
 import { useClientStore } from '../../../src/stores/ClientStore';
@@ -91,6 +92,11 @@ export default function MessagesScreen() {
           </Card>
         )}
       />
+      <FAB
+        icon="plus"
+        style={styles.fab}
+        onPress={() => router.push('/(app)/messages/compose')}
+      />
     </View>
   );
 }
@@ -128,5 +134,11 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  fab: {
+    position: 'absolute',
+    margin: 16,
+    right: 0,
+    bottom: 0,
   },
 });

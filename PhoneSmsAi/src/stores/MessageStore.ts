@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { supabase } from '../../lib/supabase';
-import { twilioClient } from '../../lib/twilio';
+import { messageService } from '../services/message.service';
 
 export interface Message {
   id: string;
@@ -47,38 +47,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   sendMessage: async (content, clientIds) => {
     try {
       set({ loading: true });
-      
-      // Send to each client
-      const promises = clientIds.map(async (clientId) => {
-        // Get client phone number
-        const { data: client } = await supabase
-          .from('clients')
-          .select('phone')
-          .eq('id', clientId)
-          .single();
-
-        if (!client?.phone) throw new Error('Client phone not found');
-
-        // Send via Twilio
-        const twilioMessage = await twilioClient.messages.create({
-          body: content,
-          to: client.phone,
-          from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-        });
-
-        // Store in database
-        const { error } = await supabase.from('messages').insert({
-          content,
-          client_id: clientId,
-          status: 'sent',
-          direction: 'outbound',
-          metadata: { twilioSid: twilioMessage.sid },
-        });
-
-        if (error) throw error;
-      });
-
-      await Promise.all(promises);
+      await messageService.sendMessage({ content, clientIds });
       await get().fetchMessages();
       set({ loading: false });
     } catch (error) {

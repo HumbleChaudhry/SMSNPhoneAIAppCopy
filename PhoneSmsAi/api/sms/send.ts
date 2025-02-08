@@ -37,37 +37,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Handle preflight
   if (req.method === 'OPTIONS') {
-    return res.status(200).json({ status: 'ok' });
+    return res.status(200).end();
   }
 
   if (req.method !== 'POST') {
-    return res.status(405).json({ 
-      success: false, 
-      error: 'Method not allowed',
-      method: req.method 
-    });
+    return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  if (!req.body?.to) {
-    return res.status(400).json({ 
-      success: false, 
-      error: 'Missing recipient phone number',
-      body: req.body 
-    });
+  const { to, body } = req.body;
+  
+  // Debug log
+  console.log('Received message request:', { to, body, fullBody: req.body });
+
+  if (!to) {
+    return res.status(400).json({ error: 'Missing recipient phone number' });
   }
 
   try {
     const message = await client.messages.create({
-      body: '🚀 SMSnPhoneAI: Your SMS integration is working perfectly! Welcome aboard.',
-      to: req.body.to,
+      body: body || 'Test message from SMSnPhoneAI',
+      to: to,
       from: twilioPhone,
     });
+
+    // Debug log
+    console.log('Sent message:', { sid: message.sid, body: message.body });
 
     return res.status(200).json({ success: true, messageId: message.sid });
   } catch (error) {
     console.error('Twilio error:', error);
     return res.status(500).json({ 
-      success: false, 
       error: error instanceof Error ? error.message : 'Failed to send message',
       details: error
     });

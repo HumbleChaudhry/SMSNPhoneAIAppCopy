@@ -1,52 +1,73 @@
 import { supabase } from '../../lib/supabase';
 import { useCompanyStore } from '../stores/CompanyStore';
 
-export interface SendMessageParams {
-  to: string;
-  body: string;
-  templateId?: string;
-  scheduledFor?: Date;
+interface SendMessageParams {
+  content: string;
+  clientIds: string[];
 }
 
-export const sendMessage = async ({ to, body, templateId, scheduledFor }: SendMessageParams) => {
-  try {
-    // Get current company from store
-    const company = useCompanyStore.getState().company;
-    if (!company?.id) throw new Error('Please set up your company profile first');
+export const messageService = {
+  async sendMessage({ content, clientIds }: SendMessageParams) {
+    try {
+      // Get current company
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) throw new Error('Not authenticated');
 
-    const response = await fetch('https://phone-sms-m9vflbf37-humgts-projects.vercel.app/api/sms/send', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        to,
-        body,
-      }),
-    });
+      // Get company ID from the client's company
+      const { data: client, error: clientError } = await supabase
+        .from('clients')
+        .select('phone, company_id')
+        .eq('id', clientIds[0])
+        .single();
 
-    const data = await response.json();
+      if (clientError || !client?.phone) {
+        throw new Error('Client phone not found');
+      }
 
-    if (data.success) {
-      // Log the message in our database
-      const { error } = await supabase.from('messages').insert({
-        to_number: to,
-        from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-        body,
+      // Store message as pending with company_id
+      const { error: messageError } = await supabase.from('messages').insert({
+        content,
+        client_id: clientIds[0],
+        company_id: client.company_id, // Add company_id from client
+        status: 'pending',
         direction: 'outbound',
-        template_id: templateId,
-        scheduled_for: scheduledFor?.toISOString(),
-        twilio_sid: data.messageId,
-        status: 'sent',
-        company_id: company.id,
       });
 
-      if (error) throw error;
-    }
+      if (messageError) throw messageError;
 
-    return data;
-  } catch (error) {
-    console.error('Error sending message:', error);
-    throw error;
-  }
+      // Call our Vercel-deployed API endpoint with the phone number
+      const response = await fetch('https://phone-sms-m9vflbf37-humgts-projects.vercel.app/api/sms/send', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({
+          to: client.phone,
+          body: content,
+        }),
+      });
+
+      // Add debug logging
+      console.log('Sending message:', {
+        to: client.phone,
+        body: content,
+        response: await response.clone().text()
+      });
+
+      if (!response.ok) {
+        const errorData = await response.text();
+        console.error('API Error:', errorData);
+        throw new Error(`Failed to send message: ${errorData}`);
+      }
+
+      const data = await response.json();
+      console.log('API Response:', data);
+
+      return data;
+    } catch (error) {
+      console.error('Error sending message:', error);
+      throw error;
+    }
+  },
 }; 
