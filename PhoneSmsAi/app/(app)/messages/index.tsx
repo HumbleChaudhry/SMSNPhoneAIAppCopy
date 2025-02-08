@@ -1,77 +1,95 @@
-import React from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { Text, FAB, List, Chip, useTheme } from 'react-native-paper';
-import { useRouter } from 'expo-router';
+import React, { useEffect } from 'react';
+import { View, StyleSheet, FlatList } from 'react-native';
+import {
+  Text,
+  Card,
+  Avatar,
+  useTheme,
+  ActivityIndicator,
+} from 'react-native-paper';
+import { useMessageStore } from '../../../src/stores/MessageStore';
+import { useClientStore } from '../../../src/stores/ClientStore';
+import { router } from 'expo-router';
+import { formatDistanceToNow } from 'date-fns';
 
 export default function MessagesScreen() {
   const theme = useTheme();
-  const router = useRouter();
+  const { messages, fetchMessages, loading } = useMessageStore();
+  const { clients, fetchClients } = useClientStore();
 
-  // Placeholder data
-  const messages = [
-    {
-      id: 1,
-      client: 'John Doe',
-      message: 'Thanks for the great service!',
-      time: '2 hours ago',
-      type: 'received',
-    },
-    {
-      id: 2,
-      client: 'Jane Smith',
-      message: 'Your appointment is scheduled for tomorrow at 2 PM',
-      time: '1 day ago',
-      type: 'sent',
-    },
-  ];
+  useEffect(() => {
+    fetchMessages();
+    fetchClients();
+  }, []);
+
+  // Group messages by client
+  const messagesByClient = messages.reduce((acc, message) => {
+    if (!acc[message.client_id]) {
+      acc[message.client_id] = [];
+    }
+    acc[message.client_id].push(message);
+    return acc;
+  }, {});
+
+  // Get latest message for each client
+  const conversations = Object.entries(messagesByClient).map(
+    ([clientId, msgs]) => {
+      const client = clients.find((c) => c.id === clientId);
+      const latestMessage = msgs[0]; // Messages are already sorted by date
+      return {
+        client,
+        latestMessage,
+        unreadCount: msgs.filter((m) => m.direction === 'inbound' && !m.read)
+          .length,
+      };
+    }
+  );
+
+  // Sort by latest message
+  conversations.sort(
+    (a, b) =>
+      new Date(b.latestMessage.created_at).getTime() -
+      new Date(a.latestMessage.created_at).getTime()
+  );
+
+  if (loading && messages.length === 0) {
+    return <ActivityIndicator style={styles.loading} />;
+  }
 
   return (
     <View style={styles.container}>
-      <View style={styles.filters}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <Chip selected onPress={() => {}} style={styles.filterChip}>
-            All Messages
-          </Chip>
-          <Chip onPress={() => {}} style={styles.filterChip}>
-            Sent
-          </Chip>
-          <Chip onPress={() => {}} style={styles.filterChip}>
-            Received
-          </Chip>
-          <Chip onPress={() => {}} style={styles.filterChip}>
-            Scheduled
-          </Chip>
-        </ScrollView>
-      </View>
-
-      <ScrollView style={styles.list}>
-        {messages.map((message) => (
-          <List.Item
-            key={message.id}
-            title={message.client}
-            description={message.message}
-            left={(props) => (
-              <List.Icon
-                {...props}
-                icon={
-                  message.type === 'received'
-                    ? 'message-reply-outline'
-                    : 'message-arrow-right-outline'
-                }
-                color={
-                  message.type === 'received' ? theme.colors.primary : undefined
-                }
-              />
-            )}
-            right={() => <Text style={styles.time}>{message.time}</Text>}
-          />
-        ))}
-      </ScrollView>
-
-      <FAB
-        icon="plus"
-        style={styles.fab}
-        onPress={() => router.push('/(app)/messages/compose')}
+      <FlatList
+        data={conversations}
+        keyExtractor={(item) => item.client.id}
+        renderItem={({ item }) => (
+          <Card
+            style={styles.card}
+            onPress={() => router.push(`/messages/${item.client.id}`)}
+          >
+            <Card.Title
+              title={item.client.name}
+              subtitle={item.latestMessage.content}
+              left={(props) => (
+                <Avatar.Text
+                  {...props}
+                  label={item.client.name.substring(0, 2).toUpperCase()}
+                />
+              )}
+              right={(props) =>
+                item.unreadCount > 0 ? (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{item.unreadCount}</Text>
+                  </View>
+                ) : null
+              }
+            />
+            <Text style={styles.timestamp}>
+              {formatDistanceToNow(new Date(item.latestMessage.created_at), {
+                addSuffix: true,
+              })}
+            </Text>
+          </Card>
+        )}
       />
     </View>
   );
@@ -82,26 +100,33 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#f5f5f5',
   },
-  filters: {
-    padding: 16,
-    backgroundColor: 'white',
+  card: {
+    margin: 8,
+    marginBottom: 0,
   },
-  filterChip: {
-    marginRight: 8,
+  badge: {
+    backgroundColor: '#007AFF',
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 16,
   },
-  list: {
-    flex: 1,
-  },
-  time: {
+  badgeText: {
+    color: 'white',
     fontSize: 12,
-    opacity: 0.6,
-    alignSelf: 'center',
-    marginRight: 8,
+    fontWeight: 'bold',
   },
-  fab: {
-    position: 'absolute',
-    margin: 16,
-    right: 0,
-    bottom: 0,
+  timestamp: {
+    fontSize: 12,
+    opacity: 0.5,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
+  },
+  loading: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });

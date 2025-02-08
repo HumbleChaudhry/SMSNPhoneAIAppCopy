@@ -14,6 +14,7 @@ import {
 import { useClientStore } from '../../../src/stores/ClientStore';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { useMessageStore } from '../../../src/stores/MessageStore';
 
 export default function MessageComposition() {
   const [message, setMessage] = useState('');
@@ -21,6 +22,7 @@ export default function MessageComposition() {
   const [showClientPicker, setShowClientPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { clients, fetchClients, loading } = useClientStore();
+  const { sendMessage, loading: sending } = useMessageStore();
 
   useEffect(() => {
     fetchClients();
@@ -35,8 +37,10 @@ export default function MessageComposition() {
 
   const handleSend = async () => {
     try {
-      // TODO: Implement message sending
-      console.log('Sending message:', { message, recipients: selectedClients });
+      await sendMessage(
+        message,
+        selectedClients.map((c) => c.id)
+      );
       router.back();
     } catch (error) {
       console.error('Failed to send message:', error);
