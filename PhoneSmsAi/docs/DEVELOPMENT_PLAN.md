@@ -166,13 +166,13 @@ Current tasks:
 
 1. Implement Company Hub
 
-   - [ ] Create companies list screen
-   - [ ] Design company card component
-     - [ ] Show company stats
-     - [ ] Quick action buttons
-     - [ ] Visual metrics
-   - [ ] Add company creation flow
-   - [ ] Implement company switching
+   - [x] Create companies list screen
+   - [x] Design company card component
+     - [x] Show company stats
+     - [x] Quick action buttons
+     - [x] Visual metrics
+   - [x] Add company creation flow
+   - [x] Implement company switching
 
 2. Navigation Structure
 
@@ -180,8 +180,8 @@ Current tasks:
      - [ ] Company selection layer
      - [ ] Company-specific layer
      - [ ] Global bottom tabs
-   - [ ] Create company header with dropdown
-   - [ ] Implement company-specific tabs
+   - [x] Create company header with dropdown
+   - [x] Implement company-specific tabs
    - [ ] Add global navigation features
 
 3. Company Dashboard
