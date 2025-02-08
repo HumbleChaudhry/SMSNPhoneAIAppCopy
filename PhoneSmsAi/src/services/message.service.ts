@@ -1,5 +1,5 @@
 import { supabase } from '../../lib/supabase';
-import { useCompanyStore } from '../../stores/CompanyStore';
+import { useCompanyStore } from '../stores/CompanyStore';
 
 export interface SendMessageParams {
   to: string;
