@@ -11,18 +11,10 @@ import {
 import { useRouter, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BackHandler } from 'react-native';
-import { useCompanyStore } from '../../src/stores/CompanyStore';
+import { useCompanyStore, type Company } from '../../src/stores/CompanyStore';
 
 interface CompanyCardProps {
-  company: {
-    id: string;
-    name: string;
-    metrics: {
-      clientCount: number;
-      messageCount: number;
-      generatorCount: number;
-    };
-  };
+  company: Company;
   onPress: () => void;
 }
 
@@ -33,9 +25,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
 
   const handleQuickAction = async (route: string) => {
     try {
-      // Set the company first
       await setCompany(company);
-      // Then navigate
       router.push(route);
     } catch (error) {
       console.error('Error handling quick action:', error);
@@ -148,7 +138,6 @@ export default function CompanySelectScreen() {
       if (!selectedCompany) return;
 
       await setCompany(selectedCompany);
-      // Let NavigationGuard handle the redirect
     } catch (error) {
       console.error('Error selecting company:', error);
     }

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';
 import { TextInput, Button, Text, Surface, useTheme } from 'react-native-paper';
 import { useRouter } from 'expo-router';
-import { useCompanyStore } from '../../src/stores/CompanyStore';
+import { useCompanyStore, type Company } from '../../src/stores/CompanyStore';
 
 export default function CompanyRegister() {
   const router = useRouter();
@@ -10,13 +10,13 @@ export default function CompanyRegister() {
   const { createCompany } = useCompanyStore();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<Partial<Company>>({
     name: '',
     phone: '',
     address: '',
     business_hours: '',
     service_area: '',
-    status: 'active',
+    status: 'active' as const,
     metrics: {
       clientCount: 0,
       messageCount: 0,
@@ -25,7 +25,7 @@ export default function CompanyRegister() {
   });
 
   const handleSubmit = async () => {
-    if (!formData.name.trim()) {
+    if (!formData.name?.trim()) {
       setError('Company name is required');
       return;
     }

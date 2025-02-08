@@ -8,7 +8,7 @@ interface CompanyMetrics {
   // Add more metrics as needed
 }
 
-interface Company {
+export interface Company {
   id: string;
   name: string;
   status: 'active' | 'archived';

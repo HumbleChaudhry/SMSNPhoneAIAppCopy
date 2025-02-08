@@ -105,7 +105,7 @@ export default function MessageComposition() {
         <Dialog visible={showCompanyDialog} onDismiss={() => router.back()}>
           <Dialog.Title>Company Profile Required</Dialog.Title>
           <Dialog.Content>
-            <HelperText>
+            <HelperText type="info">
               You need to set up your company profile before sending messages.
             </HelperText>
           </Dialog.Content>
