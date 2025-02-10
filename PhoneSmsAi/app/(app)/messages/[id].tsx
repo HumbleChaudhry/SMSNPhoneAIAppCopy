@@ -19,7 +19,7 @@ export default function ChatDetailScreen() {
   const theme = useTheme();
   const [message, setMessage] = React.useState('');
   const flatListRef = useRef(null);
-  const { messages, loading: messagesLoading, sendMessage } = useMessageStore();
+  const { messages, loading: messagesLoading, sendMessage, retryMessage } = useMessageStore();
   const { clients, updateClient } = useClientStore();
   const navigation = useNavigation();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -126,18 +126,20 @@ export default function ChatDetailScreen() {
 
   // Update the realtime subscription useEffect
   useEffect(() => {
-    // Channel for new messages
+    console.log('Setting up message subscription for client:', id);
+    
     const messageChannel = supabase
       .channel(`messages:client_id=eq.${id}`)
       .on(
         'postgres_changes',
         {
-          event: '*', // Listen to all events (INSERT, UPDATE, DELETE)
+          event: '*',
           schema: 'public',
           table: 'messages',
           filter: `client_id=eq.${id}`,
         },
         (payload) => {
+          console.log('Received message update:', payload);
           switch (payload.eventType) {
             case 'INSERT':
               // Add new message to store
@@ -174,8 +176,8 @@ export default function ChatDetailScreen() {
       )
       .subscribe();
 
-    // Cleanup subscription
     return () => {
+      console.log('Cleaning up message subscription');
       supabase.removeChannel(messageChannel);
     };
   }, [id]);
@@ -432,6 +434,20 @@ export default function ChatDetailScreen() {
                   </Text>
                 )}
               </View>
+              {item.status === 'failed' && (
+                <View style={styles.errorContainer}>
+                  <Text style={styles.errorText}>
+                    Failed to send: {item.error}
+                  </Text>
+                  <Button 
+                    mode="contained" 
+                    onPress={() => retryMessage(item.id)}
+                    style={styles.retryButton}
+                  >
+                    Retry
+                  </Button>
+                </View>
+              )}
             </Animated.View>
           )}
         />
@@ -647,5 +663,19 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginBottom: 20,
     textAlign: 'center',
+  },
+  errorContainer: {
+    marginTop: 8,
+    padding: 8,
+    backgroundColor: 'rgba(255,0,0,0.1)',
+    borderRadius: 8,
+  },
+  errorText: {
+    color: 'red',
+    fontSize: 12,
+  },
+  retryButton: {
+    marginTop: 4,
+    backgroundColor: '#FF3B30',
   },
 });

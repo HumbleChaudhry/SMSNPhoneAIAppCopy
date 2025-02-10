@@ -1,9 +1,16 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Tabs } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CompanyHeader } from '../../src/components/CompanyHeader';
+import { useMessageStore } from '../../src/stores/MessageStore';
 
 export default function AppLayout() {
+  // Initialize message subscription
+  useEffect(() => {
+    const unsubscribe = useMessageStore.getState().subscribeToMessages();
+    return () => unsubscribe();
+  }, []);
+
   return (
     <Tabs
       screenOptions={({ route }) => ({

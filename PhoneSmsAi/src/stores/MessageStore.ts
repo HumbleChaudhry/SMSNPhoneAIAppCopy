@@ -7,13 +7,15 @@ export interface Message {
   company_id: string;
   client_id: string;
   content: string;
-  status: 'pending' | 'sent' | 'delivered' | 'failed';
+  status: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
   direction: 'inbound' | 'outbound';
   created_at: string;
   metadata?: {
     twilioSid?: string;
     error?: string;
   };
+  error?: string;
+  retry_count?: number;
 }
 
 interface MessageStore {
@@ -21,7 +23,10 @@ interface MessageStore {
   loading: boolean;
   error: string | null;
   fetchMessages: () => Promise<void>;
-  sendMessage: (content: string, clientIds: string[]) => Promise<void>;
+  sendMessage: (content: string, recipients: string[]) => Promise<void>;
+  subscribeToMessages: () => void;
+  retryMessage: (messageId: string) => Promise<void>;
+  updateMessageStatus: (messageId: string, status: Message['status']) => Promise<void>;
 }
 
 export const useMessageStore = create<MessageStore>((set, get) => ({
@@ -30,41 +35,152 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   error: null,
 
   fetchMessages: async () => {
-    set({ loading: true, error: null });
+    set({ loading: true });
     try {
-      const { data: messages, error } = await supabase
+      const { data, error } = await supabase
         .from('messages')
         .select('*')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: true });
 
       if (error) throw error;
-      set({ messages: messages || [] });
+      set({ messages: data || [], loading: false });
     } catch (error) {
       console.error('Error fetching messages:', error);
-      set({ error: error.message });
-    } finally {
-      set({ loading: false });
+      set({ error: error.message, loading: false });
     }
   },
 
-  sendMessage: async (content: string, clientIds: string[]) => {
+  subscribeToMessages: () => {
+    const channel = supabase
+      .channel('messages')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'messages',
+        },
+        (payload) => {
+          const currentMessages = get().messages;
+          
+          switch (payload.eventType) {
+            case 'INSERT':
+              set({ messages: [...currentMessages, payload.new] });
+              break;
+            case 'UPDATE':
+              set({
+                messages: currentMessages.map(msg =>
+                  msg.id === payload.new.id ? payload.new : msg
+                )
+              });
+              break;
+            case 'DELETE':
+              set({
+                messages: currentMessages.filter(msg => msg.id !== payload.old.id)
+              });
+              break;
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  },
+
+  sendMessage: async (content: string, recipients: string[]) => {
     set({ loading: true, error: null });
     try {
+      // Create temporary message
+      const tempMessage = {
+        id: `temp-${Date.now()}`,
+        content,
+        status: 'sending',
+        direction: 'outbound',
+        created_at: new Date().toISOString(),
+        client_id: recipients[0],
+      };
+
+      // Add temp message to state
+      set(state => ({ messages: [...state.messages, tempMessage] }));
+
       const result = await messageService.sendMessage({
         content,
-        clientIds,
+        clientIds: recipients,
       });
 
-      // Refresh messages after sending
-      await get().fetchMessages();
+      // Update message with real ID and status
+      set(state => ({
+        messages: state.messages.map(msg => 
+          msg.id === tempMessage.id ? { ...result, status: 'sent' } : msg
+        )
+      }));
 
       return result;
     } catch (error) {
       console.error('Error sending message:', error);
-      set({ error: error.message });
+      
+      // Update temp message with error status
+      set(state => ({
+        messages: state.messages.map(msg => 
+          msg.id.startsWith('temp-') ? { ...msg, status: 'failed', error: error.message } : msg
+        ),
+        error: error.message
+      }));
+      
       throw error;
     } finally {
       set({ loading: false });
     }
   },
+
+  // Add method to retry failed messages
+  retryMessage: async (messageId: string) => {
+    const message = get().messages.find(m => m.id === messageId);
+    if (!message) return;
+
+    // Update status to sending
+    set(state => ({
+      messages: state.messages.map(msg => 
+        msg.id === messageId ? { ...msg, status: 'sending', error: null } : msg
+      )
+    }));
+
+    try {
+      const result = await messageService.sendMessage({
+        content: message.content,
+        clientIds: [message.client_id],
+      });
+
+      // Update message with success status
+      set(state => ({
+        messages: state.messages.map(msg => 
+          msg.id === messageId ? { ...result, status: 'sent' } : msg
+        )
+      }));
+    } catch (error) {
+      // Update message with new error
+      set(state => ({
+        messages: state.messages.map(msg => 
+          msg.id === messageId ? { 
+            ...msg, 
+            status: 'failed', 
+            error: error.message,
+            retry_count: (msg.retry_count || 0) + 1 
+          } : msg
+        )
+      }));
+      throw error;
+    }
+  },
+
+  // Add method to update message status
+  updateMessageStatus: async (messageId: string, status: Message['status']) => {
+    set(state => ({
+      messages: state.messages.map(msg => 
+        msg.id === messageId ? { ...msg, status } : msg
+      )
+    }));
+  }
 })); 
