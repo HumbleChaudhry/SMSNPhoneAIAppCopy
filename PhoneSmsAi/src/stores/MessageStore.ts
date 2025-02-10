@@ -17,7 +17,7 @@ export interface Message {
 }
 
 interface MessageStore {
-  messages: Message[];
+  messages: any[];
   loading: boolean;
   error: string | null;
   fetchMessages: () => Promise<void>;
@@ -30,29 +30,41 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   error: null,
 
   fetchMessages: async () => {
+    set({ loading: true, error: null });
     try {
-      set({ loading: true });
-      const { data, error } = await supabase
+      const { data: messages, error } = await supabase
         .from('messages')
         .select('*')
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      set({ messages: data || [], loading: false });
+      set({ messages: messages || [] });
     } catch (error) {
-      set({ error: 'Failed to fetch messages', loading: false });
+      console.error('Error fetching messages:', error);
+      set({ error: error.message });
+    } finally {
+      set({ loading: false });
     }
   },
 
-  sendMessage: async (content, clientIds) => {
+  sendMessage: async (content: string, clientIds: string[]) => {
+    set({ loading: true, error: null });
     try {
-      set({ loading: true });
-      await messageService.sendMessage({ content, clientIds });
+      const result = await messageService.sendMessage({
+        content,
+        clientIds,
+      });
+
+      // Refresh messages after sending
       await get().fetchMessages();
-      set({ loading: false });
+
+      return result;
     } catch (error) {
-      set({ error: 'Failed to send message', loading: false });
+      console.error('Error sending message:', error);
+      set({ error: error.message });
       throw error;
+    } finally {
+      set({ loading: false });
     }
   },
 })); 

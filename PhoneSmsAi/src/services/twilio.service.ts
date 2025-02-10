@@ -1,50 +1,82 @@
-export const testTwilioSetup = async () => {
+import { EXPO_PUBLIC_API_URL } from '@env';
+
+const API_URL = EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app';
+
+export const sendSMS = async (to: string, body: string) => {
   try {
-    const phoneNumber = process.env.EXPO_PUBLIC_TWILIO_TEST_PHONE_NUMBER;
-    if (!phoneNumber) {
-      throw new Error('Test phone number not configured');
+    // First call debug endpoint
+    console.log('Calling debug endpoint...');
+    try {
+      const debugResponse = await fetch(`${API_URL}/api/webhook/debug`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({
+          to,
+          body,
+          debug: true
+        }),
+      });
+
+      const debugData = await debugResponse.json();
+      console.log('Debug Response:', debugData);
+    } catch (debugError) {
+      // Don't fail if debug endpoint fails
+      console.warn('Debug endpoint error (non-fatal):', debugError);
     }
 
-    // Add more detailed logging
-    console.log('Environment variables:', {
-      testNumber: process.env.EXPO_PUBLIC_TWILIO_TEST_PHONE_NUMBER,
-      twilioNumber: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+    // Then proceed with actual SMS
+    console.log('SENDING EXACT MESSAGE:', {
+      body,
+      to,
+      timestamp: new Date().toISOString()
     });
 
-    console.log('Sending test to:', phoneNumber);
-
-    const requestBody = JSON.stringify({
-      to: phoneNumber,
-      body: "This is a test message from SMSnPhoneAI setup verification." // Explicit test message
-    });
-    
-    console.log('Request body:', requestBody);
-
-    const response = await fetch('https://phone-sms-m9vflbf37-humgts-projects.vercel.app/api/sms/send', {
+    const response = await fetch(`${API_URL}/api/sms/send`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
       },
-      body: requestBody,
+      body: JSON.stringify({
+        to,
+        body,
+        source: 'direct_send'
+      }),
     });
 
-    // Log full response for debugging
-    console.log('Response status:', response.status);
-    console.log('Response headers:', response.headers);
-
-    const contentType = response.headers.get('content-type');
-    if (!contentType || !contentType.includes('application/json')) {
-      const text = await response.text();
-      console.error('Non-JSON response:', text);
-      throw new Error(`Server returned non-JSON response (${response.status}): ${text.substring(0, 100)}...`);
+    if (!response.ok) {
+      const errorText = await response.text();
+      console.error('API Error Response:', {
+        status: response.status,
+        statusText: response.statusText,
+        body: errorText
+      });
+      throw new Error(`API error: ${response.status} ${errorText}`);
     }
 
-    const data = await response.json();
-    console.log('Response data:', data);
-    return data.success;
+    let data;
+    const contentType = response.headers.get('content-type');
+    if (contentType && contentType.includes('application/json')) {
+      data = await response.json();
+    } else {
+      const text = await response.text();
+      console.warn('Non-JSON response:', text);
+      throw new Error('Invalid response format from server');
+    }
+
+    console.log('FULL API RESPONSE:', data);
+
+    return {
+      success: data.success,
+      messageId: data.messageId,
+      sentBody: body,
+      status: data.status
+    };
   } catch (error) {
-    console.error('Full error details:', error);
+    console.error('Error sending SMS:', error);
     throw error;
   }
 }; 

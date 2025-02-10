@@ -1,96 +1,105 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 
-// Use regular environment variables for server-side code
-const debugTwilio = {
-  sid: process.env.TWILIO_ACCOUNT_SID,
-  token: process.env.TWILIO_AUTH_TOKEN,
-  phone: process.env.TWILIO_PHONE_NUMBER
-};
-
-console.log('Twilio Config:', {
-  sid: debugTwilio.sid?.substring(0, 8),
-  hasToken: !!debugTwilio.token,
-  phone: debugTwilio.phone,
-  env: process.env.NODE_ENV
+// Explicitly log environment setup (redact sensitive parts)
+console.log('Environment Check:', {
+  NODE_ENV: process.env.NODE_ENV,
+  VERCEL_ENV: process.env.VERCEL_ENV,
+  hasTwilioSid: !!process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID,
+  hasTwilioToken: !!process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN,
+  twilioPhone: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+  // Log first few chars of sensitive data to verify it's there
+  sidPrefix: process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID?.substring(0, 4),
+  tokenPrefix: process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN?.substring(0, 4)
 });
 
-// Create NEW client for each request to avoid stale config
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  // Create fresh client
-  const client = twilio(debugTwilio.sid, debugTwilio.token);
-
-  console.log('=== START REQUEST ===');
-  console.log('Raw request body:', req.body);
-  console.log('Headers:', req.headers);
-  
-  const { to, body } = req.body;
-
-  console.log('Parsed request:', { to, body });
-  
-  // Log the exact Twilio client config (redacted)
-  console.log('Twilio Client:', {
-    sid: debugTwilio.sid?.substring(0, 8) + '...',
-    hasToken: !!debugTwilio.token,
-    fromPhone: debugTwilio.phone
-  });
+  // CORS headers
+  res.setHeader('Access-Control-Allow-Credentials', 'true');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
+  res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
 
+  // Get credentials directly from environment with EXPO_PUBLIC prefix
+  const accountSid = process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID;
+  const authToken = process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN;
+  const phoneNumber = process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER;
+
+  // Validate configuration
+  if (!accountSid || !authToken || !phoneNumber) {
+    console.error('Missing Twilio configuration:', {
+      hasSid: !!accountSid,
+      hasToken: !!authToken,
+      hasPhone: !!phoneNumber,
+      envKeys: Object.keys(process.env)
+    });
+
+    return res.status(500).json({
+      error: 'Twilio configuration missing',
+      details: {
+        hasSid: !!accountSid,
+        hasToken: !!authToken,
+        hasPhone: !!phoneNumber
+      }
+    });
+  }
+
+  const { to, body } = req.body;
+
   if (!to || !body) {
     return res.status(400).json({ 
       error: 'Missing required fields',
-      received: req.body 
+      received: { to, body }
     });
   }
 
   try {
-    // Log pre-message creation
-    console.log('About to create message with:', {
+    // Create client with explicit credentials
+    const client = new twilio.Twilio(accountSid, authToken);
+    
+    console.log('Attempting to send message with:', {
       to,
-      body,
-      from: debugTwilio.phone
+      from: phoneNumber,
+      bodyLength: body.length,
+      hasClient: !!client,
+      usingAccountSid: accountSid.substring(0, 4) // Log first 4 chars to verify
     });
 
     const message = await client.messages.create({
       body,
       to,
-      from: debugTwilio.phone
+      from: phoneNumber
     });
 
-    // Log the FULL message response
-    console.log('FULL Twilio Response:', JSON.stringify(message, null, 2));
-    
-    console.log('=== END REQUEST ===');
+    console.log('Message sent successfully:', {
+      sid: message.sid,
+      status: message.status
+    });
 
     return res.status(200).json({
       success: true,
       messageId: message.sid,
-      actualMessageSent: message.body,
-      from: message.from,
-      to: message.to,
       status: message.status,
-      fullMessage: message // Include everything for debugging
+      sentBody: message.body
     });
 
   } catch (error: any) {
-    console.error('=== ERROR ===');
-    console.error('Full error object:', JSON.stringify(error, null, 2));
-    console.error('Stack trace:', error.stack);
-    // Detailed error logging
     console.error('Detailed Twilio Error:', {
-      code: error.code,
       message: error.message,
+      code: error.code,
+      status: error.status,
       moreInfo: error.moreInfo,
-      status: error.status
+      stack: error.stack
     });
 
-    return res.status(500).json({
+    return res.status(500).json({ 
       error: error.message,
       code: error.code,
-      details: error
+      details: 'Check server logs for more information'
     });
   }
 } 

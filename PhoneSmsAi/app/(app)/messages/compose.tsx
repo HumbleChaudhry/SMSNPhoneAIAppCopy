@@ -22,7 +22,7 @@ export default function MessageComposition() {
   const [showClientPicker, setShowClientPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { clients, fetchClients, loading } = useClientStore();
-  const { sendMessage, loading: sending } = useMessageStore();
+  const { sendMessage, loading: sending, error } = useMessageStore();
 
   useEffect(() => {
     fetchClients();
@@ -46,6 +46,12 @@ export default function MessageComposition() {
       console.error('Failed to send message:', error);
     }
   };
+
+  useEffect(() => {
+    if (error) {
+      alert(`Error: ${error}`);
+    }
+  }, [error]);
 
   return (
     <ScrollView style={styles.container}>
