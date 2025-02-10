@@ -6,6 +6,7 @@ import { PaperProvider } from 'react-native-paper';
 import { NavigationGuard } from '../src/components/NavigationGuard';
 import { Stack } from 'expo-router';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
+import { Toast } from '../src/components/Toast';
 
 export default function RootLayout() {
   return (
@@ -21,6 +22,7 @@ export default function RootLayout() {
                   contentStyle: { backgroundColor: 'white' }
                 }}
               />
+              <Toast />
             </ClientProvider>
           </CompanyProvider>
         </PaperProvider>

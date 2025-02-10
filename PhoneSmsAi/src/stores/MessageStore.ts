@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { supabase } from '../../lib/supabase';
 import { messageService } from '../services/message.service';
+import { useToastStore } from '../components/Toast';
 
 export interface Message {
   id: string;
@@ -65,9 +66,26 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           
           switch (payload.eventType) {
             case 'INSERT':
+              if (payload.new.direction === 'inbound') {
+                useToastStore.getState().showToast(
+                  'New message received', 
+                  'info'
+                );
+              }
               set({ messages: [...currentMessages, payload.new] });
               break;
             case 'UPDATE':
+              if (payload.new.status === 'delivered') {
+                useToastStore.getState().showToast(
+                  'Message delivered', 
+                  'success'
+                );
+              } else if (payload.new.status === 'failed') {
+                useToastStore.getState().showToast(
+                  `Delivery failed: ${payload.new.error || 'Unknown error'}`, 
+                  'error'
+                );
+              }
               set({
                 messages: currentMessages.map(msg =>
                   msg.id === payload.new.id ? payload.new : msg
@@ -110,6 +128,8 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         clientIds: recipients,
       });
 
+      useToastStore.getState().showToast('Message sent', 'success');
+
       // Update message with real ID and status
       set(state => ({
         messages: state.messages.map(msg => 
@@ -119,7 +139,10 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
 
       return result;
     } catch (error) {
-      console.error('Error sending message:', error);
+      useToastStore.getState().showToast(
+        `Failed to send: ${error.message}`, 
+        'error'
+      );
       
       // Update temp message with error status
       set(state => ({
