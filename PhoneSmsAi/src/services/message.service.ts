@@ -28,47 +28,35 @@ export const messageService = {
       const { error: messageError } = await supabase.from('messages').insert({
         content,
         client_id: clientIds[0],
-        company_id: client.company_id, // Add company_id from client
+        company_id: client.company_id,
         status: 'pending',
         direction: 'outbound',
       });
 
       if (messageError) throw messageError;
 
-      // Call our Vercel-deployed API endpoint with the phone number
+      // Log the exact request we're about to send
+      const requestData = {
+        to: client.phone,
+        body: content
+      };
+      console.log('Sending to API:', requestData);
+
       const response = await fetch('https://phone-sms-m9vflbf37-humgts-projects.vercel.app/api/sms/send', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Accept': 'application/json',
         },
-        body: JSON.stringify({
-          to: client.phone,
-          body: content,
-        }),
-      });
-
-      // Debug the request
-      console.log('Sending message request:', {
-        to: client.phone,
-        body: content,
-        requestBody: JSON.stringify({
-          to: client.phone,
-          body: content,
-        })
+        body: JSON.stringify(requestData)
       });
 
       const responseText = await response.text();
-      console.log('Raw response:', responseText);
-
-      if (!response.ok) {
-        console.error('API Error:', responseText);
-        throw new Error(`Failed to send message: ${responseText}`);
-      }
+      console.log('API Raw Response:', responseText);
 
       try {
         const data = JSON.parse(responseText);
-        console.log('API Response:', data);
+        console.log('API Parsed Response:', data);
         return data;
       } catch (error) {
         console.error('Error parsing response:', error);

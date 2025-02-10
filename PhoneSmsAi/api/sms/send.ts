@@ -1,88 +1,95 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 
-// Add this at the top to bypass Vercel's default protection
-export const config = {
-  api: {
-    bodyParser: true,
-    externalResolver: true,
-  },
+// Use regular environment variables for server-side code
+const debugTwilio = {
+  sid: process.env.TWILIO_ACCOUNT_SID,
+  token: process.env.TWILIO_AUTH_TOKEN,
+  phone: process.env.TWILIO_PHONE_NUMBER
 };
 
-const accountSid = process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID;
-const authToken = process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN;
-const twilioPhone = process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER;
+console.log('Twilio Config:', {
+  sid: debugTwilio.sid?.substring(0, 8),
+  hasToken: !!debugTwilio.token,
+  phone: debugTwilio.phone,
+  env: process.env.NODE_ENV
+});
 
-const client = twilio(accountSid, authToken);
-
+// Create NEW client for each request to avoid stale config
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  // Log the full request for debugging
-  console.log('Full request:', {
-    method: req.method,
-    url: req.url,
-    headers: req.headers,
-    body: req.body,
-    env: {
-      hasTwilioSid: !!process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID,
-      hasTwilioToken: !!process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN,
-      hasTwilioPhone: !!process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER
-    }
+  // Create fresh client
+  const client = twilio(debugTwilio.sid, debugTwilio.token);
+
+  console.log('=== START REQUEST ===');
+  console.log('Raw request body:', req.body);
+  console.log('Headers:', req.headers);
+  
+  const { to, body } = req.body;
+
+  console.log('Parsed request:', { to, body });
+  
+  // Log the exact Twilio client config (redacted)
+  console.log('Twilio Client:', {
+    sid: debugTwilio.sid?.substring(0, 8) + '...',
+    hasToken: !!debugTwilio.token,
+    fromPhone: debugTwilio.phone
   });
 
-  // Set CORS headers first thing
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', '*');
-  res.setHeader('Content-Type', 'application/json');
-
-  // Handle preflight
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
 
-  if (req.method !== 'POST') {
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-
-  const { to, body } = req.body;
-  
-  // Detailed request logging
-  console.log('Received request:', {
-    method: req.method,
-    headers: req.headers,
-    body: req.body,
-    parsedBody: { to, body }
-  });
-
-  if (!to) {
-    return res.status(400).json({ error: 'Missing recipient phone number' });
+  if (!to || !body) {
+    return res.status(400).json({ 
+      error: 'Missing required fields',
+      received: req.body 
+    });
   }
 
   try {
-    // Log the message we're about to send
-    console.log('Creating Twilio message with:', {
+    // Log pre-message creation
+    console.log('About to create message with:', {
       to,
       body,
-      from: twilioPhone
+      from: debugTwilio.phone
     });
 
     const message = await client.messages.create({
-      body: body, // Remove the fallback to ensure we're using the provided message
-      to: to,
-      from: twilioPhone,
+      body,
+      to,
+      from: debugTwilio.phone
     });
 
-    console.log('Twilio response:', message);
+    // Log the FULL message response
+    console.log('FULL Twilio Response:', JSON.stringify(message, null, 2));
+    
+    console.log('=== END REQUEST ===');
 
-    return res.status(200).json({ 
-      success: true, 
+    return res.status(200).json({
+      success: true,
       messageId: message.sid,
-      sentBody: message.body // Include the sent message in response
+      actualMessageSent: message.body,
+      from: message.from,
+      to: message.to,
+      status: message.status,
+      fullMessage: message // Include everything for debugging
     });
-  } catch (error) {
-    console.error('Twilio error:', error);
-    return res.status(500).json({ 
-      error: error instanceof Error ? error.message : 'Failed to send message',
+
+  } catch (error: any) {
+    console.error('=== ERROR ===');
+    console.error('Full error object:', JSON.stringify(error, null, 2));
+    console.error('Stack trace:', error.stack);
+    // Detailed error logging
+    console.error('Detailed Twilio Error:', {
+      code: error.code,
+      message: error.message,
+      moreInfo: error.moreInfo,
+      status: error.status
+    });
+
+    return res.status(500).json({
+      error: error.message,
+      code: error.code,
       details: error
     });
   }

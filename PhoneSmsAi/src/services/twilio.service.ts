@@ -15,6 +15,7 @@ export const testTwilioSetup = async () => {
 
     const requestBody = JSON.stringify({
       to: phoneNumber,
+      body: "This is a test message from SMSnPhoneAI setup verification." // Explicit test message
     });
     
     console.log('Request body:', requestBody);
