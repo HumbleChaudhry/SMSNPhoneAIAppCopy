@@ -8,6 +8,11 @@ import { formatDistanceToNow } from 'date-fns';
 import { Keyboard } from 'react-native';
 import { TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { supabase } from '../../../lib/supabase';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+
+// Add these types at the top
+type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
 export default function ChatDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -119,6 +124,62 @@ export default function ChatDetailScreen() {
     });
   }, [navigation, client]);
 
+  // Update the realtime subscription useEffect
+  useEffect(() => {
+    // Channel for new messages
+    const messageChannel = supabase
+      .channel(`messages:client_id=eq.${id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: '*', // Listen to all events (INSERT, UPDATE, DELETE)
+          schema: 'public',
+          table: 'messages',
+          filter: `client_id=eq.${id}`,
+        },
+        (payload) => {
+          switch (payload.eventType) {
+            case 'INSERT':
+              // Add new message to store
+              const newMessage = payload.new;
+              useMessageStore.setState(state => ({
+                messages: [...state.messages, newMessage]
+              }));
+              
+              // Scroll to bottom on new message
+              setTimeout(() => {
+                flatListRef.current?.scrollToEnd({ animated: true });
+              }, 100);
+              break;
+              
+            case 'UPDATE':
+              // Update message status
+              const updatedMessage = payload.new;
+              useMessageStore.setState(state => ({
+                messages: state.messages.map(msg => 
+                  msg.id === updatedMessage.id ? updatedMessage : msg
+                )
+              }));
+              break;
+              
+            case 'DELETE':
+              // Remove deleted message
+              const deletedId = payload.old.id;
+              useMessageStore.setState(state => ({
+                messages: state.messages.filter(msg => msg.id !== deletedId)
+              }));
+              break;
+          }
+        }
+      )
+      .subscribe();
+
+    // Cleanup subscription
+    return () => {
+      supabase.removeChannel(messageChannel);
+    };
+  }, [id]);
+
   const animateMessage = (content) => {
     const newMessage = {
       id: `temp-${Date.now()}`,
@@ -186,6 +247,7 @@ export default function ChatDetailScreen() {
   };
 
   const chatTheme = client?.chat_theme || {
+    headerBackground: '#007AFF',
     bubbleOutgoing: '#007AFF',
     bubbleIncoming: '#E9E9EB',
     textOutgoing: '#FFFFFF',
@@ -204,6 +266,7 @@ export default function ChatDetailScreen() {
   };
 
   const COLOR_PRESETS = {
+    headerBackground: ['#007AFF', '#34C759', '#FF2D55', '#5856D6', '#FF9500'],
     bubbleOutgoing: ['#007AFF', '#34C759', '#FF2D55', '#5856D6', '#FF9500'],
     bubbleIncoming: ['#E9E9EB', '#2C2C2E', '#D1D1D6', '#48484A', '#636366'],
     textOutgoing: ['#FFFFFF', '#000000'],
@@ -275,6 +338,15 @@ export default function ChatDetailScreen() {
     </SafeAreaView>
   );
 
+  // Add retry handler
+  const handleRetry = async (failedMessage) => {
+    try {
+      await sendMessage(failedMessage.content, [id]);
+    } catch (error) {
+      console.error('Error retrying message:', error);
+    }
+  };
+
   if (messagesLoading || !client) {
     return <ActivityIndicator style={styles.loading} />;
   }
@@ -326,11 +398,35 @@ export default function ChatDetailScreen() {
                 >
                   {item.content}
                 </Text>
-                {item.status === 'sending' ? (
-                  <ActivityIndicator size="small" color={chatTheme.textOutgoing} style={styles.statusIndicator} />
-                ) : item.status === 'failed' ? (
-                  <IconButton icon="alert" size={16} color="red" style={styles.statusIndicator} />
-                ) : (
+                
+                {/* Status indicators for outbound messages */}
+                {item.direction === 'outbound' && (
+                  <View style={styles.messageFooter}>
+                    <Text style={styles.timestamp}>
+                      {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
+                    </Text>
+                    {item.status === 'sending' ? (
+                      <ActivityIndicator size="small" color={chatTheme.textOutgoing} style={styles.statusIndicator} />
+                    ) : item.status === 'sent' ? (
+                      <MaterialCommunityIcons name="check" size={16} color={chatTheme.textOutgoing} style={styles.statusIcon} />
+                    ) : item.status === 'delivered' ? (
+                      <MaterialCommunityIcons name="check-all" size={16} color={chatTheme.textOutgoing} style={styles.statusIcon} />
+                    ) : item.status === 'read' ? (
+                      <MaterialCommunityIcons name="check-all" size={16} color="#34C759" style={styles.statusIcon} />
+                    ) : item.status === 'failed' ? (
+                      <IconButton 
+                        icon="alert" 
+                        size={16} 
+                        color="red" 
+                        style={styles.statusIndicator}
+                        onPress={() => handleRetry(item)} 
+                      />
+                    ) : null}
+                  </View>
+                )}
+                
+                {/* Timestamp for inbound messages */}
+                {item.direction === 'inbound' && (
                   <Text style={styles.timestamp}>
                     {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
                   </Text>
@@ -486,11 +582,20 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 20,
   },
+  messageFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginTop: 4,
+  },
+  statusIcon: {
+    marginLeft: 4,
+    opacity: 0.7,
+  },
   timestamp: {
     fontSize: 11,
     opacity: 0.5,
-    marginTop: 4,
-    alignSelf: 'flex-end',
+    marginRight: 4,
   },
   input: {
     flex: 1,
