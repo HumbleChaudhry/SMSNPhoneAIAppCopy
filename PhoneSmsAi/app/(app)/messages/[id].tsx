@@ -15,7 +15,7 @@ export default function ChatDetailScreen() {
   const [message, setMessage] = React.useState('');
   const flatListRef = useRef(null);
   const { messages, loading: messagesLoading, sendMessage } = useMessageStore();
-  const { clients, updateClient, refreshClients } = useClientStore();
+  const { clients, updateClient } = useClientStore();
   const navigation = useNavigation();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const messageAnimation = useRef(new Animated.Value(0)).current;
@@ -263,7 +263,7 @@ export default function ChatDetailScreen() {
     </SafeAreaView>
   );
 
-  if (messagesLoading || clientsLoading) {
+  if (messagesLoading || !client) {
     return <ActivityIndicator style={styles.loading} />;
   }
 

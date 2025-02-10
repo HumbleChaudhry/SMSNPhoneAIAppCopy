@@ -11,7 +11,7 @@ export default function AppLayout() {
         tabBarItemStyle:
           route.name === 'index' ? { display: 'none', width: 0 } : undefined,
       })}
-      initialRouteName="dashboard/index"
+      initialRouteName="dashboard"
     >
       <Tabs.Screen
         name="index"
@@ -20,7 +20,7 @@ export default function AppLayout() {
         }}
       />
       <Tabs.Screen
-        name="dashboard/index"
+        name="dashboard"
         options={{
           title: 'Dashboard',
           tabBarIcon: ({ color, size }) => (
