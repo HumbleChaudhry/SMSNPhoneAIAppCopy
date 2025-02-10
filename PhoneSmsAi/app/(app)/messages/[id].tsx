@@ -1,10 +1,12 @@
-import React, { useEffect, useRef } from 'react';
-import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
-import { Text, IconButton, useTheme, ActivityIndicator } from 'react-native-paper';
-import { useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
+import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated } from 'react-native';
+import { Text, IconButton, useTheme, ActivityIndicator, Menu, Portal, Modal, Button, Surface, SegmentedButtons } from 'react-native-paper';
+import { useLocalSearchParams, router, useNavigation } from 'expo-router';
 import { useMessageStore } from '../../../src/stores/MessageStore';
 import { useClientStore } from '../../../src/stores/ClientStore';
 import { formatDistanceToNow } from 'date-fns';
+import { Keyboard } from 'react-native';
+import { TouchableOpacity } from 'react-native';
 
 export default function ChatDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -13,9 +15,44 @@ export default function ChatDetailScreen() {
   const flatListRef = useRef(null);
   const { messages, loading: messagesLoading, sendMessage } = useMessageStore();
   const { clients, loading: clientsLoading } = useClientStore();
+  const navigation = useNavigation();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const messageAnimation = useRef(new Animated.Value(0)).current;
+  const sendingMessages = useRef(new Set()).current;
+  const [showColorPicker, setShowColorPicker] = useState(false);
+  const [editingColor, setEditingColor] = useState(null);
+  const [tempTheme, setTempTheme] = useState(null);
+  const [showMenu, setShowMenu] = useState(false);
 
   const client = clients.find((c) => c.id === id);
   const clientMessages = messages.filter((m) => m.client_id === id);
+
+  // Remove this line
+  // const [sortedMessages, setSortedMessages] = useState([]);
+
+  // And update the memoized value to include both sorting and temporary messages
+  const sortedMessages = useMemo(() => {
+    const allMessages = [...clientMessages];
+    // Sort by date
+    allMessages.sort((a, b) => 
+      new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+    return allMessages;
+  }, [clientMessages]);
+
+  // Handle keyboard
+  useEffect(() => {
+    const keyboardWillShow = Keyboard.addListener('keyboardWillShow', (e) => {
+      setKeyboardHeight(e.endCoordinates.height);
+    });
+    const keyboardWillHide = Keyboard.addListener('keyboardWillHide', () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      keyboardWillShow.remove();
+      keyboardWillHide.remove();
+    };
+  }, []);
 
   // Scroll to bottom on load and new messages
   useEffect(() => {
@@ -26,13 +63,112 @@ export default function ChatDetailScreen() {
     }
   }, [clientMessages.length]);
 
+  // Add theme button to header
+  useEffect(() => {
+    navigation.setOptions({
+      title: client?.name || 'Chat',
+      headerSubtitle: client?.phone || '',
+      headerRight: () => (
+        <Menu
+          visible={showMenu}
+          onDismiss={() => setShowMenu(false)}
+          anchor={
+            <IconButton
+              icon="palette"
+              size={24}
+              onPress={() => setShowMenu(true)}
+            />
+          }
+        >
+          <Menu.Item 
+            onPress={() => {
+              setShowMenu(false);
+              openColorPicker('bubbleOutgoing');
+            }} 
+            title="Outgoing Bubbles" 
+          />
+          <Menu.Item 
+            onPress={() => {
+              setShowMenu(false);
+              openColorPicker('bubbleIncoming');
+            }} 
+            title="Incoming Bubbles" 
+          />
+          <Menu.Item 
+            onPress={() => {
+              setShowMenu(false);
+              openColorPicker('background');
+            }} 
+            title="Background" 
+          />
+        </Menu>
+      ),
+    });
+  }, [navigation, client]);
+
+  const animateMessage = (content) => {
+    const newMessage = {
+      id: `temp-${Date.now()}`,
+      content,
+      direction: 'outbound',
+      status: 'sending',
+      created_at: new Date().toISOString(),
+    };
+    sendingMessages.add(newMessage.id);
+
+    // Animate message sending
+    Animated.sequence([
+      Animated.timing(messageAnimation, {
+        toValue: 1,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+      Animated.timing(messageAnimation, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start();
+
+    return newMessage;
+  };
+
   const handleSend = async () => {
     if (!message.trim()) return;
+    const content = message.trim();
+    setMessage('');
+
+    // Reset animation value
+    messageAnimation.setValue(0);
+
+    // Create temp message
+    const tempMessage = {
+      id: `temp-${Date.now()}`,
+      content,
+      direction: 'outbound',
+      status: 'sending',
+      created_at: new Date().toISOString(),
+      client_id: id
+    };
+
+    // Add to messages immediately
+    const newMessages = [...messages, tempMessage];
+    messages.push(tempMessage);
+
+    // Animate the new message appearing
+    Animated.spring(messageAnimation, {
+      toValue: 1,
+      useNativeDriver: true,
+      damping: 15,
+      stiffness: 100,
+    }).start();
+
     try {
-      await sendMessage(message, [id]);
-      setMessage('');
+      await sendMessage(content, [id]);
+      tempMessage.status = 'sent';
     } catch (error) {
       console.error('Error sending message:', error);
+      tempMessage.status = 'failed';
     }
   };
 
@@ -44,84 +180,173 @@ export default function ChatDetailScreen() {
     background: '#FFFFFF'
   };
 
+  const openColorPicker = (colorType) => {
+    setTempTheme({ ...chatTheme });
+    setEditingColor(colorType);
+    setShowColorPicker(true);
+  };
+
+  const updateTheme = async (newTheme) => {
+    await updateClient(id, { chat_theme: newTheme });
+  };
+
+  const COLOR_PRESETS = {
+    bubbleOutgoing: ['#007AFF', '#34C759', '#FF2D55', '#5856D6', '#FF9500'],
+    bubbleIncoming: ['#E9E9EB', '#2C2C2E', '#D1D1D6', '#48484A', '#636366'],
+    textOutgoing: ['#FFFFFF', '#000000'],
+    textIncoming: ['#000000', '#FFFFFF'],
+    background: ['#FFFFFF', '#000000', '#F2F2F7', '#1C1C1E'],
+  };
+
   if (messagesLoading || clientsLoading) {
     return <ActivityIndicator style={styles.loading} />;
   }
 
   return (
-    <KeyboardAvoidingView 
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={[styles.container, { backgroundColor: chatTheme.background }]}
-    >
-      {/* Header */}
-      <View style={styles.header}>
-        <Text style={styles.headerName}>{client?.name}</Text>
-        <Text style={styles.headerPhone}>{client?.phone}</Text>
-      </View>
-
-      {/* Messages */}
-      <FlatList
-        ref={flatListRef}
-        data={clientMessages}
-        keyExtractor={(item) => item.id}
-        style={styles.messageList}
-        onContentSizeChange={() => flatListRef.current?.scrollToEnd()}
-        renderItem={({ item }) => (
-          <View
-            style={[
-              styles.messageWrapper,
-              item.direction === 'outbound' ? styles.sentWrapper : styles.receivedWrapper,
-            ]}
-          >
-            <View
-              style={[
-                styles.messageBubble,
-                item.direction === 'outbound' 
-                  ? [styles.sentBubble, { backgroundColor: chatTheme.bubbleOutgoing }]
-                  : [styles.receivedBubble, { backgroundColor: chatTheme.bubbleIncoming }],
-              ]}
-            >
-              <Text
+    <>
+      <KeyboardAvoidingView 
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={styles.container}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
+      >
+        <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
+          <FlatList
+            ref={flatListRef}
+            data={sortedMessages}
+            inverted={false}
+            keyExtractor={(item) => item.id}
+            style={styles.messageList}
+            contentContainerStyle={styles.messageListContent}
+            onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
+            renderItem={({ item }) => (
+              <Animated.View
                 style={[
-                  styles.messageText,
-                  { color: item.direction === 'outbound' ? chatTheme.textOutgoing : chatTheme.textIncoming }
+                  styles.messageWrapper,
+                  item.direction === 'outbound' ? styles.sentWrapper : styles.receivedWrapper,
+                  item.status === 'sending' && {
+                    transform: [{
+                      scale: messageAnimation.interpolate({
+                        inputRange: [0, 1],
+                        outputRange: [0.95, 1],
+                      }),
+                    }],
+                    opacity: messageAnimation.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [0.5, 1],
+                    }),
+                  },
                 ]}
               >
-                {item.content}
-              </Text>
-              <Text style={styles.timestamp}>
-                {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
-              </Text>
-            </View>
+                <View
+                  style={[
+                    styles.messageBubble,
+                    item.direction === 'outbound' 
+                      ? [styles.sentBubble, { backgroundColor: chatTheme.bubbleOutgoing }]
+                      : [styles.receivedBubble, { backgroundColor: chatTheme.bubbleIncoming }],
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.messageText,
+                      { color: item.direction === 'outbound' ? chatTheme.textOutgoing : chatTheme.textIncoming }
+                    ]}
+                  >
+                    {item.content}
+                  </Text>
+                  {item.status === 'sending' ? (
+                    <ActivityIndicator size="small" color={chatTheme.textOutgoing} style={styles.statusIndicator} />
+                  ) : item.status === 'failed' ? (
+                    <IconButton icon="alert" size={16} color="red" style={styles.statusIndicator} />
+                  ) : (
+                    <Text style={styles.timestamp}>
+                      {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
+                    </Text>
+                  )}
+                </View>
+              </Animated.View>
+            )}
+          />
+        </View>
+        
+        <Animated.View style={[styles.inputWrapper]}>
+          <View style={styles.inputContainer}>
+            <IconButton icon="paperclip" size={24} />
+            <TextInput
+              style={styles.input}
+              value={message}
+              onChangeText={setMessage}
+              placeholder="iMessage"
+              multiline
+              maxHeight={100}
+            />
+            <IconButton 
+              icon="send"
+              size={24}
+              onPress={handleSend}
+              disabled={!message.trim()}
+            />
           </View>
-        )}
-      />
+        </Animated.View>
+      </KeyboardAvoidingView>
 
-      {/* Input Area */}
-      <View style={styles.inputContainer}>
-        <IconButton icon="paperclip" size={24} onPress={() => {/* TODO: Handle attachments */}} />
-        <TextInput
-          style={styles.input}
-          value={message}
-          onChangeText={setMessage}
-          placeholder="iMessage"
-          placeholderTextColor="#999"
-          multiline
-        />
-        <IconButton 
-          icon="send"
-          size={24}
-          onPress={handleSend}
-          disabled={!message.trim()}
-        />
-      </View>
-    </KeyboardAvoidingView>
+      <Portal>
+        <Modal 
+          visible={showColorPicker} 
+          onDismiss={() => setShowColorPicker(false)}
+          contentContainerStyle={styles.modalContent}
+        >
+          <Text style={styles.modalTitle}>
+            Pick {editingColor?.replace(/([A-Z])/g, ' $1').toLowerCase()}
+          </Text>
+          <View style={styles.colorGrid}>
+            {COLOR_PRESETS[editingColor]?.map((color) => (
+              <TouchableOpacity
+                key={color}
+                onPress={() => {
+                  const newTheme = { ...tempTheme, [editingColor]: color };
+                  setTempTheme(newTheme);
+                  updateTheme(newTheme);
+                  setShowColorPicker(false);
+                }}
+                style={[
+                  styles.colorSwatch,
+                  { backgroundColor: color },
+                  tempTheme?.[editingColor] === color && styles.selectedSwatch
+                ]}
+              />
+            ))}
+          </View>
+        </Modal>
+      </Portal>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  content: {
+    flex: 1,
+  },
+  messageList: {
+    flex: 1,
+  },
+  messageListContent: {
+    flexGrow: 1,
+    paddingBottom: 16,
+  },
+  inputWrapper: {
+    backgroundColor: '#F5F5F5',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#E0E0E0',
+    paddingBottom: Platform.OS === 'ios' ? 20 : 0,
+  },
+  inputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 8,
+    backgroundColor: '#F5F5F5',
   },
   header: {
     flexDirection: 'row',
@@ -138,10 +363,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#666',
     marginLeft: 8,
-  },
-  messageList: {
-    flex: 1,
-    padding: 10,
   },
   messageWrapper: {
     marginVertical: 4,
@@ -174,14 +395,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
     alignSelf: 'flex-end',
   },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#E0E0E0',
-    backgroundColor: '#F5F5F5',
-  },
   input: {
     flex: 1,
     backgroundColor: '#FFF',
@@ -196,5 +409,41 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  statusIndicator: {
+    marginTop: 4,
+    alignSelf: 'flex-end',
+  },
+  colorGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 12,
+    padding: 16,
+  },
+  colorSwatch: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    margin: 8,
+    borderWidth: 1,
+    borderColor: '#E0E0E0',
+  },
+  selectedSwatch: {
+    borderWidth: 3,
+    borderColor: '#007AFF',
+  },
+  modalContent: {
+    backgroundColor: 'white',
+    padding: 20,
+    margin: 20,
+    borderRadius: 8,
+    maxHeight: '80%',
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    marginBottom: 20,
+    textAlign: 'center',
   },
 });
