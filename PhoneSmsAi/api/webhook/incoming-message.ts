@@ -1,22 +1,48 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
+import getRawBody from 'raw-body';
+import querystring from 'querystring';
+
+// Disable Vercel's automatic body parsing
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   console.log('=== INCOMING MESSAGE WEBHOOK ===');
-  console.log('Body:', req.body);
+
+  // Get the raw body as a string
+  let rawBody: string;
+  try {
+    rawBody = await getRawBody(req, { encoding: 'utf8' });
+  } catch (error) {
+    console.error('Error reading raw body:', error);
+    return res.status(500).json({ error: 'Internal server error' });
+  }
   
+  console.log('Raw body:', rawBody);
+
+  // Parse the raw body into an object
+  const parsedBody = querystring.parse(rawBody);
+  console.log('Parsed body:', parsedBody);
+
   // Validate that this is a genuine Twilio request
-  const twilioSignature = req.headers['x-twilio-signature'];
+  const twilioSignature = req.headers['x-twilio-signature'] as string;
   const authToken = process.env.TWILIO_AUTH_TOKEN;
-  const url = process.env.VERCEL_URL 
-    ? `https://${process.env.VERCEL_URL}/api/webhook/incoming-message`
-    : 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
+  
+  // Make sure that this URL exactly matches what’s in your Twilio console
+  const url = 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
+
+  // Convert parsedBody to a plain object (satisfies TS and ensures no prototype issues)
+  const params = { ...parsedBody };
 
   const isValid = twilio.validateRequest(
     authToken!,
-    twilioSignature as string,
+    twilioSignature,
     url,
-    req.body
+    params
   );
 
   if (!isValid) {
@@ -25,16 +51,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    // Handle the incoming message
-    const { From, Body, MessageSid } = req.body;
-
+    // Now use the parsed body for your logic
+    const { From, Body, MessageSid } = parsedBody;
     console.log('Received message:', {
       from: From,
       body: Body,
-      messageId: MessageSid
+      messageId: MessageSid,
     });
 
-    // Send TwiML response
+    // Send a TwiML response
     res.setHeader('Content-Type', 'text/xml');
     res.send(`
       <Response>
@@ -45,4 +70,4 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.error('Webhook Error:', error);
     res.status(500).json({ error: 'Internal server error' });
   }
-} 
+}

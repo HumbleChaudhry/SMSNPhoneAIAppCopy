@@ -52,6 +52,8 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   },
 
   subscribeToMessages: () => {
+    console.log('Setting up message subscription');
+    
     const channel = supabase
       .channel('messages')
       .on(
@@ -62,10 +64,13 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           table: 'messages',
         },
         (payload) => {
+          console.log('Received realtime update:', payload);
+          
           const currentMessages = get().messages;
           
           switch (payload.eventType) {
             case 'INSERT':
+              console.log('New message:', payload.new);
               if (payload.new.direction === 'inbound') {
                 useToastStore.getState().showToast(
                   'New message received', 
@@ -103,6 +108,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       .subscribe();
 
     return () => {
+      console.log('Cleaning up message subscription');
       supabase.removeChannel(channel);
     };
   },
