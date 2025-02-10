@@ -4,7 +4,7 @@ import { CompanyProvider } from '../contexts/CompanyContext';
 import { ClientProvider } from '../contexts/ClientContext';
 import { PaperProvider } from 'react-native-paper';
 import { NavigationGuard } from '../src/components/NavigationGuard';
-import { Slot } from 'expo-router';
+import { Stack } from 'expo-router';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
 
 export default function RootLayout() {
@@ -15,7 +15,12 @@ export default function RootLayout() {
           <CompanyProvider>
             <ClientProvider>
               <NavigationGuard />
-              <Slot />
+              <Stack 
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: 'white' }
+                }}
+              />
             </ClientProvider>
           </CompanyProvider>
         </PaperProvider>

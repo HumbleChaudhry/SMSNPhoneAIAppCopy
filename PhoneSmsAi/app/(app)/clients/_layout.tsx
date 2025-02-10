@@ -3,49 +3,18 @@ import { Stack } from 'expo-router';
 
 export default function ClientsLayout() {
   return (
-    <Stack
-      screenOptions={{
-        headerStyle: {
-          backgroundColor: '#007AFF',
-        },
-        headerTintColor: '#fff',
-        headerTitleStyle: {
-          fontWeight: 'bold',
-        },
-      }}
-    >
-      <Stack.Screen
-        name="index"
-        options={{
-          title: 'Clients',
-        }}
-      />
-      <Stack.Screen
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Screen name="index" />
+      <Stack.Screen 
         name="new"
-        options={{
-          title: 'Add Client',
-          presentation: 'modal',
-        }}
+        options={{ presentation: 'modal' }}
       />
-      <Stack.Screen
-        name="[id]"
-        options={{
-          title: 'Client Details',
-        }}
-      />
-      <Stack.Screen
+      <Stack.Screen name="[id]" />
+      <Stack.Screen 
         name="company/register"
-        options={{
-          title: 'Company Registration',
-          presentation: 'modal',
-        }}
+        options={{ presentation: 'modal' }}
       />
-      <Stack.Screen
-        name="company/settings"
-        options={{
-          title: 'Company Settings',
-        }}
-      />
+      <Stack.Screen name="company/settings" />
     </Stack>
   );
 }
