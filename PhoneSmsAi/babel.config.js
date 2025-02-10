@@ -14,6 +14,7 @@ module.exports = function (api) {
           allowUndefined: true,
         },
       ],
+      ['module:react-native-dotenv']
     ],
   };
 };
