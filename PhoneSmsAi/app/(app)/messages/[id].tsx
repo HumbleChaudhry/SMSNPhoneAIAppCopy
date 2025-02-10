@@ -43,12 +43,24 @@ export default function ChatDetailScreen() {
 
   // Handle keyboard
   useEffect(() => {
-    const keyboardWillShow = Keyboard.addListener('keyboardWillShow', (e) => {
-      setKeyboardHeight(e.endCoordinates.height);
-    });
-    const keyboardWillHide = Keyboard.addListener('keyboardWillHide', () => {
-      setKeyboardHeight(0);
-    });
+    const keyboardWillShow = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => {
+        setKeyboardHeight(e.endCoordinates.height);
+        // Scroll to bottom when keyboard shows
+        setTimeout(() => {
+          flatListRef.current?.scrollToEnd({ animated: true });
+        }, 100);
+      }
+    );
+    
+    const keyboardWillHide = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => {
+        setKeyboardHeight(0);
+      }
+    );
+
     return () => {
       keyboardWillShow.remove();
       keyboardWillHide.remove();
@@ -268,73 +280,72 @@ export default function ChatDetailScreen() {
   }
 
   return (
-    <>
+    <View style={styles.container}>
       <ChatHeader />
-      <KeyboardAvoidingView 
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.container}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
-      >
-        <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
-          <FlatList
-            ref={flatListRef}
-            data={sortedMessages}
-            inverted={false}
-            keyExtractor={(item) => item.id}
-            style={styles.messageList}
-            contentContainerStyle={styles.messageListContent}
-            onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
-            renderItem={({ item }) => (
-              <Animated.View
-                style={[
-                  styles.messageWrapper,
-                  item.direction === 'outbound' ? styles.sentWrapper : styles.receivedWrapper,
-                  item.status === 'sending' && {
-                    transform: [{
-                      scale: messageAnimation.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: [0.95, 1],
-                      }),
-                    }],
-                    opacity: messageAnimation.interpolate({
+      <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
+        <FlatList
+          ref={flatListRef}
+          data={sortedMessages}
+          inverted={false}
+          keyExtractor={(item) => item.id}
+          style={styles.messageList}
+          contentContainerStyle={styles.messageListContent}
+          onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+          renderItem={({ item }) => (
+            <Animated.View
+              style={[
+                styles.messageWrapper,
+                item.direction === 'outbound' ? styles.sentWrapper : styles.receivedWrapper,
+                item.status === 'sending' && {
+                  transform: [{
+                    scale: messageAnimation.interpolate({
                       inputRange: [0, 1],
-                      outputRange: [0.5, 1],
+                      outputRange: [0.95, 1],
                     }),
-                  },
+                  }],
+                  opacity: messageAnimation.interpolate({
+                    inputRange: [0, 1],
+                    outputRange: [0.5, 1],
+                  }),
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.messageBubble,
+                  item.direction === 'outbound' 
+                    ? [styles.sentBubble, { backgroundColor: chatTheme.bubbleOutgoing }]
+                    : [styles.receivedBubble, { backgroundColor: chatTheme.bubbleIncoming }],
                 ]}
               >
-                <View
+                <Text
                   style={[
-                    styles.messageBubble,
-                    item.direction === 'outbound' 
-                      ? [styles.sentBubble, { backgroundColor: chatTheme.bubbleOutgoing }]
-                      : [styles.receivedBubble, { backgroundColor: chatTheme.bubbleIncoming }],
+                    styles.messageText,
+                    { color: item.direction === 'outbound' ? chatTheme.textOutgoing : chatTheme.textIncoming }
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.messageText,
-                      { color: item.direction === 'outbound' ? chatTheme.textOutgoing : chatTheme.textIncoming }
-                    ]}
-                  >
-                    {item.content}
+                  {item.content}
+                </Text>
+                {item.status === 'sending' ? (
+                  <ActivityIndicator size="small" color={chatTheme.textOutgoing} style={styles.statusIndicator} />
+                ) : item.status === 'failed' ? (
+                  <IconButton icon="alert" size={16} color="red" style={styles.statusIndicator} />
+                ) : (
+                  <Text style={styles.timestamp}>
+                    {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
                   </Text>
-                  {item.status === 'sending' ? (
-                    <ActivityIndicator size="small" color={chatTheme.textOutgoing} style={styles.statusIndicator} />
-                  ) : item.status === 'failed' ? (
-                    <IconButton icon="alert" size={16} color="red" style={styles.statusIndicator} />
-                  ) : (
-                    <Text style={styles.timestamp}>
-                      {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
-                    </Text>
-                  )}
-                </View>
-              </Animated.View>
-            )}
-          />
-        </View>
-        
-        <Animated.View style={[styles.inputWrapper]}>
+                )}
+              </View>
+            </Animated.View>
+          )}
+        />
+      </View>
+      
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+      >
+        <View style={styles.inputWrapper}>
           <View style={styles.inputContainer}>
             <IconButton icon="paperclip" size={24} />
             <TextInput
@@ -352,7 +363,7 @@ export default function ChatDetailScreen() {
               disabled={!message.trim()}
             />
           </View>
-        </Animated.View>
+        </View>
       </KeyboardAvoidingView>
 
       <Portal>
@@ -397,13 +408,14 @@ export default function ChatDetailScreen() {
           </View>
         </Modal>
       </Portal>
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#F5F5F5',
   },
   content: {
     flex: 1,
@@ -413,19 +425,18 @@ const styles = StyleSheet.create({
   },
   messageListContent: {
     flexGrow: 1,
-    paddingBottom: 16,
+    padding: 16,
   },
   inputWrapper: {
     backgroundColor: '#F5F5F5',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: '#E0E0E0',
-    paddingBottom: Platform.OS === 'ios' ? 20 : 0,
   },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     padding: 8,
-    backgroundColor: '#F5F5F5',
+    paddingBottom: Platform.OS === 'ios' ? 24 : 8,
   },
   header: {
     width: '100%',
