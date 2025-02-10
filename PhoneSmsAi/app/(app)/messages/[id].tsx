@@ -7,6 +7,7 @@ import { useClientStore } from '../../../src/stores/ClientStore';
 import { formatDistanceToNow } from 'date-fns';
 import { Keyboard } from 'react-native';
 import { TouchableOpacity } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function ChatDetailScreen() {
   const { id } = useLocalSearchParams();
@@ -14,7 +15,7 @@ export default function ChatDetailScreen() {
   const [message, setMessage] = React.useState('');
   const flatListRef = useRef(null);
   const { messages, loading: messagesLoading, sendMessage } = useMessageStore();
-  const { clients, loading: clientsLoading } = useClientStore();
+  const { clients, updateClient, refreshClients } = useClientStore();
   const navigation = useNavigation();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const messageAnimation = useRef(new Animated.Value(0)).current;
@@ -180,7 +181,7 @@ export default function ChatDetailScreen() {
     background: '#FFFFFF'
   };
 
-  const openColorPicker = (colorType) => {
+  const openColorPicker = (colorType: string) => {
     setTempTheme({ ...chatTheme });
     setEditingColor(colorType);
     setShowColorPicker(true);
@@ -198,16 +199,81 @@ export default function ChatDetailScreen() {
     background: ['#FFFFFF', '#000000', '#F2F2F7', '#1C1C1E'],
   };
 
+  // Custom header component
+  const ChatHeader = () => (
+    <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#007AFF' }]}>
+      <View style={styles.headerContent}>
+        <IconButton 
+          icon="arrow-left" 
+          iconColor="white" 
+          onPress={() => router.back()} 
+        />
+        <View style={styles.headerTextContainer}>
+          <Text style={styles.headerTitle}>{client?.name || 'Chat'}</Text>
+          <Text style={styles.headerSubtitle}>{client?.phone || ''}</Text>
+        </View>
+        <Menu
+          visible={showMenu}
+          onDismiss={() => setShowMenu(false)}
+          anchor={
+            <IconButton
+              icon="palette"
+              iconColor="white"
+              onPress={() => setShowMenu(true)}
+            />
+          }
+        >
+          <Menu.Item 
+            onPress={() => {
+              setShowMenu(false);
+              openColorPicker('headerBackground');
+            }} 
+            title="Header Color" 
+          />
+          <Menu.Item 
+            onPress={() => {
+              setShowMenu(false);
+              openColorPicker('bubbleOutgoing');
+            }} 
+            title="Outgoing Bubbles" 
+          />
+          <Menu.Item 
+            onPress={() => {
+              setShowMenu(false);
+              openColorPicker('bubbleIncoming');
+            }} 
+            title="Incoming Bubbles" 
+          />
+          <Menu.Item 
+            onPress={() => {
+              setShowMenu(false);
+              openColorPicker('textOutgoing');
+            }} 
+            title="Outgoing Text" 
+          />
+          <Menu.Item 
+            onPress={() => {
+              setShowMenu(false);
+              openColorPicker('textIncoming');
+            }} 
+            title="Incoming Text" 
+          />
+        </Menu>
+      </View>
+    </SafeAreaView>
+  );
+
   if (messagesLoading || clientsLoading) {
     return <ActivityIndicator style={styles.loading} />;
   }
 
   return (
     <>
+      <ChatHeader />
       <KeyboardAvoidingView 
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.container}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 0}
       >
         <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
           <FlatList
@@ -302,16 +368,29 @@ export default function ChatDetailScreen() {
             {COLOR_PRESETS[editingColor]?.map((color) => (
               <TouchableOpacity
                 key={color}
-                onPress={() => {
-                  const newTheme = { ...tempTheme, [editingColor]: color };
-                  setTempTheme(newTheme);
-                  updateTheme(newTheme);
-                  setShowColorPicker(false);
+                onPress={async () => {
+                  const newTheme = { ...chatTheme, [editingColor]: color };
+                  try {
+                    // Update in database
+                    await updateClient(id, { chat_theme: newTheme });
+                    
+                    // Update in local store
+                    const updatedClient = { ...client, chat_theme: newTheme };
+                    const updatedClients = clients.map(c => 
+                      c.id === id ? updatedClient : c
+                    );
+                    useClientStore.setState({ clients: updatedClients });
+                    
+                    // Close modal
+                    setShowColorPicker(false);
+                  } catch (error) {
+                    console.error('Failed to update theme:', error);
+                  }
                 }}
                 style={[
                   styles.colorSwatch,
                   { backgroundColor: color },
-                  tempTheme?.[editingColor] === color && styles.selectedSwatch
+                  chatTheme[editingColor] === color && styles.selectedSwatch
                 ]}
               />
             ))}
@@ -349,20 +428,27 @@ const styles = StyleSheet.create({
     backgroundColor: '#F5F5F5',
   },
   header: {
+    width: '100%',
+  },
+  headerContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E0E0E0',
+    paddingHorizontal: 8,
+    paddingBottom: 12,
   },
-  headerName: {
-    fontSize: 17,
+  headerTextContainer: {
+    flex: 1,
+    marginLeft: 8,
+  },
+  headerTitle: {
+    color: '#fff',
+    fontSize: 20,
     fontWeight: '600',
   },
-  headerPhone: {
+  headerSubtitle: {
+    color: 'rgba(255,255,255,0.7)',
     fontSize: 15,
-    color: '#666',
-    marginLeft: 8,
+    marginTop: 2,
   },
   messageWrapper: {
     marginVertical: 4,
