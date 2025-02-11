@@ -91,86 +91,87 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   subscribeToMessages: () => {
     console.log('Setting up message subscription');
     
+    // Create a more specific channel name
     const channel = supabase
-      .channel('messages')
+      .channel('message-updates')
       .on(
         'postgres_changes',
         {
-          event: '*',
+          event: 'INSERT', // Specifically listen for new messages
           schema: 'public',
           table: 'messages',
+          filter: `direction=eq.inbound` // Only listen for incoming messages
         },
         async (payload) => {
-          console.log('Received realtime update:', payload);
+          console.log('Received new message:', payload);
           
           const currentMessages = get().messages;
+          const newMessage = payload.new;
+
+          // Immediately add message to state
+          set({ 
+            messages: [...currentMessages, newMessage]
+          });
+
+          // Show notification
+          if (Platform.OS !== 'web') {
+            Vibration.vibrate(200);
+          }
           
-          switch (payload.eventType) {
-            case 'INSERT':
-              console.log('New message:', payload.new);
-              // Immediately add the message to the state
-              set({ messages: [...currentMessages, payload.new] });
+          useToastStore.getState().showToast(
+            `New message: ${newMessage.body.substring(0, 30)}${newMessage.body.length > 30 ? '...' : ''}`,
+            'info'
+          );
 
-              if (payload.new.direction === 'inbound') {
-                // Vibrate and show toast
-                if (Platform.OS !== 'web') {
-                  Vibration.vibrate(200);
-                }
-                
-                useToastStore.getState().showToast(
-                  `New message: ${payload.new.body.substring(0, 30)}${payload.new.body.length > 30 ? '...' : ''}`, 
-                  'info'
-                );
+          // Fetch associated client info
+          const { data: client } = await supabase
+            .from('clients')
+            .select('*')
+            .eq('id', newMessage.client_id)
+            .single();
 
-                // Then fetch additional client info if needed
-                const { data: client } = await supabase
-                  .from('clients')
-                  .select('*')
-                  .eq('id', payload.new.client_id)
-                  .single();
-
-                if (client) {
-                  // Update the message with client info
-                  set(state => ({
-                    messages: state.messages.map(msg =>
-                      msg.id === payload.new.id 
-                        ? { ...msg, client }
-                        : msg
-                    )
-                  }));
-                }
-              }
-              break;
-
-            case 'UPDATE':
-              if (payload.new.status === 'delivered') {
-                useToastStore.getState().showToast(
-                  'Message delivered', 
-                  'success'
-                );
-              } else if (payload.new.status === 'failed') {
-                useToastStore.getState().showToast(
-                  `Delivery failed: ${payload.new.error || 'Unknown error'}`, 
-                  'error'
-                );
-              }
-              set({
-                messages: currentMessages.map(msg =>
-                  msg.id === payload.new.id ? payload.new : msg
-                )
-              });
-              break;
-
-            case 'DELETE':
-              set({
-                messages: currentMessages.filter(msg => msg.id !== payload.old.id)
-              });
-              break;
+          if (client) {
+            // Update message with client info
+            set(state => ({
+              messages: state.messages.map(msg =>
+                msg.id === newMessage.id 
+                  ? { ...msg, client }
+                  : msg
+              )
+            }));
           }
         }
       )
-      .subscribe();
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'messages'
+        },
+        (payload) => {
+          console.log('Message updated:', payload);
+          const currentMessages = get().messages;
+          
+          set({
+            messages: currentMessages.map(msg =>
+              msg.id === payload.new.id ? payload.new : msg
+            )
+          });
 
+          if (payload.new.status === 'delivered') {
+            useToastStore.getState().showToast(
+              'Message delivered',
+              'success'
+            );
+          }
+        }
+      )
+      .subscribe((status) => {
+        console.log('Subscription status:', status);
+      });
+
+    // Return cleanup function
     return () => {
       console.log('Cleaning up message subscription');
       supabase.removeChannel(channel);

@@ -204,67 +204,29 @@ export default function ChatDetailScreen() {
 
   // Update the realtime subscription useEffect
   useEffect(() => {
-    console.log('Setting up message subscription for client:', id);
+    console.log('Setting up message subscription for chat');
+    const unsubscribe = useMessageStore.getState().subscribeToMessages();
     
-    const messageChannel = supabase
-      .channel(`messages:client_id=eq.${id}`)
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'messages',
-          filter: `client_id=eq.${id}`,
-        },
-        async (payload) => {
-          console.log('Received message update:', payload);
-          
-          if (payload.eventType === 'INSERT') {
-            const newMessage = payload.new;
-            
-            if (newMessage.direction === 'inbound') {
-              try {
-                if (Platform.OS !== 'web') {
-                  Vibration.vibrate(200);
-                }
-              } catch (error) {
-                console.log('Error with notification:', error);
-              }
-            }
-            
-            // Reset animation value
-            incomingAnimation.setValue(0);
-            
-            // Add message and scroll in one go
-            useMessageStore.setState(state => ({
-              messages: [...state.messages, newMessage]
-            }), () => {
-              if (flatListRef.current) {
-                flatListRef.current.scrollToOffset({ 
-                  offset: 999999, 
-                  animated: true 
-                });
-              }
-            });
-            
-            // Animate new message
-            Animated.spring(incomingAnimation, {
-              toValue: 1,
-              useNativeDriver: true,
-              damping: 12,
-              stiffness: 100,
-              mass: 0.5,
-            }).start();
-          }
-        }
-      )
-      .subscribe();
-
+    // Fetch initial messages
+    useMessageStore.getState().fetchMessages();
+    
     return () => {
-      console.log('Cleaning up message subscription');
-      supabase.removeChannel(messageChannel);
+      console.log('Cleaning up message subscription for chat');
+      unsubscribe();
     };
-  }, [id]);
+  }, []);
+
+  // Keep the scroll effect separate
+  useEffect(() => {
+    if (sortedMessages.length > 0) {
+      requestAnimationFrame(() => {
+        flatListRef.current?.scrollToOffset({ 
+          offset: 999999,
+          animated: true 
+        });
+      });
+    }
+  }, [sortedMessages.length]);
 
   const animateMessage = (content: string) => {
     const newMessage: ChatMessage = {
@@ -609,29 +571,6 @@ export default function ChatDetailScreen() {
       </View>
     );
   };
-
-  // Add this near the top of the component
-  useEffect(() => {
-    // Subscribe to message updates
-    const unsubscribe = useMessageStore.getState().subscribeToMessages();
-    
-    return () => {
-      // Cleanup subscription when component unmounts
-      unsubscribe();
-    };
-  }, []);
-
-  // Update the FlatList to scroll on new messages
-  useEffect(() => {
-    if (sortedMessages.length > 0) {
-      requestAnimationFrame(() => {
-        flatListRef.current?.scrollToOffset({ 
-          offset: 999999,
-          animated: true 
-        });
-      });
-    }
-  }, [sortedMessages.length]);
 
   if (messagesLoading || !client) {
     return <ActivityIndicator style={styles.loading} />;
