@@ -15,10 +15,11 @@ import { useClientStore } from '../../../src/stores/ClientStore';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMessageStore } from '../../../src/stores/MessageStore';
+import { Client } from '../../../src/stores/ClientStore';
 
 export default function MessageComposition() {
   const [message, setMessage] = useState('');
-  const [selectedClients, setSelectedClients] = useState([]);
+  const [selectedClients, setSelectedClients] = useState<Client[]>([]);
   const [showClientPicker, setShowClientPicker] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const { clients, fetchClients, loading } = useClientStore();
@@ -53,6 +54,14 @@ export default function MessageComposition() {
     }
   }, [error]);
 
+  const toggleClient = (client: Client) => {
+    if (selectedClients.find((c) => c.id === client.id)) {
+      setSelectedClients((prev) => prev.filter((c) => c.id !== client.id));
+    } else {
+      setSelectedClients((prev) => [...prev, client]);
+    }
+  };
+
   return (
     <ScrollView style={styles.container}>
       {/* Recipients Section */}
@@ -63,9 +72,7 @@ export default function MessageComposition() {
             {selectedClients.map((client) => (
               <Chip
                 key={client.id}
-                onClose={() =>
-                  setSelectedClients((c) => c.filter((x) => x.id !== client.id))
-                }
+                onClose={() => toggleClient(client)}
                 style={styles.chip}
               >
                 {client.name}
@@ -167,11 +174,14 @@ export default function MessageComposition() {
                   description={`${client.phone}${
                     client.email ? ` • ${client.email}` : ''
                   }`}
-                  left={(props) => <List.Icon {...props} icon="account" />}
+                  left={(props) => (
+                    <List.Icon
+                      {...props}
+                      icon={selectedClients.find((c) => c.id === client.id) ? 'checkbox-marked' : 'checkbox-blank-outline'}
+                    />
+                  )}
                   onPress={() => {
-                    if (!selectedClients.find((c) => c.id === client.id)) {
-                      setSelectedClients((prev) => [...prev, client]);
-                    }
+                    toggleClient(client);
                     setSearchQuery('');
                     setShowClientPicker(false);
                   }}
