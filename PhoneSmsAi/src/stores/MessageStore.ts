@@ -113,54 +113,33 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     };
   },
 
-  sendMessage: async (content: string, recipients: string[]) => {
-    set({ loading: true, error: null });
+  sendMessage: async (content: string, clientIds: string[]) => {
     try {
-      // Create temporary message
-      const tempMessage = {
-        id: `temp-${Date.now()}`,
-        content,
-        status: 'sending',
-        direction: 'outbound',
-        created_at: new Date().toISOString(),
-        client_id: recipients[0],
-      };
+      console.log('Sending message:', { content, clientIds });
 
-      // Add temp message to state
-      set(state => ({ messages: [...state.messages, tempMessage] }));
-
-      const result = await messageService.sendMessage({
-        content,
-        clientIds: recipients,
+      const response = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          body: content,
+          client_ids: clientIds,
+        }),
       });
 
-      useToastStore.getState().showToast('Message sent', 'success');
+      const responseText = await response.text();
+      console.log('Response:', response.status, responseText);
 
-      // Update message with real ID and status
-      set(state => ({
-        messages: state.messages.map(msg => 
-          msg.id === tempMessage.id ? { ...result, status: 'sent' } : msg
-        )
-      }));
+      if (!response.ok) {
+        throw new Error(`Failed to send message: ${responseText}`);
+      }
 
-      return result;
+      const data = JSON.parse(responseText);
+      return data;
     } catch (error) {
-      useToastStore.getState().showToast(
-        `Failed to send: ${error.message}`, 
-        'error'
-      );
-      
-      // Update temp message with error status
-      set(state => ({
-        messages: state.messages.map(msg => 
-          msg.id.startsWith('temp-') ? { ...msg, status: 'failed', error: error.message } : msg
-        ),
-        error: error.message
-      }));
-      
+      console.error('Full error in sendMessage:', error);
       throw error;
-    } finally {
-      set({ loading: false });
     }
   },
 

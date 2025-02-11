@@ -59,15 +59,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messageId: MessageSid,
     });
 
-    // First, find or create the client
+    // First, find or create the client - but check by phone number
     let { data: client, error: clientError } = await supabase
       .from('clients')
-      .select('id, company_id')
+      .select('id, name, company_id, phone')
       .eq('phone', From)
       .single();
 
+    if (clientError && clientError.code !== 'PGRST116') {
+      console.error('Error looking up client:', clientError);
+      throw clientError;
+    }
+
+    // If no client exists, create one with default values
     if (!client) {
-      // First get the default company id
+      // Get default company
       const { data: company } = await supabase
         .from('companies')
         .select('id')
@@ -79,7 +85,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new Error('No company found');
       }
 
-      // Create new client if doesn't exist
       const { data: newClient, error: createError } = await supabase
         .from('clients')
         .insert({
@@ -107,7 +112,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Now store the message with proper client_id and company_id
-    const { error: messageError } = await supabase
+    const { data: message, error: messageError } = await supabase
       .from('messages')
       .insert({
         body: Body,
@@ -121,7 +126,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         created_at: new Date().toISOString(),
         twilio_sid: MessageSid,
         twilio_status: parsedBody.SmsStatus,
-      });
+      })
+      .select()
+      .single();
 
     if (messageError) {
       console.error('Error storing message:', messageError);

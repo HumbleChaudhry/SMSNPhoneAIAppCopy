@@ -29,6 +29,7 @@ export default function ChatDetailScreen() {
   const [editingColor, setEditingColor] = useState(null);
   const [tempTheme, setTempTheme] = useState(null);
   const [showMenu, setShowMenu] = useState(false);
+  const incomingAnimation = useRef(new Animated.Value(0)).current;
 
   const client = useMemo(() => 
     clients.find((c) => c.id === id), 
@@ -153,13 +154,26 @@ export default function ChatDetailScreen() {
             case 'INSERT':
               // Add new message to store
               const newMessage = payload.new;
+              
+              // Reset animation value
+              incomingAnimation.setValue(0);
+              
+              // Add message to store
               useMessageStore.setState(state => ({
                 messages: [...state.messages, newMessage]
               }));
               
-              // Scroll to bottom on new message
+              // Animate new message
+              Animated.spring(incomingAnimation, {
+                toValue: 1,
+                useNativeDriver: true,
+                damping: 15,
+                stiffness: 100,
+              }).start();
+              
+              // Scroll to bottom
               setTimeout(() => {
-                flatListRef.current?.scrollToEnd({ animated: true });
+                flatListRef.current?.scrollToEnd?.({ animated: true });
               }, 100);
               break;
               
@@ -226,19 +240,22 @@ export default function ChatDetailScreen() {
     // Reset animation value
     messageAnimation.setValue(0);
 
-    // Create temp message
+    // Create temp message with correct structure
     const tempMessage = {
       id: `temp-${Date.now()}`,
-      content,
+      body: content,  // Changed from content to body
       direction: 'outbound',
       status: 'sending',
       created_at: new Date().toISOString(),
-      client_id: id
+      client_id: id,
+      from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+      to_number: client.phone
     };
 
     // Add to messages immediately
-    const newMessages = [...messages, tempMessage];
-    messages.push(tempMessage);
+    useMessageStore.setState(state => ({
+      messages: [...state.messages, tempMessage]
+    }));
 
     // Animate the new message appearing
     Animated.spring(messageAnimation, {
@@ -250,10 +267,16 @@ export default function ChatDetailScreen() {
 
     try {
       await sendMessage(content, [id]);
-      tempMessage.status = 'sent';
     } catch (error) {
       console.error('Error sending message:', error);
-      tempMessage.status = 'failed';
+      // Update the temp message with error status
+      useMessageStore.setState(state => ({
+        messages: state.messages.map(msg => 
+          msg.id === tempMessage.id 
+            ? { ...msg, status: 'failed', error: error.message }
+            : msg
+        )
+      }));
     }
   };
 
@@ -361,6 +384,7 @@ export default function ChatDetailScreen() {
   // Update the message rendering to handle both directions
   const renderMessage = ({ item }) => {
     const isOutbound = item.direction === 'outbound';
+    const isNew = item.id === sortedMessages[sortedMessages.length - 1]?.id;
     
     return (
       <Animated.View 
@@ -373,6 +397,14 @@ export default function ChatDetailScreen() {
             alignSelf: isOutbound ? 'flex-end' : 'flex-start',
             marginLeft: isOutbound ? '15%' : 0,
             marginRight: isOutbound ? 0 : '15%',
+            transform: isNew && !isOutbound ? [{
+              scale: incomingAnimation.interpolate({
+                inputRange: [0, 1],
+                outputRange: [0.5, 1],
+              })
+            }] : [],
+            opacity: isNew && !isOutbound ? 
+              incomingAnimation : 1,
           },
           item.status === 'sending' && {
             opacity: messageAnimation.interpolate({
@@ -397,16 +429,13 @@ export default function ChatDetailScreen() {
         </Text>
         {item.status === 'failed' && (
           <View style={styles.errorContainer}>
-            <Text style={styles.errorText}>
-              Failed to send: {item.error}
-            </Text>
-            <Button 
-              mode="contained" 
-              onPress={() => retryMessage(item.id)}
+            <Text style={styles.errorText}>Failed to send</Text>
+            <TouchableOpacity 
               style={styles.retryButton}
+              onPress={() => handleRetry(item)}
             >
-              Retry
-            </Button>
+              <Text style={styles.retryText}>Retry</Text>
+            </TouchableOpacity>
           </View>
         )}
       </Animated.View>
@@ -645,18 +674,26 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   errorContainer: {
-    marginTop: 8,
-    padding: 8,
-    backgroundColor: 'rgba(255,0,0,0.1)',
-    borderRadius: 8,
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   errorText: {
-    color: 'red',
+    color: '#FF3B30',
     fontSize: 12,
+    marginRight: 8,
   },
   retryButton: {
-    marginTop: 4,
     backgroundColor: '#FF3B30',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  retryText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '500',
   },
   inboundMessage: {
     alignSelf: 'flex-start',
