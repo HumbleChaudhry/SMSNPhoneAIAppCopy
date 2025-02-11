@@ -10,15 +10,46 @@ import { TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../../lib/supabase';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Client } from '../../../src/stores/ClientStore';
+import { Message } from '../../../src/stores/MessageStore';
 
 // Add these types at the top
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
+interface ChatTheme {
+  headerBackground: string;
+  bubbleOutgoing: string;
+  bubbleIncoming: string;
+  textOutgoing: string;
+  textIncoming: string;
+  background: string;
+}
+
+interface ChatMessage extends Message {
+  scrollToEnd?: () => void;
+}
+
+interface ColorPresets {
+  [key: string]: string[];
+  headerBackground: string[];
+  bubbleOutgoing: string[];
+  bubbleIncoming: string[];
+  textOutgoing: string[];
+  textIncoming: string[];
+  background: string[];
+}
+
+// Add error type
+type ApiError = {
+  message: string;
+  code?: string;
+};
+
 export default function ChatDetailScreen() {
-  const { id } = useLocalSearchParams();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const [message, setMessage] = React.useState('');
-  const flatListRef = useRef(null);
+  const flatListRef = useRef<FlatList<ChatMessage>>(null);
   const { messages, loading: messagesLoading, sendMessage, retryMessage } = useMessageStore();
   const { clients, updateClient } = useClientStore();
   const navigation = useNavigation();
@@ -26,15 +57,25 @@ export default function ChatDetailScreen() {
   const messageAnimation = useRef(new Animated.Value(0)).current;
   const sendingMessages = useRef(new Set()).current;
   const [showColorPicker, setShowColorPicker] = useState(false);
-  const [editingColor, setEditingColor] = useState(null);
-  const [tempTheme, setTempTheme] = useState(null);
+  const [editingColor, setEditingColor] = useState<keyof ChatTheme | null>(null);
+  const [tempTheme, setTempTheme] = useState<ChatTheme | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const incomingAnimation = useRef(new Animated.Value(0)).current;
 
-  const client = useMemo(() => 
-    clients.find((c) => c.id === id), 
-    [clients, id]
-  );
+  const client = useMemo(() => {
+    const foundClient = clients.find(c => c.id === id);
+    return foundClient ? {
+      ...foundClient,
+      chat_theme: foundClient.chat_theme || {
+        headerBackground: '#007AFF',
+        bubbleOutgoing: '#007AFF',
+        bubbleIncoming: '#E9E9EB',
+        textOutgoing: '#FFFFFF',
+        textIncoming: '#000000',
+        background: '#FFFFFF'
+      }
+    } : null;
+  }, [clients, id]);
 
   const clientMessages = messages.filter((m) => m.client_id === id);
 
@@ -205,13 +246,15 @@ export default function ChatDetailScreen() {
     };
   }, [id]);
 
-  const animateMessage = (content) => {
-    const newMessage = {
+  const animateMessage = (content: string) => {
+    const newMessage: ChatMessage = {
       id: `temp-${Date.now()}`,
-      content,
+      body: content,  // Changed from content to body
       direction: 'outbound',
       status: 'sending',
       created_at: new Date().toISOString(),
+      client_id: id,
+      company_id: client?.company_id || '',
     };
     sendingMessages.add(newMessage.id);
 
@@ -233,7 +276,7 @@ export default function ChatDetailScreen() {
   };
 
   const handleSend = async () => {
-    if (!message.trim()) return;
+    if (!message.trim() || !client) return;
     const content = message.trim();
     setMessage('');
 
@@ -267,9 +310,9 @@ export default function ChatDetailScreen() {
 
     try {
       await sendMessage(content, [id]);
-    } catch (error) {
+    } catch (err) {
+      const error = err as ApiError;
       console.error('Error sending message:', error);
-      // Update the temp message with error status
       useMessageStore.setState(state => ({
         messages: state.messages.map(msg => 
           msg.id === tempMessage.id 
@@ -280,26 +323,26 @@ export default function ChatDetailScreen() {
     }
   };
 
-  const chatTheme = client?.chat_theme || {
-    headerBackground: '#007AFF',
-    bubbleOutgoing: '#007AFF',
-    bubbleIncoming: '#E9E9EB',
-    textOutgoing: '#FFFFFF',
-    textIncoming: '#000000',
-    background: '#FFFFFF'
-  };
+  const chatTheme = useMemo(() => ({
+    headerBackground: client?.chat_theme?.headerBackground || '#007AFF',
+    bubbleOutgoing: client?.chat_theme?.bubbleOutgoing || '#007AFF',
+    bubbleIncoming: client?.chat_theme?.bubbleIncoming || '#E9E9EB',
+    textOutgoing: client?.chat_theme?.textOutgoing || '#FFFFFF',
+    textIncoming: client?.chat_theme?.textIncoming || '#000000',
+    background: client?.chat_theme?.background || '#FFFFFF'
+  }), [client?.chat_theme]);
 
-  const openColorPicker = (colorType: string) => {
+  const openColorPicker = (colorType: keyof ChatTheme) => {
     setTempTheme({ ...chatTheme });
     setEditingColor(colorType);
     setShowColorPicker(true);
   };
 
-  const updateTheme = async (newTheme) => {
+  const updateTheme = async (newTheme: ChatTheme) => {
     await updateClient(id, { chat_theme: newTheme });
   };
 
-  const COLOR_PRESETS = {
+  const COLOR_PRESETS: ColorPresets = {
     headerBackground: ['#007AFF', '#34C759', '#FF2D55', '#5856D6', '#FF9500'],
     bubbleOutgoing: ['#007AFF', '#34C759', '#FF2D55', '#5856D6', '#FF9500'],
     bubbleIncoming: ['#E9E9EB', '#2C2C2E', '#D1D1D6', '#48484A', '#636366'],
@@ -373,7 +416,7 @@ export default function ChatDetailScreen() {
   );
 
   // Add retry handler
-  const handleRetry = async (failedMessage) => {
+  const handleRetry = async (failedMessage: ChatMessage) => {
     try {
       await sendMessage(failedMessage.body, [id]);
     } catch (error) {
@@ -382,7 +425,7 @@ export default function ChatDetailScreen() {
   };
 
   // Update the message rendering to handle both directions
-  const renderMessage = ({ item }) => {
+  const renderMessage = ({ item }: { item: ChatMessage }) => {
     const isOutbound = item.direction === 'outbound';
     const isNew = item.id === sortedMessages[sortedMessages.length - 1]?.id;
     
@@ -436,7 +479,7 @@ export default function ChatDetailScreen() {
             >
               <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
-          </View>
+      </View>
         )}
       </Animated.View>
     );
@@ -450,11 +493,11 @@ export default function ChatDetailScreen() {
     <View style={styles.container}>
       <ChatHeader />
       <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
-        <FlatList
+      <FlatList
           ref={flatListRef}
           data={sortedMessages}
           inverted={false}
-          keyExtractor={(item) => item.id}
+        keyExtractor={(item) => item.id}
           style={styles.messageList}
           contentContainerStyle={styles.messageListContent}
           onContentSizeChange={() => flatListRef.current?.scrollToEnd?.({ animated: true })}
@@ -470,12 +513,11 @@ export default function ChatDetailScreen() {
           <View style={styles.inputContainer}>
             <IconButton icon="paperclip" size={24} />
             <TextInput
-              style={styles.input}
+              style={[styles.input, { maxHeight: 100 }]}
               value={message}
-              onChangeText={setMessage}
+              onChangeText={(text: string) => setMessage(text)}
               placeholder="iMessage"
               multiline
-              maxHeight={100}
             />
             <IconButton 
               icon="send"
@@ -497,10 +539,11 @@ export default function ChatDetailScreen() {
             Pick {editingColor?.replace(/([A-Z])/g, ' $1').toLowerCase()}
           </Text>
           <View style={styles.colorGrid}>
-            {COLOR_PRESETS[editingColor]?.map((color) => (
+            {editingColor && COLOR_PRESETS[editingColor]?.map((color) => (
               <TouchableOpacity
                 key={color}
                 onPress={async () => {
+                  if (!editingColor || !client) return;
                   const newTheme = { ...chatTheme, [editingColor]: color };
                   try {
                     // Update in database
@@ -519,7 +562,7 @@ export default function ChatDetailScreen() {
                     console.error('Failed to update theme:', error);
                   }
                 }}
-                style={[
+            style={[
                   styles.colorSwatch,
                   { backgroundColor: color },
                   chatTheme[editingColor] === color && styles.selectedSwatch
@@ -630,7 +673,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     marginHorizontal: 8,
     fontSize: 16,
-    maxHeight: 100,
   },
   loading: {
     flex: 1,

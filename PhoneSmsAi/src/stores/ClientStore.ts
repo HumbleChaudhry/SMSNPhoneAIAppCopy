@@ -6,7 +6,16 @@ export interface Client {
   name: string;
   phone: string;
   email?: string;
+  status: string;
   company_id: string;
+  chat_theme?: {
+    headerBackground: string;
+    bubbleOutgoing: string;
+    bubbleIncoming: string;
+    textOutgoing: string;
+    textIncoming: string;
+    background: string;
+  };
   created_at: string;
   notes?: string;
 }
