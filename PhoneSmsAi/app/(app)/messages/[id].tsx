@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated } from 'react-native';
+import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated, Image } from 'react-native';
 import { Text, IconButton, useTheme, ActivityIndicator, Menu, Portal, Modal, Button, Surface, SegmentedButtons } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useMessageStore } from '../../../src/stores/MessageStore';
@@ -96,6 +96,8 @@ export default function ChatDetailScreen() {
   const [mutedClients, setMutedClients] = useState<Set<string>>(new Set());
   const messageRefs = useRef<{ [key: string]: any }>({});
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [showAttachmentViewer, setShowAttachmentViewer] = useState(false);
+  const [selectedAttachmentType, setSelectedAttachmentType] = useState<'image' | 'file' | null>(null);
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -511,14 +513,28 @@ export default function ChatDetailScreen() {
             <View style={styles.attachmentsSection}>
               <Text style={styles.sectionTitle}>Attachments</Text>
               <View style={styles.attachmentTypes}>
-                <TouchableOpacity style={styles.attachmentType}>
+                <TouchableOpacity 
+                  style={styles.attachmentType}
+                  onPress={() => {
+                    setSelectedAttachmentType('image');
+                    setShowAttachmentViewer(true);
+                    setShowProfileModal(false);
+                  }}
+                >
                   <IconButton icon="image" size={24} />
                   <Text>Photos & Videos</Text>
                   <Text style={styles.attachmentCount}>
                     {attachments.filter(a => a.type === 'image').length}
                   </Text>
                 </TouchableOpacity>
-                <TouchableOpacity style={styles.attachmentType}>
+                <TouchableOpacity 
+                  style={styles.attachmentType}
+                  onPress={() => {
+                    setSelectedAttachmentType('file');
+                    setShowAttachmentViewer(true);
+                    setShowProfileModal(false);
+                  }}
+                >
                   <IconButton icon="file" size={24} />
                   <Text>Files</Text>
                   <Text style={styles.attachmentCount}>
@@ -576,6 +592,61 @@ export default function ChatDetailScreen() {
                     <Text>No messages found</Text>
                   </View>
                 ) : null
+              }
+            />
+          </Modal>
+        </Portal>
+
+        {/* Add the Attachment Viewer Modal */}
+        <Portal>
+          <Modal
+            visible={showAttachmentViewer}
+            onDismiss={() => setShowAttachmentViewer(false)}
+            contentContainerStyle={styles.attachmentViewer}
+          >
+            <View style={styles.attachmentViewerHeader}>
+              <IconButton 
+                icon="arrow-left" 
+                onPress={() => {
+                  setShowAttachmentViewer(false);
+                  setShowProfileModal(true);
+                }}
+              />
+              <Text style={styles.attachmentViewerTitle}>
+                {selectedAttachmentType === 'image' ? 'Photos & Videos' : 'Files'}
+              </Text>
+              <View style={{ width: 48 }} /> {/* Spacer for alignment */}
+            </View>
+
+            <FlatList
+              data={attachments.filter(a => a.type === selectedAttachmentType)}
+              keyExtractor={item => item.id}
+              numColumns={selectedAttachmentType === 'image' ? 3 : 1}
+              renderItem={({ item }) => (
+                selectedAttachmentType === 'image' ? (
+                  <TouchableOpacity style={styles.imageAttachment}>
+                    <Image
+                      source={{ uri: item.url }}
+                      style={styles.attachmentThumbnail}
+                      resizeMode="cover"
+                    />
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity style={styles.fileAttachment}>
+                    <IconButton icon="file" size={24} />
+                    <View style={styles.fileInfo}>
+                      <Text style={styles.fileName}>{item.filename}</Text>
+                      <Text style={styles.fileDate}>
+                        {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )
+              )}
+              ListEmptyComponent={
+                <View style={styles.emptyAttachments}>
+                  <Text>No {selectedAttachmentType}s found</Text>
+                </View>
               }
             />
           </Modal>
@@ -1285,5 +1356,56 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: '#E0E0E0',
     marginVertical: 15,
+  },
+  attachmentViewer: {
+    backgroundColor: 'white',
+    margin: 0,
+    flex: 1,
+  },
+  attachmentViewerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E0E0E0',
+  },
+  attachmentViewerTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  imageAttachment: {
+    flex: 1/3,
+    aspectRatio: 1,
+    padding: 1,
+  },
+  attachmentThumbnail: {
+    flex: 1,
+    borderRadius: 4,
+  },
+  fileAttachment: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E0E0E0',
+  },
+  fileInfo: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  fileName: {
+    fontSize: 16,
+    marginBottom: 4,
+  },
+  fileDate: {
+    fontSize: 12,
+    color: '#666',
+  },
+  emptyAttachments: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
   },
 });
