@@ -345,15 +345,18 @@ export default function ChatDetailScreen() {
     const [menuVisible, setMenuVisible] = useState(false);
 
     const handleBackPress = () => {
-      router.back(); // Changed from replace to back
+      console.log('Back pressed');
+      router.push('/messages');
     };
 
     const handleClientPress = () => {
+      console.log('Client pressed', client?.id);
       if (!client?.id) return;
       router.push(`/clients/${client.id}`);
     };
 
     const handleMenuPress = () => {
+      console.log('Menu pressed');
       setMenuVisible(true);
     };
 
@@ -363,7 +366,6 @@ export default function ChatDetailScreen() {
           <TouchableOpacity 
             onPress={handleBackPress}
             style={styles.backButton}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <IconButton 
               icon="arrow-left" 
@@ -375,6 +377,7 @@ export default function ChatDetailScreen() {
           <TouchableOpacity 
             style={styles.headerTextContainer}
             onPress={handleClientPress}
+            activeOpacity={0.7}
           >
             <Text style={styles.headerTitle} numberOfLines={1}>
               {isUnknownClient ? client?.phone : client?.name}
@@ -386,26 +389,16 @@ export default function ChatDetailScreen() {
             )}
           </TouchableOpacity>
 
-          {isUnknownClient ? (
-            <TouchableOpacity
-              onPress={handleClientPress}
-              style={styles.addClientButton}
-            >
-              <Text style={styles.addClientLabel}>Add Client</Text>
-            </TouchableOpacity>
-          ) : (
-            <TouchableOpacity
-              onPress={handleMenuPress}
-              style={styles.menuButton}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <IconButton
-                icon="palette"
-                iconColor="white"
-                style={styles.iconButton}
-              />
-            </TouchableOpacity>
-          )}
+          <TouchableOpacity
+            onPress={handleMenuPress}
+            style={styles.menuButton}
+          >
+            <IconButton
+              icon="palette"
+              iconColor="white"
+              style={styles.iconButton}
+            />
+          </TouchableOpacity>
 
           <Portal>
             <Menu
@@ -416,8 +409,8 @@ export default function ChatDetailScreen() {
             >
               <Menu.Item 
                 onPress={() => {
-                  setMenuVisible(false);
                   openColorPicker('headerBackground');
+                  setMenuVisible(false);
                 }}
                 title="Header Color"
               />
@@ -723,13 +716,15 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     color: '#fff',
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '600',
+    textAlign: 'center',
   },
   headerSubtitle: {
     color: 'rgba(255,255,255,0.7)',
     fontSize: 14,
     marginTop: 2,
+    textAlign: 'center',
   },
   messageWrapper: {
     marginVertical: 4,
@@ -897,6 +892,7 @@ const styles = StyleSheet.create({
   },
   headerButton: {
     margin: 0,
+    padding: 8,
   },
   headerButtonContainer: {
     paddingHorizontal: 8,
@@ -909,18 +905,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  headerTitle: {
-    color: '#fff',
-    fontSize: 18,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  headerSubtitle: {
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 14,
-    textAlign: 'center',
-    marginTop: 2,
   },
   addButton: {
     backgroundColor: 'rgba(255,255,255,0.2)',
