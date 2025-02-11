@@ -30,20 +30,36 @@ interface ChatMessage extends Message {
   scrollToEnd?: () => void;
 }
 
+interface ColorPreset {
+  id: string;
+  color: string;
+}
+
 interface ColorPresets {
-  [key: string]: string[];
-  headerBackground: string[];
-  bubbleOutgoing: string[];
-  bubbleIncoming: string[];
-  textOutgoing: string[];
-  textIncoming: string[];
-  background: string[];
+  [key: string]: ColorPreset[];
+  headerBackground: ColorPreset[];
+  bubbleOutgoing: ColorPreset[];
+  bubbleIncoming: ColorPreset[];
+  textOutgoing: ColorPreset[];
+  textIncoming: ColorPreset[];
+  background: ColorPreset[];
 }
 
 // Add error type
 type ApiError = {
   message: string;
   code?: string;
+};
+
+const MESSAGE_COLORS = {
+  outbound: {
+    bubble: '#007AFF',
+    text: '#FFFFFF',
+  },
+  inbound: {
+    bubble: '#E9E9EB',
+    text: '#000000',
+  },
 };
 
 export default function ChatDetailScreen() {
@@ -65,7 +81,17 @@ export default function ChatDetailScreen() {
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
-    return foundClient ? {
+    if (!foundClient) return null;
+
+    // Initialize MESSAGE_COLORS from stored theme if it exists
+    if (foundClient.chat_theme) {
+      MESSAGE_COLORS.outbound.bubble = foundClient.chat_theme.bubbleOutgoing;
+      MESSAGE_COLORS.outbound.text = foundClient.chat_theme.textOutgoing;
+      MESSAGE_COLORS.inbound.bubble = foundClient.chat_theme.bubbleIncoming;
+      MESSAGE_COLORS.inbound.text = foundClient.chat_theme.textIncoming;
+    }
+
+    return {
       ...foundClient,
       chat_theme: foundClient.chat_theme || {
         headerBackground: '#007AFF',
@@ -75,7 +101,7 @@ export default function ChatDetailScreen() {
         textIncoming: '#000000',
         background: '#FFFFFF'
       }
-    } : null;
+    };
   }, [clients, id]);
 
   const clientMessages = messages.filter((m) => m.client_id === id);
@@ -342,12 +368,41 @@ export default function ChatDetailScreen() {
   };
 
   const COLOR_PRESETS: ColorPresets = {
-    headerBackground: ['#007AFF', '#34C759', '#FF2D55', '#5856D6', '#FF9500'],
-    bubbleOutgoing: ['#007AFF', '#34C759', '#FF2D55', '#5856D6', '#FF9500'],
-    bubbleIncoming: ['#E9E9EB', '#2C2C2E', '#D1D1D6', '#48484A', '#636366'],
-    textOutgoing: ['#FFFFFF', '#000000'],
-    textIncoming: ['#000000', '#FFFFFF'],
-    background: ['#FFFFFF', '#000000', '#F2F2F7', '#1C1C1E'],
+    headerBackground: [
+      { id: 'blue', color: '#007AFF' },
+      { id: 'green', color: '#34C759' },
+      { id: 'pink', color: '#FF2D55' },
+      { id: 'purple', color: '#5856D6' },
+      { id: 'orange', color: '#FF9500' }
+    ],
+    bubbleOutgoing: [
+      { id: 'blue', color: MESSAGE_COLORS.outbound.bubble },
+      { id: 'green', color: '#34C759' },
+      { id: 'pink', color: '#FF2D55' },
+      { id: 'purple', color: '#5856D6' },
+      { id: 'orange', color: '#FF9500' }
+    ],
+    bubbleIncoming: [
+      { id: 'gray', color: MESSAGE_COLORS.inbound.bubble },
+      { id: 'darkGray', color: '#2C2C2E' },
+      { id: 'lightGray', color: '#D1D1D6' },
+      { id: 'charcoal', color: '#48484A' },
+      { id: 'slate', color: '#636366' }
+    ],
+    textOutgoing: [
+      { id: 'white', color: MESSAGE_COLORS.outbound.text },
+      { id: 'black', color: '#000000' }
+    ],
+    textIncoming: [
+      { id: 'black', color: MESSAGE_COLORS.inbound.text },
+      { id: 'white', color: '#FFFFFF' }
+    ],
+    background: [
+      { id: 'white', color: '#FFFFFF' },
+      { id: 'black', color: '#000000' },
+      { id: 'lightGray', color: '#F2F2F7' },
+      { id: 'darkGray', color: '#1C1C1E' }
+    ]
   };
 
   // Custom header component
@@ -428,6 +483,9 @@ export default function ChatDetailScreen() {
     const isOutbound = item.direction === 'outbound';
     const isNew = index === sortedMessages.length - 1;
     
+    const bubbleColor = isOutbound ? MESSAGE_COLORS.outbound.bubble : MESSAGE_COLORS.inbound.bubble;
+    const textColor = isOutbound ? MESSAGE_COLORS.outbound.text : MESSAGE_COLORS.inbound.text;
+    
     const animatedStyle = {
       transform: [{
         scale: isNew 
@@ -456,15 +514,11 @@ export default function ChatDetailScreen() {
         <View style={[
           styles.messageBubble,
           isOutbound ? styles.sentBubble : styles.receivedBubble,
-          {
-            backgroundColor: isOutbound 
-              ? '#007AFF'  // Force blue for outbound
-              : '#E9E9EB', // Force gray for inbound
-          },
+          { backgroundColor: bubbleColor },
         ]}>
           <Text style={[
             styles.messageText,
-            { color: isOutbound ? '#FFFFFF' : '#000000' }
+            { color: textColor }
           ]}>
             {item.body}
           </Text>
@@ -485,6 +539,45 @@ export default function ChatDetailScreen() {
         )}
       </Animated.View>
     );
+  };
+
+  const handleThemeUpdate = async (color: string) => {
+    if (!editingColor || !client) return;
+    
+    const newTheme = { ...chatTheme, [editingColor]: color };
+    
+    try {
+      // Update in database
+      await updateClient(id, { chat_theme: newTheme });
+      
+      // Update MESSAGE_COLORS to reflect the new theme
+      if (editingColor === 'bubbleOutgoing') {
+        MESSAGE_COLORS.outbound.bubble = color;
+      } else if (editingColor === 'bubbleIncoming') {
+        MESSAGE_COLORS.inbound.bubble = color;
+      } else if (editingColor === 'textOutgoing') {
+        MESSAGE_COLORS.outbound.text = color;
+      } else if (editingColor === 'textIncoming') {
+        MESSAGE_COLORS.inbound.text = color;
+      }
+      
+      // Update local client state to persist theme
+      useClientStore.setState(state => ({
+        clients: state.clients.map(c => 
+          c.id === id ? { ...c, chat_theme: newTheme } : c
+        )
+      }));
+      
+      // Force re-render all messages
+      useMessageStore.setState(state => ({
+        messages: [...state.messages]
+      }));
+      
+      // Close modal
+      setShowColorPicker(false);
+    } catch (error) {
+      console.error('Failed to update theme:', error);
+    }
   };
 
   if (messagesLoading || !client) {
@@ -548,33 +641,16 @@ export default function ChatDetailScreen() {
             Pick {editingColor?.replace(/([A-Z])/g, ' $1').toLowerCase()}
           </Text>
           <View style={styles.colorGrid}>
-            {editingColor && COLOR_PRESETS[editingColor]?.map((color) => (
+            {editingColor && COLOR_PRESETS[editingColor]?.map((preset) => (
               <TouchableOpacity
-                key={color}
+                key={`${editingColor}-${preset.id}`}
                 onPress={async () => {
-                  if (!editingColor || !client) return;
-                  const newTheme = { ...chatTheme, [editingColor]: color };
-                  try {
-                    // Update in database
-                    await updateClient(id, { chat_theme: newTheme });
-                    
-                    // Update in local store
-                    const updatedClient = { ...client, chat_theme: newTheme };
-                    const updatedClients = clients.map(c => 
-                      c.id === id ? updatedClient : c
-                    );
-                    useClientStore.setState({ clients: updatedClients });
-                    
-                    // Close modal
-                    setShowColorPicker(false);
-                  } catch (error) {
-                    console.error('Failed to update theme:', error);
-                  }
+                  await handleThemeUpdate(preset.color);
                 }}
-            style={[
+                style={[
                   styles.colorSwatch,
-                  { backgroundColor: color },
-                  chatTheme[editingColor] === color && styles.selectedSwatch
+                  { backgroundColor: preset.color },
+                  chatTheme[editingColor] === preset.color && styles.selectedSwatch
                 ]}
               />
             ))}
