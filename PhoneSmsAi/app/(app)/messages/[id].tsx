@@ -53,6 +53,15 @@ type ApiError = {
   code?: string;
 };
 
+// Add these new interfaces
+interface Attachment {
+  id: string;
+  type: 'image' | 'file';
+  url: string;
+  filename: string;
+  created_at: string;
+}
+
 const MESSAGE_COLORS = {
   outbound: {
     bubble: '#007AFF',
@@ -86,6 +95,7 @@ export default function ChatDetailScreen() {
   const [searchResults, setSearchResults] = useState<ChatMessage[]>([]);
   const [mutedClients, setMutedClients] = useState<Set<string>>(new Set());
   const messageRefs = useRef<{ [key: string]: any }>({});
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -362,6 +372,20 @@ export default function ChatDetailScreen() {
       setSearchResults(results);
     };
 
+    const fetchAttachments = async () => {
+      // TODO: Implement actual attachment fetching
+      // For now, return mock data
+      return [
+        {
+          id: '1',
+          type: 'image',
+          url: 'https://example.com/image1.jpg',
+          filename: 'image1.jpg',
+          created_at: new Date().toISOString()
+        }
+      ];
+    };
+
     return (
       <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#000000' }]}>
         <View style={styles.headerContent}>
@@ -484,10 +508,24 @@ export default function ChatDetailScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* TODO: Add attachments section */}
             <View style={styles.attachmentsSection}>
               <Text style={styles.sectionTitle}>Attachments</Text>
-              {/* We'll implement this later */}
+              <View style={styles.attachmentTypes}>
+                <TouchableOpacity style={styles.attachmentType}>
+                  <IconButton icon="image" size={24} />
+                  <Text>Photos & Videos</Text>
+                  <Text style={styles.attachmentCount}>
+                    {attachments.filter(a => a.type === 'image').length}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.attachmentType}>
+                  <IconButton icon="file" size={24} />
+                  <Text>Files</Text>
+                  <Text style={styles.attachmentCount}>
+                    {attachments.filter(a => a.type === 'file').length}
+                  </Text>
+                </TouchableOpacity>
+              </View>
             </View>
           </Modal>
         </Portal>
@@ -1222,5 +1260,30 @@ const styles = StyleSheet.create({
   muteButtonText: {
     marginLeft: 8,
     fontSize: 16,
+  },
+  attachmentTypes: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginTop: 10,
+  },
+  attachmentType: {
+    alignItems: 'center',
+    padding: 10,
+    borderRadius: 8,
+    backgroundColor: '#F0F0F0',
+    width: '45%',
+  },
+  attachmentCount: {
+    fontSize: 12,
+    color: '#666',
+    marginTop: 4,
+  },
+  profileModalScroll: {
+    maxHeight: '80%',
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#E0E0E0',
+    marginVertical: 15,
   },
 });
