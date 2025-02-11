@@ -25,7 +25,7 @@ interface MessageStore {
   error: string | null;
   fetchMessages: () => Promise<void>;
   sendMessage: (content: string, recipients: string[]) => Promise<void>;
-  subscribeToMessages: () => void;
+  subscribeToMessages: () => () => void;
   retryMessage: (messageId: string) => Promise<void>;
   updateMessageStatus: (messageId: string, status: Message['status']) => Promise<void>;
 }
