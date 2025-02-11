@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react';
+import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated } from 'react-native';
 import { Text, IconButton, useTheme, ActivityIndicator, Menu, Portal, Modal, Button, Surface, SegmentedButtons } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
@@ -84,6 +84,8 @@ export default function ChatDetailScreen() {
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<ChatMessage[]>([]);
+  const [mutedClients, setMutedClients] = useState<Set<string>>(new Set());
+  const messageRefs = useRef<{ [key: string]: any }>({});
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -346,7 +348,6 @@ export default function ChatDetailScreen() {
   const ChatHeader = () => {
     const isUnknownClient = client?.name?.startsWith('Unknown');
     const [showProfileModal, setShowProfileModal] = useState(false);
-    const [isMuted, setIsMuted] = useState(false);
 
     const handleSearch = (query: string) => {
       setSearchQuery(query);
@@ -431,10 +432,13 @@ export default function ChatDetailScreen() {
 
               <TouchableOpacity 
                 style={styles.profileAction}
-                onPress={() => setIsMuted(!isMuted)}
+                onPress={() => toggleMute(client.id)}
               >
-                <IconButton icon={isMuted ? "bell-off" : "bell"} size={24} />
-                <Text>{isMuted ? 'Unmute' : 'Mute'}</Text>
+                <IconButton 
+                  icon={mutedClients.has(client.id) ? "bell-off" : "bell"} 
+                  size={24} 
+                />
+                <Text>{mutedClients.has(client.id) ? 'Unmute' : 'Mute'}</Text>
               </TouchableOpacity>
             </View>
 
@@ -518,7 +522,7 @@ export default function ChatDetailScreen() {
                 <TouchableOpacity 
                   style={styles.searchResult}
                   onPress={() => {
-                    // TODO: Scroll to this message in chat
+                    scrollToMessage(item.id);
                     setIsSearching(false);
                   }}
                 >
@@ -552,10 +556,11 @@ export default function ChatDetailScreen() {
     }
   };
 
-  // Update the message rendering to handle both directions
-  const renderMessage = ({ item, index }: { item: ChatMessage; index: number }) => {
+  // Move this outside the renderMessage function
+  const MessageItem = React.memo(({ item, index }: { item: ChatMessage; index: number }) => {
     const isOutbound = item.direction === 'outbound';
     const isNew = index === sortedMessages.length - 1;
+    const opacity = useRef(new Animated.Value(1)).current;
     
     const bubbleColor = isOutbound ? MESSAGE_COLORS.outbound.bubble : MESSAGE_COLORS.inbound.bubble;
     const textColor = isOutbound ? MESSAGE_COLORS.outbound.text : MESSAGE_COLORS.inbound.text;
@@ -577,12 +582,36 @@ export default function ChatDetailScreen() {
         : 1,
     };
 
+    const flash = useCallback(() => {
+      Animated.sequence([
+        Animated.timing(opacity, {
+          toValue: 0.4,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 200,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }, [opacity]);
+
+    // Store the flash function ref
+    useEffect(() => {
+      messageRefs.current[item.id] = { flash };
+      return () => {
+        delete messageRefs.current[item.id];
+      };
+    }, [item.id, flash]);
+
     return (
       <Animated.View
         style={[
           styles.messageWrapper,
           isOutbound ? styles.sentWrapper : styles.receivedWrapper,
           animatedStyle,
+          { opacity },
         ]}
       >
         <View style={[
@@ -609,10 +638,15 @@ export default function ChatDetailScreen() {
             >
               <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
-      </View>
+          </View>
         )}
       </Animated.View>
     );
+  });
+
+  // Then update the renderMessage function to use MessageItem
+  const renderMessage = (props: { item: ChatMessage; index: number }) => {
+    return <MessageItem {...props} />;
   };
 
   const handleThemeUpdate = async (color: string) => {
@@ -684,6 +718,51 @@ export default function ChatDetailScreen() {
 
     initializeChat();
   }, []);
+
+  // Add this function to handle scrolling to a specific message
+  const scrollToMessage = (messageId: string) => {
+    const index = sortedMessages.findIndex(msg => msg.id === messageId);
+    if (index !== -1) {
+      flatListRef.current?.scrollToIndex({
+        index,
+        animated: true,
+        viewPosition: 0.5, // Center the message
+        viewOffset: 100,
+      });
+      
+      // Highlight the message briefly
+      if (messageRefs.current[messageId]) {
+        messageRefs.current[messageId].flash();
+      }
+    }
+  };
+
+  // Add mute functionality
+  const toggleMute = async (clientId: string) => {
+    try {
+      const newMutedState = !mutedClients.has(clientId);
+      const newMutedClients = new Set(mutedClients);
+      
+      if (newMutedState) {
+        newMutedClients.add(clientId);
+      } else {
+        newMutedClients.delete(clientId);
+      }
+      
+      setMutedClients(newMutedClients);
+      
+      // Save to client preferences in database
+      await updateClient(clientId, {
+        preferences: {
+          ...client?.preferences,
+          muted: newMutedState
+        }
+      });
+      
+    } catch (error) {
+      console.error('Error toggling mute:', error);
+    }
+  };
 
   // Update the loading check
   if (isInitializing || !client) {
@@ -1129,5 +1208,19 @@ const styles = StyleSheet.create({
   noResults: {
     padding: 16,
     alignItems: 'center',
+  },
+  highlightedMessage: {
+    backgroundColor: 'rgba(0, 122, 255, 0.1)',
+  },
+  muteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: '#F0F0F0',
+  },
+  muteButtonText: {
+    marginLeft: 8,
+    fontSize: 16,
   },
 });
