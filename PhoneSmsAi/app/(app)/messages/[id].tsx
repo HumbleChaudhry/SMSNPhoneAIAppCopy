@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated, Image } from 'react-native';
+import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated, Image, Dimensions } from 'react-native';
 import { Text, IconButton, useTheme, ActivityIndicator, Menu, Portal, Modal, Button, Surface, SegmentedButtons } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useMessageStore } from '../../../src/stores/MessageStore';
@@ -15,6 +15,7 @@ import { Message } from '../../../src/stores/MessageStore';
 import { Vibration } from 'react-native';
 import { Header } from '@react-navigation/elements';
 import { useNavigation } from '@react-navigation/native';
+import ReactNativeZoomableView from '@dudigital/react-native-zoomable-view';
 
 // Add these types at the top
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -98,6 +99,8 @@ export default function ChatDetailScreen() {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [showAttachmentViewer, setShowAttachmentViewer] = useState(false);
   const [selectedAttachmentType, setSelectedAttachmentType] = useState<'image' | 'file' | null>(null);
+  const [showImageViewer, setShowImageViewer] = useState(false);
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -651,6 +654,8 @@ export default function ChatDetailScreen() {
             />
           </Modal>
         </Portal>
+
+        <ImageViewer />
       </SafeAreaView>
     );
   };
@@ -1407,5 +1412,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
+  },
+  imageViewerModal: {
+    margin: 0,
+    backgroundColor: 'black',
+  },
+  imageViewerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 1,
+  },
+  imageViewerTitle: {
+    color: 'white',
+    fontSize: 16,
+  },
+  imageViewerItem: {
+    width: Dimensions.get('window').width,
+    height: Dimensions.get('window').height,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  fullScreenImage: {
+    width: Dimensions.get('window').width,
+    height: Dimensions.get('window').height,
   },
 });
