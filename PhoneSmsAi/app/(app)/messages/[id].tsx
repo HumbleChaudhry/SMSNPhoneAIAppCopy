@@ -311,13 +311,16 @@ export default function ChatDetailScreen() {
       to_number: client.phone
     };
 
-    // Add message and scroll in one go
+    // Add message first
     useMessageStore.setState(state => ({
       messages: [...state.messages, tempMessage]
-    }), () => {
+    }));
+
+    // Ensure scroll to bottom happens after state update
+    requestAnimationFrame(() => {
       if (flatListRef.current) {
         flatListRef.current.scrollToOffset({ 
-          offset: 999999, 
+          offset: 999999,
           animated: true 
         });
       }
@@ -592,18 +595,37 @@ export default function ChatDetailScreen() {
           ref={flatListRef}
           data={sortedMessages}
           inverted={false}
-        keyExtractor={(item) => item.id}
+          keyExtractor={(item) => item.id}
           style={styles.messageList}
           contentContainerStyle={styles.messageListContent}
+          onLayout={() => {
+            // Single scroll on initial layout, with a shorter delay
+            if (flatListRef.current && sortedMessages.length > 0) {
+              requestAnimationFrame(() => {
+                flatListRef.current?.scrollToOffset({ 
+                  offset: 999999,
+                  animated: false 
+                });
+              });
+            }
+          }}
           onContentSizeChange={() => {
-            if (flatListRef.current) {
+            // Only scroll on content size change if we have messages
+            if (flatListRef.current && sortedMessages.length > 0) {
               flatListRef.current.scrollToOffset({ 
-                offset: 999999, 
-                animated: false 
+                offset: 999999,
+                animated: true 
               });
             }
           }}
           renderItem={renderMessage}
+          maintainVisibleContentPosition={{
+            minIndexForVisible: 0,
+            autoscrollToTopThreshold: 10,
+          }}
+          initialNumToRender={20} // Add this to improve initial render
+          maxToRenderPerBatch={10} // Add this to smooth rendering
+          windowSize={10} // Add this to optimize memory usage
         />
       </View>
       
@@ -675,6 +697,8 @@ const styles = StyleSheet.create({
   messageListContent: {
     flexGrow: 1,
     padding: 16,
+    paddingBottom: 40, // Add extra padding at bottom
+    justifyContent: 'flex-end', // This helps push content to bottom
   },
   inputWrapper: {
     backgroundColor: '#F5F5F5',
