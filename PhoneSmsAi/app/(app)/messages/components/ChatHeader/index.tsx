@@ -11,12 +11,14 @@ interface ChatHeaderProps {
   client: Client | null;
   chatTheme: ChatTheme;
   onOpenColorPicker: (colorType: keyof ChatTheme) => void;
+  toggleMute: (clientId: string) => void;
 }
 
 const ChatHeader: React.FC<ChatHeaderProps> = ({ 
   client, 
   chatTheme, 
-  onOpenColorPicker 
+  onOpenColorPicker,
+  toggleMute
 }) => {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const isUnknownClient = client?.name?.startsWith('Unknown');
@@ -56,6 +58,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
         client={client}
         chatTheme={chatTheme}
         onOpenColorPicker={onOpenColorPicker}
+        onToggleMute={toggleMute}
       />
     </SafeAreaView>
   );

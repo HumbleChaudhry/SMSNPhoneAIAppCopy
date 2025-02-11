@@ -9,8 +9,9 @@ interface ProfileModalProps {
   visible: boolean;
   onDismiss: () => void;
   client: Client | null;
-  chatTheme: Partial<ChatTheme>;
+  chatTheme: ChatTheme;
   onOpenColorPicker: (colorType: keyof ChatTheme) => void;
+  onToggleMute: (clientId: string) => void;
 }
 
 const ProfileModal: React.FC<ProfileModalProps> = ({
@@ -19,6 +20,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   client,
   chatTheme,
   onOpenColorPicker,
+  onToggleMute,
 }) => {
   const isMuted = client?.preferences?.muted || false;
 
@@ -63,7 +65,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
 
           <TouchableOpacity 
             style={styles.profileAction}
-            onPress={() => client && toggleMute(client.id)}
+            onPress={() => client && onToggleMute(client.id)}
           >
             <IconButton icon={isMuted ? "bell-off" : "bell"} size={24} />
             <Text>{isMuted ? "Unmute" : "Mute"}</Text>

@@ -599,6 +599,7 @@ export default function ChatDetailScreen() {
         client={client}
         chatTheme={chatTheme}
         onOpenColorPicker={openColorPicker}
+        toggleMute={toggleMute}
       />
       <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
       <FlatList
