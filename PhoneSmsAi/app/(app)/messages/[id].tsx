@@ -81,6 +81,9 @@ export default function ChatDetailScreen() {
   const incomingAnimation = useRef(new Animated.Value(0)).current;
   const initialScrollDone = useRef(false);
   const [isInitializing, setIsInitializing] = useState(true);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<ChatMessage[]>([]);
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -345,6 +348,19 @@ export default function ChatDetailScreen() {
     const [showProfileModal, setShowProfileModal] = useState(false);
     const [isMuted, setIsMuted] = useState(false);
 
+    const handleSearch = (query: string) => {
+      setSearchQuery(query);
+      if (!query.trim()) {
+        setSearchResults([]);
+        return;
+      }
+
+      const results = sortedMessages.filter(msg => 
+        msg.body.toLowerCase().includes(query.toLowerCase())
+      );
+      setSearchResults(results);
+    };
+
     return (
       <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#000000' }]}>
         <View style={styles.headerContent}>
@@ -404,7 +420,10 @@ export default function ChatDetailScreen() {
 
               <TouchableOpacity 
                 style={styles.profileAction}
-                onPress={() => {/* TODO: Implement search */}}
+                onPress={() => {
+                  setShowProfileModal(false);
+                  setIsSearching(true);
+                }}
               >
                 <IconButton icon="magnify" size={24} />
                 <Text>Search</Text>
@@ -466,6 +485,57 @@ export default function ChatDetailScreen() {
               <Text style={styles.sectionTitle}>Attachments</Text>
               {/* We'll implement this later */}
             </View>
+          </Modal>
+        </Portal>
+
+        <Portal>
+          <Modal
+            visible={isSearching}
+            onDismiss={() => {
+              setIsSearching(false);
+              setSearchQuery('');
+              setSearchResults([]);
+            }}
+            contentContainerStyle={styles.searchModal}
+          >
+            <View style={styles.searchHeader}>
+              <IconButton 
+                icon="arrow-left" 
+                onPress={() => setIsSearching(false)} 
+              />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search messages..."
+                value={searchQuery}
+                onChangeText={handleSearch}
+                autoFocus
+              />
+            </View>
+            <FlatList
+              data={searchResults}
+              keyExtractor={item => item.id}
+              renderItem={({ item }) => (
+                <TouchableOpacity 
+                  style={styles.searchResult}
+                  onPress={() => {
+                    // TODO: Scroll to this message in chat
+                    setIsSearching(false);
+                  }}
+                >
+                  <Text style={styles.searchResultText}>{item.body}</Text>
+                  <Text style={styles.searchResultTime}>
+                    {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              ListEmptyComponent={
+                searchQuery ? (
+                  <View style={styles.noResults}>
+                    <Text>No messages found</Text>
+                  </View>
+                ) : null
+              }
+            />
           </Modal>
         </Portal>
       </SafeAreaView>
@@ -1022,5 +1092,42 @@ const styles = StyleSheet.create({
   },
   attachmentsSection: {
     marginTop: 20,
+  },
+  searchModal: {
+    backgroundColor: 'white',
+    margin: 0,
+    flex: 1,
+  },
+  searchHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E0E0E0',
+  },
+  searchInput: {
+    flex: 1,
+    height: 40,
+    marginLeft: 8,
+    backgroundColor: '#F0F0F0',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+  },
+  searchResult: {
+    padding: 16,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E0E0E0',
+  },
+  searchResultText: {
+    fontSize: 16,
+    marginBottom: 4,
+  },
+  searchResultTime: {
+    fontSize: 12,
+    color: '#666',
+  },
+  noResults: {
+    padding: 16,
+    alignItems: 'center',
   },
 });
