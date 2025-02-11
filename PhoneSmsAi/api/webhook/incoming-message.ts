@@ -11,6 +11,33 @@ export const config = {
   },
 };
 
+// Add type for new client
+interface NewClient {
+  id: string;
+  name: string;
+  company_id: string;
+  phone: string;
+  status: string;
+  chat_theme: {
+    headerBackground: string;
+    bubbleOutgoing: string;
+    bubbleIncoming: string;
+    textOutgoing: string;
+    textIncoming: string;
+    background: string;
+  };
+}
+
+// Add type for Twilio webhook body
+interface TwilioWebhookBody {
+  From: string;
+  To: string;
+  Body: string;
+  MessageSid: string;
+  SmsStatus: string;
+  [key: string]: string | undefined;  // Allow other Twilio fields
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   console.log('=== INCOMING MESSAGE WEBHOOK ===');
 
@@ -25,8 +52,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   
   console.log('Raw body:', rawBody);
 
-  // Parse the raw body into an object
-  const parsedBody = querystring.parse(rawBody);
+  // Parse the raw body into an object with proper typing
+  const parsedBody = querystring.parse(rawBody) as unknown as TwilioWebhookBody;
   console.log('Parsed body:', parsedBody);
 
   // Validate that this is a genuine Twilio request
@@ -52,7 +79,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
+    // Destructure with type safety
     const { From, Body, MessageSid } = parsedBody;
+    
+    if (!From || !Body || !MessageSid) {
+      throw new Error('Missing required fields from Twilio webhook');
+    }
+
     console.log('Received message:', {
       from: From,
       body: Body,
@@ -85,30 +118,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         throw new Error('No company found');
       }
 
-      const { data: newClient, error: createError } = await supabase
+      // Create new client with proper type
+      const newClient: NewClient = {
+        id: From,  // Using phone as ID
+        phone: From,
+        name: `Unknown (${From})`,
+        status: 'unverified',
+        company_id: company.id,
+        chat_theme: {
+          headerBackground: '#007AFF',
+          bubbleOutgoing: '#007AFF',
+          bubbleIncoming: '#E9E9EB',
+          textOutgoing: '#FFFFFF',
+          textIncoming: '#000000',
+          background: '#FFFFFF'
+        }
+      };
+
+      const { data: createdClient, error: createError } = await supabase
         .from('clients')
-        .insert({
-          phone: From,
-          name: `Unknown (${From})`,
-          status: 'unverified',
-          company_id: company.id,
-          chat_theme: {
-            headerBackground: '#007AFF',
-            bubbleOutgoing: '#007AFF',
-            bubbleIncoming: '#E9E9EB',
-            textOutgoing: '#FFFFFF',
-            textIncoming: '#000000',
-            background: '#FFFFFF'
-          }
-        })
-        .select('id, company_id')
+        .insert(newClient)
+        .select('id, name, company_id, phone')
         .single();
 
       if (createError) {
         console.error('Error creating client:', createError);
         throw createError;
       }
-      client = newClient;
+      client = createdClient;
     }
 
     // Now store the message with proper client_id and company_id
