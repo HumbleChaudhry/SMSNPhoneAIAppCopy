@@ -514,11 +514,13 @@ export default function ChatDetailScreen() {
 
   // Update the useEffect for initial scroll
   useEffect(() => {
-    if (sortedMessages.length > 0) {
-      // Scroll on mount
-      setTimeout(() => scrollToBottom(false), 100);
+    if (sortedMessages.length > 0 && flatListRef.current) {
+      // Add a small delay to ensure the FlatList has rendered
+      setTimeout(() => {
+        flatListRef.current?.scrollToEnd({ animated: false });
+      }, 100);
     }
-  }, []); // Empty dependency array for mount only
+  }, [sortedMessages.length]); // Add sortedMessages.length as dependency
 
   // Update the initial loading effect
   useEffect(() => {
@@ -607,10 +609,12 @@ export default function ChatDetailScreen() {
           style={styles.messageList}
           contentContainerStyle={styles.messageListContent}
           onContentSizeChange={() => {
-            if (!initialScrollDone.current) {
-              flatListRef.current?.scrollToEnd({ animated: false });
-              initialScrollDone.current = true;
-            }
+            // This ensures we scroll to bottom when content size changes (like when keyboard opens)
+            flatListRef.current?.scrollToEnd({ animated: true });
+          }}
+          onLayout={() => {
+            // This ensures we scroll to bottom after initial layout
+            flatListRef.current?.scrollToEnd({ animated: false });
           }}
           maintainVisibleContentPosition={{
             minIndexForVisible: 0,
