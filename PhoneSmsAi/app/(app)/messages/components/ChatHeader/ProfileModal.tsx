@@ -53,7 +53,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           <IconButton 
             icon="arrow-left" 
             size={24}
-            color="#fff"
+            iconColor="#fff"
             onPress={onDismiss}
           />
         </View>
@@ -61,18 +61,11 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         {/* Profile Section */}
         <View style={styles.profileSection}>
           <View style={styles.profileImageContainer}>
-            {client?.avatar_url ? (
-              <Image 
-                source={{ uri: client.avatar_url }}
-                style={styles.profileImage}
-              />
-            ) : (
-              <View style={[styles.profileImage, styles.profileImagePlaceholder]}>
-                <Text style={styles.profileImageInitial}>
-                  {client?.name?.[0]?.toUpperCase() || '?'}
-                </Text>
-              </View>
-            )}
+            <View style={[styles.profileImage, styles.profileImagePlaceholder]}>
+              <Text style={styles.profileImageInitial}>
+                {client?.name?.[0]?.toUpperCase() || '?'}
+              </Text>
+            </View>
           </View>
           <Text style={styles.profileName}>{client?.name || 'Unknown'}</Text>
           <Text style={styles.profilePhone}>{client?.phone}</Text>
@@ -87,7 +80,11 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
               router.push(`/clients/${client?.id}`);
             }}
           >
-            <IconButton icon="account" size={28} color="#fff" />
+            <IconButton 
+              icon="account" 
+              size={28} 
+              iconColor="#fff"
+            />
             <Text style={styles.actionButtonText}>Profile</Text>
           </TouchableOpacity>
           
@@ -98,7 +95,11 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
               // TODO: Implement search functionality
             }}
           >
-            <IconButton icon="magnify" size={28} color="#fff" />
+            <IconButton 
+              icon="magnify" 
+              size={28} 
+              iconColor="#fff"
+            />
             <Text style={styles.actionButtonText}>Search</Text>
           </TouchableOpacity>
         </View>
@@ -112,7 +113,11 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
               router.push(`/messages/theme/${client?.id}`);
             }}
           >
-            <IconButton icon="palette" size={24} />
+            <IconButton 
+              icon="palette" 
+              size={24}
+              iconColor="#fff"
+            />
             <View style={styles.optionTextContainer}>
               <Text style={styles.optionText}>Chat Theme</Text>
               <Text style={styles.optionSubtext}>Customize chat colors</Text>
@@ -123,7 +128,11 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
             style={styles.optionItem}
             onPress={() => setShowNotifications(true)}
           >
-            <IconButton icon="bell" size={24} />
+            <IconButton 
+              icon="bell" 
+              size={24}
+              iconColor="#fff"
+            />
             <View style={styles.optionTextContainer}>
               <Text style={styles.optionText}>Notifications</Text>
               <Text style={styles.optionSubtext}>
@@ -133,7 +142,11 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           </TouchableOpacity>
 
           <TouchableOpacity style={styles.optionItem}>
-            <IconButton icon="dots-horizontal" size={24} />
+            <IconButton 
+              icon="dots-horizontal" 
+              size={24}
+              iconColor="#fff"
+            />
             <View style={styles.optionTextContainer}>
               <Text style={styles.optionText}>More options</Text>
               <Text style={styles.optionSubtext}>Block, report, etc.</Text>
