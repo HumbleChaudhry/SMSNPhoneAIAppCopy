@@ -38,6 +38,21 @@ interface TwilioWebhookBody {
   [key: string]: string | undefined;  // Allow other Twilio fields
 }
 
+// Add helper function at the top
+function normalizePhoneNumber(phone: string): string {
+  // Remove all non-digits
+  const digits = phone.replace(/\D/g, '');
+  // If it's a 10-digit number, add +1
+  if (digits.length === 10) {
+    return `+1${digits}`;
+  }
+  // If it already has country code (11 digits starting with 1)
+  if (digits.length === 11 && digits.startsWith('1')) {
+    return `+${digits}`;
+  }
+  return phone; // Return original if doesn't match patterns
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   console.log('=== INCOMING MESSAGE WEBHOOK ===');
 
@@ -96,7 +111,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let { data: client, error: clientError } = await supabase
       .from('clients')
       .select('id, name, company_id, phone')
-      .eq('phone', From)
+      .eq('phone', normalizePhoneNumber(From))
       .single();
 
     if (clientError && clientError.code !== 'PGRST116') {

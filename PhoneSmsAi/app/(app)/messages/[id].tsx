@@ -12,6 +12,7 @@ import { supabase } from '../../../lib/supabase';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Client } from '../../../src/stores/ClientStore';
 import { Message } from '../../../src/stores/MessageStore';
+import { Vibration } from 'react-native';
 
 // Add these types at the top
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -189,52 +190,45 @@ export default function ChatDetailScreen() {
           table: 'messages',
           filter: `client_id=eq.${id}`,
         },
-        (payload) => {
+        async (payload) => {
           console.log('Received message update:', payload);
-          switch (payload.eventType) {
-            case 'INSERT':
-              // Add new message to store
-              const newMessage = payload.new;
-              
-              // Reset animation value
-              incomingAnimation.setValue(0);
-              
-              // Add message to store
-              useMessageStore.setState(state => ({
-                messages: [...state.messages, newMessage]
-              }));
-              
-              // Animate new message
-              Animated.spring(incomingAnimation, {
-                toValue: 1,
-                useNativeDriver: true,
-                damping: 15,
-                stiffness: 100,
-              }).start();
-              
-              // Scroll to bottom
-              setTimeout(() => {
-                flatListRef.current?.scrollToEnd?.({ animated: true });
-              }, 100);
-              break;
-              
-            case 'UPDATE':
-              // Update message status
-              const updatedMessage = payload.new;
-              useMessageStore.setState(state => ({
-                messages: state.messages.map(msg => 
-                  msg.id === updatedMessage.id ? updatedMessage : msg
-                )
-              }));
-              break;
-              
-            case 'DELETE':
-              // Remove deleted message
-              const deletedId = payload.old.id;
-              useMessageStore.setState(state => ({
-                messages: state.messages.filter(msg => msg.id !== deletedId)
-              }));
-              break;
+          
+          if (payload.eventType === 'INSERT') {
+            const newMessage = payload.new;
+            
+            if (newMessage.direction === 'inbound') {
+              try {
+                if (Platform.OS !== 'web') {
+                  Vibration.vibrate(200);
+                }
+              } catch (error) {
+                console.log('Error with notification:', error);
+              }
+            }
+            
+            // Reset animation value
+            incomingAnimation.setValue(0);
+            
+            // Add message and scroll in one go
+            useMessageStore.setState(state => ({
+              messages: [...state.messages, newMessage]
+            }), () => {
+              if (flatListRef.current) {
+                flatListRef.current.scrollToOffset({ 
+                  offset: 999999, 
+                  animated: true 
+                });
+              }
+            });
+            
+            // Animate new message
+            Animated.spring(incomingAnimation, {
+              toValue: 1,
+              useNativeDriver: true,
+              damping: 12,
+              stiffness: 100,
+              mass: 0.5,
+            }).start();
           }
         }
       )
@@ -280,13 +274,9 @@ export default function ChatDetailScreen() {
     const content = message.trim();
     setMessage('');
 
-    // Reset animation value
-    messageAnimation.setValue(0);
-
-    // Create temp message with correct structure
     const tempMessage = {
       id: `temp-${Date.now()}`,
-      body: content,  // Changed from content to body
+      body: content,
       direction: 'outbound',
       status: 'sending',
       created_at: new Date().toISOString(),
@@ -295,17 +285,26 @@ export default function ChatDetailScreen() {
       to_number: client.phone
     };
 
-    // Add to messages immediately
+    // Add message and scroll in one go
     useMessageStore.setState(state => ({
       messages: [...state.messages, tempMessage]
-    }));
+    }), () => {
+      if (flatListRef.current) {
+        flatListRef.current.scrollToOffset({ 
+          offset: 999999, 
+          animated: true 
+        });
+      }
+    });
 
-    // Animate the new message appearing
+    // Start animation
+    messageAnimation.setValue(0);
     Animated.spring(messageAnimation, {
       toValue: 1,
       useNativeDriver: true,
-      damping: 15,
+      damping: 12,
       stiffness: 100,
+      mass: 0.5,
     }).start();
 
     try {
@@ -425,48 +424,51 @@ export default function ChatDetailScreen() {
   };
 
   // Update the message rendering to handle both directions
-  const renderMessage = ({ item }: { item: ChatMessage }) => {
+  const renderMessage = ({ item, index }: { item: ChatMessage; index: number }) => {
     const isOutbound = item.direction === 'outbound';
-    const isNew = item.id === sortedMessages[sortedMessages.length - 1]?.id;
+    const isNew = index === sortedMessages.length - 1;
     
-    return (
-      <Animated.View 
-        style={[
-          styles.messageBubble,
-          {
-            backgroundColor: isOutbound ? 
-              client?.chat_theme?.bubbleOutgoing || '#007AFF' : 
-              client?.chat_theme?.bubbleIncoming || '#E9E9EB',
-            alignSelf: isOutbound ? 'flex-end' : 'flex-start',
-            marginLeft: isOutbound ? '15%' : 0,
-            marginRight: isOutbound ? 0 : '15%',
-            transform: isNew && !isOutbound ? [{
-              scale: incomingAnimation.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0.5, 1],
-              })
-            }] : [],
-            opacity: isNew && !isOutbound ? 
-              incomingAnimation : 1,
-          },
-          item.status === 'sending' && {
-            opacity: messageAnimation.interpolate({
+    const animatedStyle = {
+      transform: [{
+        scale: isNew 
+          ? (isOutbound ? messageAnimation : incomingAnimation).interpolate({
               inputRange: [0, 1],
-              outputRange: [0.5, 1],
-            }),
-          }
+              outputRange: [0.95, 1],
+            })
+          : 1,
+      }],
+      opacity: isNew 
+        ? (isOutbound ? messageAnimation : incomingAnimation).interpolate({
+            inputRange: [0, 1],
+            outputRange: [0.5, 1],
+          })
+        : 1,
+    };
+
+    return (
+      <Animated.View
+        style={[
+          styles.messageWrapper,
+          isOutbound ? styles.sentWrapper : styles.receivedWrapper,
+          animatedStyle,
         ]}
       >
-        <Text style={[
-          styles.messageText,
+        <View style={[
+          styles.messageBubble,
+          isOutbound ? styles.sentBubble : styles.receivedBubble,
           {
-            color: isOutbound ? 
-              client?.chat_theme?.textOutgoing || '#FFFFFF' : 
-              client?.chat_theme?.textIncoming || '#000000'
-          }
+            backgroundColor: isOutbound 
+              ? '#007AFF'  // Force blue for outbound
+              : '#E9E9EB', // Force gray for inbound
+          },
         ]}>
-          {item.body}
-        </Text>
+          <Text style={[
+            styles.messageText,
+            { color: isOutbound ? '#FFFFFF' : '#000000' }
+          ]}>
+            {item.body}
+          </Text>
+        </View>
         <Text style={styles.timestamp}>
           {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
         </Text>
@@ -479,7 +481,7 @@ export default function ChatDetailScreen() {
             >
               <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
-      </View>
+        </View>
         )}
       </Animated.View>
     );
@@ -500,7 +502,14 @@ export default function ChatDetailScreen() {
         keyExtractor={(item) => item.id}
           style={styles.messageList}
           contentContainerStyle={styles.messageListContent}
-          onContentSizeChange={() => flatListRef.current?.scrollToEnd?.({ animated: true })}
+          onContentSizeChange={() => {
+            if (flatListRef.current) {
+              flatListRef.current.scrollToOffset({ 
+                offset: 999999, 
+                animated: false 
+              });
+            }
+          }}
           renderItem={renderMessage}
         />
       </View>
@@ -628,17 +637,25 @@ const styles = StyleSheet.create({
   messageWrapper: {
     marginVertical: 4,
     maxWidth: '80%',
+    transform: [{ scale: 1 }], // Enable hardware acceleration
   },
   sentWrapper: {
     alignSelf: 'flex-end',
+    marginLeft: '15%',
   },
   receivedWrapper: {
     alignSelf: 'flex-start',
+    marginRight: '15%',
   },
   messageBubble: {
     borderRadius: 20,
     padding: 12,
     maxWidth: '100%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 1,
+    elevation: 2,
   },
   sentBubble: {
     borderBottomRightRadius: 4,
@@ -736,21 +753,5 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '500',
-  },
-  inboundMessage: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#E8E8E8',
-    marginRight: '15%',
-  },
-  outboundMessage: {
-    alignSelf: 'flex-end',
-    backgroundColor: '#007AFF',
-    marginLeft: '15%',
-  },
-  inboundText: {
-    color: '#000000',
-  },
-  outboundText: {
-    color: '#FFFFFF',
   },
 });
