@@ -1,134 +1,232 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { Text, Button, Surface, IconButton, useTheme } from 'react-native-paper';
+import React, { useState, useEffect } from 'react';
+import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { Text, Button, IconButton } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useClientStore } from '../../../../src/stores/ClientStore';
+import ColorPicker from '../components/ColorPicker';
+import { ChatTheme } from '../types';
 
-const PRESET_THEMES = {
-  default: {
-    bubbleOutgoing: '#007AFF',
-    bubbleIncoming: '#E9E9EB',
-    textOutgoing: '#FFFFFF',
-    textIncoming: '#000000',
-    background: '#FFFFFF'
-  },
-  dark: {
-    bubbleOutgoing: '#0A84FF',
-    bubbleIncoming: '#2C2C2E',
-    textOutgoing: '#FFFFFF',
-    textIncoming: '#FFFFFF',
-    background: '#000000'
-  },
-  green: {
-    bubbleOutgoing: '#34C759',
-    bubbleIncoming: '#E9E9EB',
-    textOutgoing: '#FFFFFF',
-    textIncoming: '#000000',
-    background: '#FFFFFF'
-  }
-};
-
-export default function ChatThemeScreen() {
+export default function ThemeScreen() {
   const { id } = useLocalSearchParams();
   const { clients, updateClient } = useClientStore();
   const client = clients.find(c => c.id === id);
-  const theme = useTheme();
+  const [showColorPicker, setShowColorPicker] = useState(false);
+  const [selectedColorType, setSelectedColorType] = useState<keyof ChatTheme | null>(null);
   
-  const [selectedTheme, setSelectedTheme] = useState(client?.chat_theme || PRESET_THEMES.default);
+  const [theme, setTheme] = useState<ChatTheme>({
+    headerBackground: client?.chat_theme?.headerBackground || '#007AFF',
+    bubbleOutgoing: client?.chat_theme?.bubbleOutgoing || '#007AFF',
+    textOutgoing: client?.chat_theme?.textOutgoing || '#FFFFFF',
+    bubbleIncoming: client?.chat_theme?.bubbleIncoming || '#E9E9EB',
+    textIncoming: client?.chat_theme?.textIncoming || '#000000',
+    background: client?.chat_theme?.background || '#FFFFFF',
+  });
 
-  const handleSave = async () => {
-    await updateClient(id, { chat_theme: selectedTheme });
-    router.back();
+  const openColorPicker = (colorType: keyof ChatTheme) => {
+    setSelectedColorType(colorType);
+    setShowColorPicker(true);
   };
 
-  const PreviewBubble = ({ isOutgoing }) => (
-    <View style={[
-      styles.previewBubble,
-      {
-        backgroundColor: isOutgoing ? selectedTheme.bubbleOutgoing : selectedTheme.bubbleIncoming,
-        alignSelf: isOutgoing ? 'flex-end' : 'flex-start',
-      }
-    ]}>
-      <Text style={{ color: isOutgoing ? selectedTheme.textOutgoing : selectedTheme.textIncoming }}>
-        {isOutgoing ? 'Your message' : 'Their reply'}
-      </Text>
-    </View>
-  );
+  const handleColorChange = (color: string) => {
+    if (selectedColorType) {
+      setTheme(prev => ({
+        ...prev,
+        [selectedColorType]: color
+      }));
+    }
+  };
+
+  const saveTheme = async () => {
+    try {
+      await updateClient(id, {
+        chat_theme: theme
+      });
+      router.back();
+    } catch (error) {
+      console.error('Failed to save theme:', error);
+    }
+  };
 
   return (
-    <ScrollView style={[styles.container, { backgroundColor: selectedTheme.background }]}>
-      <Text style={styles.title}>Chat Theme for {client?.name}</Text>
-      
-      {/* Theme Preview */}
-      <Surface style={styles.previewContainer}>
-        <PreviewBubble isOutgoing={false} />
-        <PreviewBubble isOutgoing={true} />
-      </Surface>
+    <ScrollView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <IconButton 
+          icon="arrow-left" 
+          onPress={() => router.back()} 
+        />
+        <Text style={styles.title}>Chat Theme</Text>
+      </View>
 
-      {/* Preset Themes */}
-      <Text style={styles.sectionTitle}>Preset Themes</Text>
-      <View style={styles.presetContainer}>
-        {Object.entries(PRESET_THEMES).map(([name, themeColors]) => (
-          <Button
-            key={name}
-            mode={selectedTheme === themeColors ? 'contained' : 'outlined'}
-            onPress={() => setSelectedTheme(themeColors)}
-            style={styles.presetButton}
-          >
-            {name.charAt(0).toUpperCase() + name.slice(1)}
-          </Button>
-        ))}
+      {/* Preview Section */}
+      <View style={[styles.previewSection, { backgroundColor: theme.background }]}>
+        <View style={[styles.previewHeader, { backgroundColor: theme.headerBackground }]}>
+          <Text style={styles.previewHeaderText}>Preview</Text>
+        </View>
+        
+        {/* Message Preview */}
+        <View style={styles.messagesPreview}>
+          <View style={[styles.messageBubble, styles.incomingBubble, { backgroundColor: theme.bubbleIncoming }]}>
+            <Text style={[styles.messageText, { color: theme.textIncoming }]}>
+              Hey, how are you?
+            </Text>
+          </View>
+          
+          <View style={[styles.messageBubble, styles.outgoingBubble, { backgroundColor: theme.bubbleOutgoing }]}>
+            <Text style={[styles.messageText, { color: theme.textOutgoing }]}>
+              I'm doing great, thanks!
+            </Text>
+          </View>
+        </View>
+      </View>
+
+      {/* Color Options */}
+      <View style={styles.colorOptions}>
+        <ColorOption
+          label="Header Color"
+          color={theme.headerBackground}
+          onPress={() => openColorPicker('headerBackground')}
+        />
+        <ColorOption
+          label="Outgoing Bubble"
+          color={theme.bubbleOutgoing}
+          onPress={() => openColorPicker('bubbleOutgoing')}
+        />
+        <ColorOption
+          label="Outgoing Text"
+          color={theme.textOutgoing}
+          onPress={() => openColorPicker('textOutgoing')}
+        />
+        <ColorOption
+          label="Incoming Bubble"
+          color={theme.bubbleIncoming}
+          onPress={() => openColorPicker('bubbleIncoming')}
+        />
+        <ColorOption
+          label="Incoming Text"
+          color={theme.textIncoming}
+          onPress={() => openColorPicker('textIncoming')}
+        />
+        <ColorOption
+          label="Background"
+          color={theme.background}
+          onPress={() => openColorPicker('background')}
+        />
       </View>
 
       <Button 
         mode="contained" 
-        onPress={handleSave} 
+        onPress={saveTheme}
         style={styles.saveButton}
       >
-        Save Theme
+        Save Changes
       </Button>
+
+      <ColorPicker
+        visible={showColorPicker}
+        onDismiss={() => setShowColorPicker(false)}
+        onColorSelected={(color) => {
+          handleColorChange(color);
+          setShowColorPicker(false);
+        }}
+        initialColor={selectedColorType ? theme[selectedColorType] : '#000000'}
+      />
     </ScrollView>
   );
 }
 
+// Helper component for color options
+interface ColorOptionProps {
+  label: string;
+  color: string;
+  onPress: () => void;
+}
+
+const ColorOption: React.FC<ColorOptionProps> = ({ label, color, onPress }) => (
+  <TouchableOpacity style={styles.colorOption} onPress={onPress}>
+    <Text style={styles.colorLabel}>{label}</Text>
+    <View style={[styles.colorPreview, { backgroundColor: color }]} />
+  </TouchableOpacity>
+);
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: '#000',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
     padding: 16,
   },
   title: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '600',
-    marginBottom: 24,
+    color: '#fff',
+    marginLeft: 8,
   },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '600',
-    marginTop: 24,
-    marginBottom: 16,
-  },
-  previewContainer: {
-    padding: 16,
+  previewSection: {
+    margin: 16,
     borderRadius: 12,
-    elevation: 4,
+    overflow: 'hidden',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
   },
-  previewBubble: {
+  previewHeader: {
+    padding: 16,
+    alignItems: 'center',
+  },
+  previewHeaderText: {
+    color: '#fff',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  messagesPreview: {
+    padding: 16,
+  },
+  messageBubble: {
+    maxWidth: '80%',
     padding: 12,
     borderRadius: 20,
-    maxWidth: '80%',
     marginVertical: 4,
   },
-  presetContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
+  incomingBubble: {
+    alignSelf: 'flex-start',
+    borderBottomLeftRadius: 4,
   },
-  presetButton: {
-    marginRight: 8,
-    marginBottom: 8,
+  outgoingBubble: {
+    alignSelf: 'flex-end',
+    borderBottomRightRadius: 4,
+  },
+  messageText: {
+    fontSize: 16,
+  },
+  colorOptions: {
+    padding: 16,
+  },
+  colorOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#333',
+  },
+  colorLabel: {
+    color: '#fff',
+    fontSize: 16,
+  },
+  colorPreview: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#333',
   },
   saveButton: {
-    marginTop: 24,
-    marginBottom: 40,
+    margin: 16,
   },
 }); 
