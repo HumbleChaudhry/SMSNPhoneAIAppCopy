@@ -610,6 +610,29 @@ export default function ChatDetailScreen() {
     );
   };
 
+  // Add this near the top of the component
+  useEffect(() => {
+    // Subscribe to message updates
+    const unsubscribe = useMessageStore.getState().subscribeToMessages();
+    
+    return () => {
+      // Cleanup subscription when component unmounts
+      unsubscribe();
+    };
+  }, []);
+
+  // Update the FlatList to scroll on new messages
+  useEffect(() => {
+    if (sortedMessages.length > 0) {
+      requestAnimationFrame(() => {
+        flatListRef.current?.scrollToOffset({ 
+          offset: 999999,
+          animated: true 
+        });
+      });
+    }
+  }, [sortedMessages.length]);
+
   if (messagesLoading || !client) {
     return <ActivityIndicator style={styles.loading} />;
   }

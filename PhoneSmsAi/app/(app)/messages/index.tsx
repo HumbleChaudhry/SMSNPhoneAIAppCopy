@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo } from 'react';
-import { View, StyleSheet, FlatList } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, StyleSheet, FlatList, RefreshControl } from 'react-native';
 import {
   Text,
   Card,
@@ -22,6 +22,7 @@ export default function MessagesScreen() {
     loading: messagesLoading,
   } = useMessageStore();
   const { clients, fetchClients, loading: clientsLoading } = useClientStore();
+  const [refreshing, setRefreshing] = useState(false);
 
   // Move useMemo before any conditional returns
   const conversations = useMemo(() => {
@@ -56,6 +57,15 @@ export default function MessagesScreen() {
     fetchMessages();
     fetchClients();
   }, []);
+
+  const onRefresh = React.useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await fetchMessages();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchMessages]);
 
   // Move loading check after all hooks
   if (messagesLoading || clientsLoading) {
@@ -94,6 +104,15 @@ export default function MessagesScreen() {
               </Text>
             </Card>
           )}
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={theme.colors.primary}
+              colors={[theme.colors.primary]}
+            />
+          }
         />
       )}
       <FAB
@@ -135,5 +154,8 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  listContent: {
+    padding: 16,
   },
 });

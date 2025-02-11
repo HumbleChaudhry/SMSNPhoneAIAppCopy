@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { supabase } from '../../lib/supabase';
 import { messageService } from '../services/message.service';
 import { useToastStore } from '../components/Toast';
+import { Platform, Vibration } from 'react-native';
 
 export interface Message {
   id: string;
@@ -99,7 +100,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           schema: 'public',
           table: 'messages',
         },
-        (payload) => {
+        async (payload) => {
           console.log('Received realtime update:', payload);
           
           const currentMessages = get().messages;
@@ -107,14 +108,40 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           switch (payload.eventType) {
             case 'INSERT':
               console.log('New message:', payload.new);
+              // Immediately add the message to the state
+              set({ messages: [...currentMessages, payload.new] });
+
               if (payload.new.direction === 'inbound') {
+                // Vibrate and show toast
+                if (Platform.OS !== 'web') {
+                  Vibration.vibrate(200);
+                }
+                
                 useToastStore.getState().showToast(
-                  'New message received', 
+                  `New message: ${payload.new.body.substring(0, 30)}${payload.new.body.length > 30 ? '...' : ''}`, 
                   'info'
                 );
+
+                // Then fetch additional client info if needed
+                const { data: client } = await supabase
+                  .from('clients')
+                  .select('*')
+                  .eq('id', payload.new.client_id)
+                  .single();
+
+                if (client) {
+                  // Update the message with client info
+                  set(state => ({
+                    messages: state.messages.map(msg =>
+                      msg.id === payload.new.id 
+                        ? { ...msg, client }
+                        : msg
+                    )
+                  }));
+                }
               }
-              set({ messages: [...currentMessages, payload.new] });
               break;
+
             case 'UPDATE':
               if (payload.new.status === 'delivered') {
                 useToastStore.getState().showToast(
@@ -133,6 +160,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
                 )
               });
               break;
+
             case 'DELETE':
               set({
                 messages: currentMessages.filter(msg => msg.id !== payload.old.id)
