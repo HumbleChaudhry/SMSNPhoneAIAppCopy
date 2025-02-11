@@ -89,7 +89,10 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         <View style={styles.optionsList}>
           <TouchableOpacity 
             style={styles.optionItem}
-            onPress={() => router.push(`/messages/theme/${client?.id}`)}
+            onPress={() => {
+              onDismiss();
+              router.push(`/messages/theme/${client?.id}`);
+            }}
           >
             <IconButton icon="palette" size={24} />
             <View style={styles.optionTextContainer}>
