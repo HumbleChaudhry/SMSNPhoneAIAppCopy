@@ -13,6 +13,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Client } from '../../../src/stores/ClientStore';
 import { Message } from '../../../src/stores/MessageStore';
 import { Vibration } from 'react-native';
+import { Header } from '@react-navigation/elements';
+import { useNavigation } from '@react-navigation/native';
 
 // Add these types at the top
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -341,55 +343,27 @@ export default function ChatDetailScreen() {
   const ChatHeader = () => {
     const isUnknownClient = client?.name?.startsWith('Unknown');
     const [menuVisible, setMenuVisible] = useState(false);
-    const [menuAnchor, setMenuAnchor] = useState({ x: 0, y: 0 });
-    const menuButtonRef = useRef<View>(null);
+
+    const handleBackPress = () => {
+      router.back(); // Changed from replace to back
+    };
 
     const handleClientPress = () => {
       if (!client?.id) return;
-      router.push(isUnknownClient 
-        ? {
-            pathname: '/clients/new',
-            params: { 
-              phone: id,
-              returnTo: `/messages/${id}`
-            }
-          }
-        : `/clients/${client.id}`
-      );
+      router.push(`/clients/${client.id}`);
     };
 
-    const handleMenuOpen = () => {
-      if (!menuButtonRef.current) return;
-      
-      menuButtonRef.current.measure((x, y, width, height, pageX, pageY) => {
-        setMenuAnchor({
-          x: pageX,
-          y: pageY + height
-        });
-        setMenuVisible(true);
-      });
-    };
-
-    const handleColorSelect = (colorType: keyof ChatTheme) => {
-      setMenuVisible(false);
-      setEditingColor(colorType);
-      setTempTheme(client?.chat_theme || {
-        headerBackground: '#007AFF',
-        bubbleOutgoing: '#007AFF',
-        bubbleIncoming: '#E9E9EB',
-        textOutgoing: '#FFFFFF',
-        textIncoming: '#000000',
-        background: '#FFFFFF'
-      });
-      setShowColorPicker(true);
+    const handleMenuPress = () => {
+      setMenuVisible(true);
     };
 
     return (
       <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#007AFF' }]}>
         <View style={styles.headerContent}>
           <TouchableOpacity 
-            onPress={() => router.back()}
+            onPress={handleBackPress}
             style={styles.backButton}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
             <IconButton 
               icon="arrow-left" 
@@ -397,17 +371,18 @@ export default function ChatDetailScreen() {
               style={styles.iconButton}
             />
           </TouchableOpacity>
-          
+
           <TouchableOpacity 
             style={styles.headerTextContainer}
             onPress={handleClientPress}
-            activeOpacity={0.7}
           >
-            <Text style={styles.headerTitle}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
               {isUnknownClient ? client?.phone : client?.name}
             </Text>
             {!isUnknownClient && (
-              <Text style={styles.headerSubtitle}>{client?.phone}</Text>
+              <Text style={styles.headerSubtitle} numberOfLines={1}>
+                {client?.phone}
+              </Text>
             )}
           </TouchableOpacity>
 
@@ -419,41 +394,57 @@ export default function ChatDetailScreen() {
               <Text style={styles.addClientLabel}>Add Client</Text>
             </TouchableOpacity>
           ) : (
-            <View ref={menuButtonRef} collapsable={false}>
+            <TouchableOpacity
+              onPress={handleMenuPress}
+              style={styles.menuButton}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
               <IconButton
                 icon="palette"
                 iconColor="white"
-                onPress={handleMenuOpen}
                 style={styles.iconButton}
               />
-            </View>
+            </TouchableOpacity>
           )}
-        </View>
 
-        <Portal>
-          <Menu
-            visible={menuVisible}
-            onDismiss={() => setMenuVisible(false)}
-            anchor={menuAnchor}
-          >
-            <Menu.Item 
-              onPress={() => handleColorSelect('headerBackground')}
-              title="Header Color"
-            />
-            <Menu.Item 
-              onPress={() => handleColorSelect('bubbleOutgoing')}
-              title="Outgoing Bubbles"
-            />
-            <Menu.Item 
-              onPress={() => handleColorSelect('bubbleIncoming')}
-              title="Incoming Bubbles"
-            />
-            <Menu.Item 
-              onPress={() => handleColorSelect('background')}
-              title="Background"
-            />
-          </Menu>
-        </Portal>
+          <Portal>
+            <Menu
+              visible={menuVisible}
+              onDismiss={() => setMenuVisible(false)}
+              anchor={{ x: Platform.OS === 'ios' ? 350 : 320, y: 50 }}
+              style={styles.colorMenu}
+            >
+              <Menu.Item 
+                onPress={() => {
+                  setMenuVisible(false);
+                  openColorPicker('headerBackground');
+                }}
+                title="Header Color"
+              />
+              <Menu.Item 
+                onPress={() => {
+                  setMenuVisible(false);
+                  openColorPicker('bubbleOutgoing');
+                }}
+                title="Outgoing Bubbles"
+              />
+              <Menu.Item 
+                onPress={() => {
+                  setMenuVisible(false);
+                  openColorPicker('bubbleIncoming');
+                }}
+                title="Incoming Bubbles"
+              />
+              <Menu.Item 
+                onPress={() => {
+                  setMenuVisible(false);
+                  openColorPicker('background');
+                }}
+                title="Background"
+              />
+            </Menu>
+          </Portal>
+        </View>
       </SafeAreaView>
     );
   };
@@ -714,28 +705,31 @@ const styles = StyleSheet.create({
     paddingBottom: Platform.OS === 'ios' ? 24 : 8,
   },
   header: {
-    width: '100%',
+    elevation: 4,
+    shadowOpacity: 0.3,
+    shadowOffset: { width: 0, height: 2 },
+    shadowRadius: 2,
   },
   headerContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 4,
-    paddingVertical: 8,
+    paddingHorizontal: 8,
     height: Platform.OS === 'ios' ? 44 : 56,
   },
   headerTextContainer: {
     flex: 1,
-    marginLeft: 8,
+    marginHorizontal: 12,
     justifyContent: 'center',
   },
   headerTitle: {
     color: '#fff',
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '600',
   },
   headerSubtitle: {
     color: 'rgba(255,255,255,0.7)',
     fontSize: 14,
+    marginTop: 2,
   },
   messageWrapper: {
     marginVertical: 4,
@@ -887,5 +881,53 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+  },
+  menuButton: {
+    padding: 8,
+  },
+  colorMenu: {
+    minWidth: 200,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 8,
+    elevation: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+  },
+  headerButton: {
+    margin: 0,
+  },
+  headerButtonContainer: {
+    paddingHorizontal: 8,
+  },
+  headerCenter: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerCenterContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  headerSubtitle: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 14,
+    textAlign: 'center',
+    marginTop: 2,
+  },
+  addButton: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    marginRight: 8,
+  },
+  addButtonLabel: {
+    color: '#fff',
+    fontSize: 14,
   },
 });
