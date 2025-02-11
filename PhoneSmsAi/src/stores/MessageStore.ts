@@ -7,7 +7,7 @@ export interface Message {
   id: string;
   company_id: string;
   client_id: string;
-  content: string;
+  body: string;
   status: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
   direction: 'inbound' | 'outbound';
   created_at: string;
@@ -157,7 +157,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
 
     try {
       const result = await messageService.sendMessage({
-        content: message.content,
+        content: message.body,
         clientIds: [message.client_id],
       });
 

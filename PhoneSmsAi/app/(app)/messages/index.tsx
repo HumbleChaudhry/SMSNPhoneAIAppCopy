@@ -12,6 +12,7 @@ import { useMessageStore } from '../../../src/stores/MessageStore';
 import { useClientStore } from '../../../src/stores/ClientStore';
 import { router } from 'expo-router';
 import { formatDistanceToNow } from 'date-fns';
+import { Message } from '../../../src/stores/MessageStore';
 
 export default function MessagesScreen() {
   const theme = useTheme();
@@ -24,7 +25,7 @@ export default function MessagesScreen() {
 
   // Move useMemo before any conditional returns
   const conversations = useMemo(() => {
-    const groups = messages.reduce((acc, message) => {
+    const groups = messages.reduce<Record<string, Message[]>>((acc, message) => {
       const clientId = message.client_id;
       if (!acc[clientId]) {
         acc[clientId] = [];
