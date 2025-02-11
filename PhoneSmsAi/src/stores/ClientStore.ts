@@ -18,6 +18,7 @@ export interface Client {
   };
   created_at: string;
   notes?: string;
+  last_read_at?: string;
 }
 
 interface ClientStore {
@@ -28,6 +29,7 @@ interface ClientStore {
   addClient: (data: Partial<Client>) => Promise<void>;
   updateClient: (id: string, data: Partial<Client>) => Promise<void>;
   deleteClient: (id: string) => Promise<void>;
+  markConversationAsRead: (clientId: string) => Promise<void>;
 }
 
 export const useClientStore = create<ClientStore>((set, get) => ({
@@ -95,6 +97,29 @@ export const useClientStore = create<ClientStore>((set, get) => ({
         error: error instanceof Error ? error.message : 'Failed to delete client',
         loading: false,
       });
+    }
+  },
+
+  markConversationAsRead: async (clientId: string) => {
+    try {
+      const now = new Date().toISOString();
+      
+      // Update in database
+      await supabase
+        .from('clients')
+        .update({ last_read_at: now })
+        .eq('id', clientId);
+
+      // Update local state
+      set(state => ({
+        clients: state.clients.map(client =>
+          client.id === clientId
+            ? { ...client, last_read_at: now }
+            : client
+        )
+      }));
+    } catch (error) {
+      console.error('Error marking conversation as read:', error);
     }
   },
 })); 

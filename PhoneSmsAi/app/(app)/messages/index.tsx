@@ -14,6 +14,14 @@ import { router } from 'expo-router';
 import { formatDistanceToNow } from 'date-fns';
 import { Message } from '../../../src/stores/MessageStore';
 
+interface Conversation {
+  clientId: string;
+  lastMessage: Message;
+  client: Client;
+  unreadCount: number;
+  lastReadAt?: string;
+}
+
 export default function MessagesScreen() {
   const theme = useTheme();
   const {
@@ -36,16 +44,29 @@ export default function MessagesScreen() {
     }, {});
 
     return Object.entries(groups)
-      .map(([clientId, messages]) => ({
-        clientId,
-        lastMessage: messages[messages.length - 1],
-        client: clients.find(c => c.id === clientId) || {
+      .map(([clientId, messages]) => {
+        const lastMessage = messages[messages.length - 1];
+        const client = clients.find(c => c.id === clientId) || {
           id: clientId,
           name: `Unknown (${clientId})`,
           phone: clientId,
           status: 'unverified'
-        }
-      }))
+        };
+
+        // Calculate unread messages (messages after last_read_at)
+        const unreadCount = messages.filter(msg => 
+          msg.direction === 'inbound' && 
+          (!client.last_read_at || new Date(msg.created_at) > new Date(client.last_read_at))
+        ).length;
+
+        return {
+          clientId,
+          lastMessage,
+          client,
+          unreadCount,
+          lastReadAt: client.last_read_at
+        };
+      })
       .sort((a, b) => 
         new Date(b.lastMessage.created_at).getTime() - 
         new Date(a.lastMessage.created_at).getTime()
@@ -72,6 +93,63 @@ export default function MessagesScreen() {
     return <ActivityIndicator style={styles.loading} />;
   }
 
+  const renderItem = ({ item }: { item: Conversation }) => (
+    <Card
+      style={[
+        styles.card,
+        item.unreadCount > 0 && styles.unreadCard
+      ]}
+      onPress={() => router.push(`/messages/${item.clientId}`)}
+    >
+      <Card.Title
+        title={
+          <View style={styles.titleContainer}>
+            <Text style={[
+              styles.title,
+              item.unreadCount > 0 && styles.unreadTitle
+            ]}>
+              {item.client.name}
+            </Text>
+            {item.unreadCount > 0 && (
+              <View style={styles.unreadBadge}>
+                <Text style={styles.unreadCount}>
+                  {item.unreadCount}
+                </Text>
+              </View>
+            )}
+          </View>
+        }
+        subtitle={
+          <Text 
+            style={[
+              styles.subtitle,
+              item.unreadCount > 0 && styles.unreadSubtitle
+            ]}
+            numberOfLines={1}
+          >
+            {item.lastMessage.body}
+          </Text>
+        }
+        left={(props) => (
+          <View>
+            <Avatar.Text
+              {...props}
+              label={item.client.name.substring(0, 2).toUpperCase()}
+            />
+            {item.unreadCount > 0 && (
+              <View style={styles.dotIndicator} />
+            )}
+          </View>
+        )}
+      />
+      <Text style={styles.timestamp}>
+        {formatDistanceToNow(new Date(item.lastMessage.created_at), {
+          addSuffix: true,
+        })}
+      </Text>
+    </Card>
+  );
+
   return (
     <View style={styles.container}>
       {conversations.length === 0 ? (
@@ -82,28 +160,7 @@ export default function MessagesScreen() {
         <FlatList
           data={conversations}
           keyExtractor={(item) => item.clientId}
-          renderItem={({ item }) => (
-            <Card
-              style={styles.card}
-              onPress={() => router.push(`/messages/${item.clientId}`)}
-            >
-              <Card.Title
-                title={item.client.name}
-                subtitle={item.lastMessage.body}
-                left={(props) => (
-                  <Avatar.Text
-                    {...props}
-                    label={item.client.name.substring(0, 2).toUpperCase()}
-                  />
-                )}
-              />
-              <Text style={styles.timestamp}>
-                {formatDistanceToNow(new Date(item.lastMessage.created_at), {
-                  addSuffix: true,
-                })}
-              </Text>
-            </Card>
-          )}
+          renderItem={renderItem}
           contentContainerStyle={styles.listContent}
           refreshControl={
             <RefreshControl
@@ -157,5 +214,51 @@ const styles = StyleSheet.create({
   },
   listContent: {
     padding: 16,
+  },
+  unreadCard: {
+    backgroundColor: '#F0F6FF',
+  },
+  titleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  title: {
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  unreadTitle: {
+    fontWeight: '700',
+  },
+  subtitle: {
+    color: '#666',
+  },
+  unreadSubtitle: {
+    color: '#000',
+  },
+  unreadBadge: {
+    backgroundColor: '#007AFF',
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+    paddingHorizontal: 6,
+  },
+  unreadCount: {
+    color: '#FFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  dotIndicator: {
+    position: 'absolute',
+    bottom: 2,
+    right: 2,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#007AFF',
+    borderWidth: 2,
+    borderColor: '#FFF',
   },
 });

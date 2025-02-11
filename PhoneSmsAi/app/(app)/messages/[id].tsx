@@ -68,7 +68,7 @@ export default function ChatDetailScreen() {
   const [message, setMessage] = React.useState('');
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
   const { messages, loading: messagesLoading, sendMessage, retryMessage } = useMessageStore();
-  const { clients, updateClient } = useClientStore();
+  const { clients, updateClient, markConversationAsRead } = useClientStore();
   const navigation = useNavigation();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const messageAnimation = useRef(new Animated.Value(0)).current;
@@ -228,6 +228,13 @@ export default function ChatDetailScreen() {
     }
   }, [sortedMessages.length]);
 
+  useEffect(() => {
+    if (client) {
+      // Mark conversation as read when opening chat
+      useClientStore.getState().markConversationAsRead(id);
+    }
+  }, [id, client]);
+
   const animateMessage = (content: string) => {
     const newMessage: ChatMessage = {
       id: `temp-${Date.now()}`,
@@ -371,68 +378,106 @@ export default function ChatDetailScreen() {
   };
 
   // Custom header component
-  const ChatHeader = () => (
-    <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#007AFF' }]}>
-      <View style={styles.headerContent}>
-        <IconButton 
-          icon="arrow-left" 
-          iconColor="white" 
-          onPress={() => router.back()} 
-        />
-        <View style={styles.headerTextContainer}>
-          <Text style={styles.headerTitle}>{client?.name || 'Chat'}</Text>
-          <Text style={styles.headerSubtitle}>{client?.phone || ''}</Text>
-        </View>
-        <Menu
-          visible={showMenu}
-          onDismiss={() => setShowMenu(false)}
-          anchor={
-            <IconButton
-              icon="palette"
-              iconColor="white"
-              onPress={() => setShowMenu(true)}
-            />
+  const ChatHeader = () => {
+    const isUnknownClient = client?.name?.startsWith('Unknown');
+    
+    const handleClientPress = () => {
+      if (isUnknownClient) {
+        // Navigate to new client screen with pre-filled phone
+        router.push({
+          pathname: '/clients/new',
+          params: { 
+            phone: id,
+            returnTo: `/messages/${id}`
           }
-        >
-          <Menu.Item 
-            onPress={() => {
-              setShowMenu(false);
-              openColorPicker('headerBackground');
-            }} 
-            title="Header Color" 
+        });
+      } else {
+        // Navigate to client details screen
+        router.push(`/clients/${client?.id}`);
+      }
+    };
+
+    return (
+      <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#007AFF' }]}>
+        <View style={styles.headerContent}>
+          <IconButton 
+            icon="arrow-left" 
+            iconColor="white" 
+            onPress={() => router.back()} 
           />
-          <Menu.Item 
-            onPress={() => {
-              setShowMenu(false);
-              openColorPicker('bubbleOutgoing');
-            }} 
-            title="Outgoing Bubbles" 
-          />
-          <Menu.Item 
-            onPress={() => {
-              setShowMenu(false);
-              openColorPicker('bubbleIncoming');
-            }} 
-            title="Incoming Bubbles" 
-          />
-          <Menu.Item 
-            onPress={() => {
-              setShowMenu(false);
-              openColorPicker('textOutgoing');
-            }} 
-            title="Outgoing Text" 
-          />
-          <Menu.Item 
-            onPress={() => {
-              setShowMenu(false);
-              openColorPicker('textIncoming');
-            }} 
-            title="Incoming Text" 
-          />
-        </Menu>
-      </View>
-    </SafeAreaView>
-  );
+          <TouchableOpacity 
+            style={styles.headerTextContainer}
+            onPress={handleClientPress}
+          >
+            <Text style={styles.headerTitle}>
+              {isUnknownClient ? client?.phone : client?.name}
+            </Text>
+            {!isUnknownClient && (
+              <Text style={styles.headerSubtitle}>{client?.phone}</Text>
+            )}
+          </TouchableOpacity>
+          {isUnknownClient ? (
+            <Button 
+              mode="contained" 
+              onPress={handleClientPress}
+              style={styles.addClientButton}
+              labelStyle={styles.addClientLabel}
+            >
+              Add Client
+            </Button>
+          ) : (
+            <Menu
+              visible={showMenu}
+              onDismiss={() => setShowMenu(false)}
+              anchor={
+                <IconButton
+                  icon="palette"
+                  iconColor="white"
+                  onPress={() => setShowMenu(true)}
+                />
+              }
+            >
+              <Menu.Item 
+                onPress={() => {
+                  setShowMenu(false);
+                  openColorPicker('headerBackground');
+                }} 
+                title="Header Color" 
+              />
+              <Menu.Item 
+                onPress={() => {
+                  setShowMenu(false);
+                  openColorPicker('bubbleOutgoing');
+                }} 
+                title="Outgoing Bubbles" 
+              />
+              <Menu.Item 
+                onPress={() => {
+                  setShowMenu(false);
+                  openColorPicker('bubbleIncoming');
+                }} 
+                title="Incoming Bubbles" 
+              />
+              <Menu.Item 
+                onPress={() => {
+                  setShowMenu(false);
+                  openColorPicker('textOutgoing');
+                }} 
+                title="Outgoing Text" 
+              />
+              <Menu.Item 
+                onPress={() => {
+                  setShowMenu(false);
+                  openColorPicker('textIncoming');
+                }} 
+                title="Incoming Text" 
+              />
+            </Menu>
+          )}
+        </View>
+      </SafeAreaView>
+    );
+  };
 
   // Add retry handler
   const handleRetry = async (failedMessage: ChatMessage) => {
@@ -545,40 +590,12 @@ export default function ChatDetailScreen() {
     }
   };
 
-  // Add this component inside ChatDetailScreen
-  const UnknownClientHeader = () => {
-    const handleCreateClient = () => {
-      // Navigate to new client screen with pre-filled phone
-      router.push({
-        pathname: '/clients/new',
-        params: { 
-          phone: id,
-          returnTo: `/messages/${id}`
-        }
-      });
-    };
-
-    return (
-      <View style={styles.unknownClientBanner}>
-        <Text style={styles.unknownClientText}>Unknown number</Text>
-        <Button 
-          mode="contained"
-          onPress={handleCreateClient}
-          style={styles.createClientButton}
-        >
-          Create Client
-        </Button>
-      </View>
-    );
-  };
-
   if (messagesLoading || !client) {
     return <ActivityIndicator style={styles.loading} />;
   }
 
   return (
     <View style={styles.container}>
-      {client?.name?.startsWith('Unknown') && <UnknownClientHeader />}
       <ChatHeader />
       <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
       <FlatList
@@ -713,6 +730,7 @@ const styles = StyleSheet.create({
   headerTextContainer: {
     flex: 1,
     marginLeft: 8,
+    paddingVertical: 8, // Add padding to increase touch target
   },
   headerTitle: {
     color: '#fff',
@@ -844,20 +862,13 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '500',
   },
-  unknownClientBanner: {
-    backgroundColor: '#FFE58F',
-    padding: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: '#FFD666',
+  addClientButton: {
+    marginRight: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: 16,
   },
-  unknownClientText: {
-    color: '#D48806',
-    fontSize: 16,
-  },
-  createClientButton: {
-    marginLeft: 8,
+  addClientLabel: {
+    fontSize: 14,
+    color: 'white',
   },
 });
