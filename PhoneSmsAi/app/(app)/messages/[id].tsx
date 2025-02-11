@@ -61,9 +61,9 @@ export default function ChatDetailScreen() {
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
       (e) => {
         setKeyboardHeight(e.endCoordinates.height);
-        // Scroll to bottom when keyboard shows
+        // Add null check here too
         setTimeout(() => {
-          flatListRef.current?.scrollToEnd({ animated: true });
+          flatListRef.current?.scrollToEnd?.({ animated: true });
         }, 100);
       }
     );
@@ -85,7 +85,7 @@ export default function ChatDetailScreen() {
   useEffect(() => {
     if (flatListRef.current && clientMessages.length > 0) {
       setTimeout(() => {
-        flatListRef.current.scrollToEnd({ animated: false });
+        flatListRef.current?.scrollToEnd?.({ animated: false });
       }, 100);
     }
   }, [clientMessages.length]);
@@ -352,7 +352,7 @@ export default function ChatDetailScreen() {
   // Add retry handler
   const handleRetry = async (failedMessage) => {
     try {
-      await sendMessage(failedMessage.content, [id]);
+      await sendMessage(failedMessage.body, [id]);
     } catch (error) {
       console.error('Error retrying message:', error);
     }
@@ -390,7 +390,7 @@ export default function ChatDetailScreen() {
               client?.chat_theme?.textIncoming || '#000000'
           }
         ]}>
-          {item.content}
+          {item.body}
         </Text>
         <Text style={styles.timestamp}>
           {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
@@ -428,7 +428,7 @@ export default function ChatDetailScreen() {
           keyExtractor={(item) => item.id}
           style={styles.messageList}
           contentContainerStyle={styles.messageListContent}
-          onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
+          onContentSizeChange={() => flatListRef.current?.scrollToEnd?.({ animated: true })}
           renderItem={renderMessage}
         />
       </View>

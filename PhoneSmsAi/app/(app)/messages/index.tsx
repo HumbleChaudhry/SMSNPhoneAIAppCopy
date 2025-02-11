@@ -78,7 +78,7 @@ export default function MessagesScreen() {
             >
               <Card.Title
                 title={item.client.name}
-                subtitle={item.lastMessage.content}
+                subtitle={item.lastMessage.body}
                 left={(props) => (
                   <Avatar.Text
                     {...props}
