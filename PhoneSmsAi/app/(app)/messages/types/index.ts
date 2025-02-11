@@ -61,4 +61,6 @@ export interface Client {
     muted?: boolean;
     [key: string]: any;
   };
-} 
+}
+
+export default {}; 

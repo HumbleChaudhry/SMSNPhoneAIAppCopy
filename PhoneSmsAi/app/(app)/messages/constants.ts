@@ -7,4 +7,6 @@ export const MESSAGE_COLORS = {
     bubble: '#E9E9EB',
     text: '#000000',
   },
-}; 
+};
+
+export default {}; 

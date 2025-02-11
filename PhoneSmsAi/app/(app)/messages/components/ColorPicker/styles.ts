@@ -38,4 +38,6 @@ export const styles = StyleSheet.create({
     borderWidth: 3,
     borderColor: '#007AFF',
   },
-}); 
+});
+
+export default {}; 

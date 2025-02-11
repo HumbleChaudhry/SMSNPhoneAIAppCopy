@@ -83,4 +83,6 @@ export const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 10,
   },
-}); 
+});
+
+export default {}; 

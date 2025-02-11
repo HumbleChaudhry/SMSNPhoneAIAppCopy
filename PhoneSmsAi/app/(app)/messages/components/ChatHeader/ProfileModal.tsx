@@ -13,7 +13,7 @@ interface ProfileModalProps {
   onOpenColorPicker: (colorType: keyof ChatTheme) => void;
 }
 
-export const ProfileModal: React.FC<ProfileModalProps> = ({
+const ProfileModal: React.FC<ProfileModalProps> = ({
   visible,
   onDismiss,
   client,
@@ -77,4 +77,6 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
       </Modal>
     </Portal>
   );
-}; 
+};
+
+export default ProfileModal; 

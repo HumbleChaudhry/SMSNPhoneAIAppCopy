@@ -15,7 +15,7 @@ interface MessageItemProps {
   incomingAnimation: Animated.Value;
 }
 
-export const MessageItem = React.memo<MessageItemProps>(({
+const MessageItem = React.memo<MessageItemProps>(({
   item,
   index,
   onRetry,
@@ -102,4 +102,6 @@ export const MessageItem = React.memo<MessageItemProps>(({
       )}
     </Animated.View>
   );
-}); 
+});
+
+export default MessageItem; 

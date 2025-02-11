@@ -18,7 +18,7 @@ interface ImageViewerProps {
   onIndexChange: (index: number) => void;
 }
 
-export const ImageViewer: React.FC<ImageViewerProps> = ({
+const ImageViewer: React.FC<ImageViewerProps> = ({
   visible,
   onDismiss,
   images,
@@ -75,4 +75,6 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
       </Modal>
     </Portal>
   );
-}; 
+};
+
+export default ImageViewer; 

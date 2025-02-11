@@ -12,7 +12,7 @@ interface MessageListProps {
   incomingAnimation: any;
 }
 
-export const MessageList: React.FC<MessageListProps> = ({
+const MessageList: React.FC<MessageListProps> = ({
   messages,
   onRetry,
   messageRefs,
@@ -46,4 +46,6 @@ export const MessageList: React.FC<MessageListProps> = ({
       windowSize={10}
     />
   );
-}; 
+};
+
+export default MessageList; 

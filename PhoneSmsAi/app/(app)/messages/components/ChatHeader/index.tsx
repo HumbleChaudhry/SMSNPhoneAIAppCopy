@@ -4,16 +4,16 @@ import { Text, IconButton } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { styles } from './styles';
-import { ProfileModal } from './ProfileModal';
+import ProfileModal from './ProfileModal';
 import { ChatTheme, Client } from '../../types';
 
 interface ChatHeaderProps {
   client: Client | null;
-  chatTheme: Partial<ChatTheme>;
+  chatTheme: ChatTheme;
   onOpenColorPicker: (colorType: keyof ChatTheme) => void;
 }
 
-export const ChatHeader: React.FC<ChatHeaderProps> = ({ 
+const ChatHeader: React.FC<ChatHeaderProps> = ({ 
   client, 
   chatTheme, 
   onOpenColorPicker 
@@ -59,4 +59,6 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
       />
     </SafeAreaView>
   );
-}; 
+};
+
+export default ChatHeader; 

@@ -13,7 +13,7 @@ interface ColorPickerProps {
   onSelectColor: (color: string) => void;
 }
 
-export const ColorPicker: React.FC<ColorPickerProps> = ({
+const ColorPicker: React.FC<ColorPickerProps> = ({
   visible,
   onDismiss,
   editingColor,
@@ -49,4 +49,6 @@ export const ColorPicker: React.FC<ColorPickerProps> = ({
       </Modal>
     </Portal>
   );
-}; 
+};
+
+export default ColorPicker; 
