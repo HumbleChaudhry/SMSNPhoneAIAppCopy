@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { Modal, Portal, Text, IconButton } from 'react-native-paper';
 import { router } from 'expo-router';
 import { ChatTheme, Client } from '../../types';
+import NotificationsModal from './NotificationsModal';
 
 interface ProfileModalProps {
   visible: boolean;
@@ -22,6 +23,23 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   onToggleMute,
 }) => {
   const isMuted = client?.preferences?.muted || false;
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [notificationPreferences, setNotificationPreferences] = useState({
+    muteMessages: isMuted,
+    muteCalls: false,
+    hidePreview: false,
+  });
+
+  const handlePreferenceUpdate = async (key: string, value: boolean) => {
+    setNotificationPreferences(prev => ({
+      ...prev,
+      [key]: value
+    }));
+    
+    if (key === 'muteMessages') {
+      onToggleMute(client?.id || '');
+    }
+  };
 
   return (
     <Portal>
@@ -103,13 +121,13 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
 
           <TouchableOpacity 
             style={styles.optionItem}
-            onPress={() => onToggleMute(client?.id || '')}
+            onPress={() => setShowNotifications(true)}
           >
-            <IconButton icon={isMuted ? "bell-off" : "bell"} size={24} />
+            <IconButton icon="bell" size={24} />
             <View style={styles.optionTextContainer}>
-              <Text style={styles.optionText}>{isMuted ? 'Unmute' : 'Mute'}</Text>
+              <Text style={styles.optionText}>Notifications</Text>
               <Text style={styles.optionSubtext}>
-                {isMuted ? 'Enable notifications' : 'Disable notifications'}
+                {isMuted ? 'Notifications are muted' : 'Customize notifications'}
               </Text>
             </View>
           </TouchableOpacity>
@@ -133,6 +151,13 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
             ))}
           </View>
         </View>
+
+        <NotificationsModal
+          visible={showNotifications}
+          onDismiss={() => setShowNotifications(false)}
+          preferences={notificationPreferences}
+          onUpdatePreferences={handlePreferenceUpdate}
+        />
       </Modal>
     </Portal>
   );
