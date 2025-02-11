@@ -2,6 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 import getRawBody from 'raw-body';
 import querystring from 'querystring';
+import { supabase } from '../../lib/supabase';
 
 // Disable Vercel's automatic body parsing
 export const config = {
@@ -32,7 +33,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const twilioSignature = req.headers['x-twilio-signature'] as string;
   const authToken = process.env.TWILIO_AUTH_TOKEN;
   
-  // Make sure that this URL exactly matches what’s in your Twilio console
+  // Make sure that this URL exactly matches what's in your Twilio console
   const url = 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
 
   // Convert parsedBody to a plain object (satisfies TS and ensures no prototype issues)
@@ -58,6 +59,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       body: Body,
       messageId: MessageSid,
     });
+
+    // Add just this block to store the message
+    const { error: messageError } = await supabase
+      .from('messages')
+      .insert({
+        content: Body,
+        from: From,
+        to: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+        message_id: MessageSid,
+        direction: 'inbound',
+        status: 'delivered',
+        client_id: From, // Using phone number as client_id for now
+        created_at: new Date().toISOString(),
+      });
+
+    if (messageError) {
+      console.error('Error storing message:', messageError);
+      // Don't throw, continue to send response
+    }
 
     // Send a TwiML response
     res.setHeader('Content-Type', 'text/xml');

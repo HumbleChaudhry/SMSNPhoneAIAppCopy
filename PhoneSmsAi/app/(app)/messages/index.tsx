@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { View, StyleSheet, FlatList } from 'react-native';
 import {
   Text,
@@ -22,40 +22,44 @@ export default function MessagesScreen() {
   } = useMessageStore();
   const { clients, fetchClients, loading: clientsLoading } = useClientStore();
 
+  // Move useMemo before any conditional returns
+  const conversations = useMemo(() => {
+    const groups = messages.reduce((acc, message) => {
+      const clientId = message.client_id;
+      if (!acc[clientId]) {
+        acc[clientId] = [];
+      }
+      acc[clientId].push(message);
+      return acc;
+    }, {});
+
+    return Object.entries(groups)
+      .map(([clientId, messages]) => ({
+        clientId,
+        lastMessage: messages[messages.length - 1],
+        client: clients.find(c => c.id === clientId) || {
+          id: clientId,
+          name: `Unknown (${clientId})`,
+          phone: clientId,
+          status: 'unverified'
+        }
+      }))
+      .sort((a, b) => 
+        new Date(b.lastMessage.created_at).getTime() - 
+        new Date(a.lastMessage.created_at).getTime()
+      );
+  }, [messages, clients]);
+
   // Fetch data when component mounts
   useEffect(() => {
     fetchMessages();
     fetchClients();
   }, []);
 
+  // Move loading check after all hooks
   if (messagesLoading || clientsLoading) {
     return <ActivityIndicator style={styles.loading} />;
   }
-
-  // Group messages by client
-  const messagesByClient = messages.reduce((acc, message) => {
-    if (!message.client_id) return acc; // Skip if no client_id
-    if (!acc[message.client_id]) {
-      acc[message.client_id] = [];
-    }
-    acc[message.client_id].push(message);
-    return acc;
-  }, {} as Record<string, typeof messages>);
-
-  // Get latest message for each client
-  const conversations = Object.entries(messagesByClient)
-    .map(([clientId, msgs]) => {
-      const client = clients.find((c) => c.id === clientId);
-      if (!client) return null; // Skip if client not found
-      const latestMessage = msgs[0]; // Messages are already sorted by date
-      return {
-        client,
-        latestMessage,
-        unreadCount: msgs.filter((m) => m.direction === 'inbound' && !m.read)
-          .length,
-      };
-    })
-    .filter(Boolean); // Remove null entries
 
   return (
     <View style={styles.container}>
@@ -66,31 +70,24 @@ export default function MessagesScreen() {
       ) : (
         <FlatList
           data={conversations}
-          keyExtractor={(item) => item.client.id}
+          keyExtractor={(item) => item.clientId}
           renderItem={({ item }) => (
             <Card
               style={styles.card}
-              onPress={() => router.push(`/messages/${item.client.id}`)}
+              onPress={() => router.push(`/messages/${item.clientId}`)}
             >
               <Card.Title
                 title={item.client.name}
-                subtitle={item.latestMessage.content}
+                subtitle={item.lastMessage.content}
                 left={(props) => (
                   <Avatar.Text
                     {...props}
                     label={item.client.name.substring(0, 2).toUpperCase()}
                   />
                 )}
-                right={(props) =>
-                  item.unreadCount > 0 ? (
-                    <View style={styles.badge}>
-                      <Text style={styles.badgeText}>{item.unreadCount}</Text>
-                    </View>
-                  ) : null
-                }
               />
               <Text style={styles.timestamp}>
-                {formatDistanceToNow(new Date(item.latestMessage.created_at), {
+                {formatDistanceToNow(new Date(item.lastMessage.created_at), {
                   addSuffix: true,
                 })}
               </Text>
@@ -115,20 +112,6 @@ const styles = StyleSheet.create({
   card: {
     margin: 8,
     marginBottom: 0,
-  },
-  badge: {
-    backgroundColor: '#007AFF',
-    borderRadius: 10,
-    minWidth: 20,
-    height: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 16,
-  },
-  badgeText: {
-    color: 'white',
-    fontSize: 12,
-    fontWeight: 'bold',
   },
   timestamp: {
     fontSize: 12,

@@ -30,7 +30,11 @@ export default function ChatDetailScreen() {
   const [tempTheme, setTempTheme] = useState(null);
   const [showMenu, setShowMenu] = useState(false);
 
-  const client = clients.find((c) => c.id === id);
+  const client = useMemo(() => 
+    clients.find((c) => c.id === id), 
+    [clients, id]
+  );
+
   const clientMessages = messages.filter((m) => m.client_id === id);
 
   // Remove this line
@@ -45,6 +49,11 @@ export default function ChatDetailScreen() {
     );
     return allMessages;
   }, [clientMessages]);
+
+  // Add a useEffect to log the theme when it changes
+  useEffect(() => {
+    console.log('Client theme:', client?.chat_theme);
+  }, [client?.chat_theme]);
 
   // Handle keyboard
   useEffect(() => {
@@ -349,6 +358,61 @@ export default function ChatDetailScreen() {
     }
   };
 
+  // Update the message rendering to handle both directions
+  const renderMessage = ({ item }) => {
+    const isOutbound = item.direction === 'outbound';
+    
+    return (
+      <Animated.View 
+        style={[
+          styles.messageBubble,
+          {
+            backgroundColor: isOutbound ? 
+              client?.chat_theme?.bubbleOutgoing || '#007AFF' : 
+              client?.chat_theme?.bubbleIncoming || '#E9E9EB',
+            alignSelf: isOutbound ? 'flex-end' : 'flex-start',
+            marginLeft: isOutbound ? '15%' : 0,
+            marginRight: isOutbound ? 0 : '15%',
+          },
+          item.status === 'sending' && {
+            opacity: messageAnimation.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.5, 1],
+            }),
+          }
+        ]}
+      >
+        <Text style={[
+          styles.messageText,
+          {
+            color: isOutbound ? 
+              client?.chat_theme?.textOutgoing || '#FFFFFF' : 
+              client?.chat_theme?.textIncoming || '#000000'
+          }
+        ]}>
+          {item.content}
+        </Text>
+        <Text style={styles.timestamp}>
+          {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
+        </Text>
+        {item.status === 'failed' && (
+          <View style={styles.errorContainer}>
+            <Text style={styles.errorText}>
+              Failed to send: {item.error}
+            </Text>
+            <Button 
+              mode="contained" 
+              onPress={() => retryMessage(item.id)}
+              style={styles.retryButton}
+            >
+              Retry
+            </Button>
+          </View>
+        )}
+      </Animated.View>
+    );
+  };
+
   if (messagesLoading || !client) {
     return <ActivityIndicator style={styles.loading} />;
   }
@@ -365,91 +429,7 @@ export default function ChatDetailScreen() {
           style={styles.messageList}
           contentContainerStyle={styles.messageListContent}
           onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: true })}
-          renderItem={({ item }) => (
-            <Animated.View
-              style={[
-                styles.messageWrapper,
-                item.direction === 'outbound' ? styles.sentWrapper : styles.receivedWrapper,
-                item.status === 'sending' && {
-                  transform: [{
-                    scale: messageAnimation.interpolate({
-                      inputRange: [0, 1],
-                      outputRange: [0.95, 1],
-                    }),
-                  }],
-                  opacity: messageAnimation.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.5, 1],
-                  }),
-                },
-              ]}
-            >
-              <View
-                style={[
-                  styles.messageBubble,
-                  item.direction === 'outbound' 
-                    ? [styles.sentBubble, { backgroundColor: chatTheme.bubbleOutgoing }]
-                    : [styles.receivedBubble, { backgroundColor: chatTheme.bubbleIncoming }],
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.messageText,
-                    { color: item.direction === 'outbound' ? chatTheme.textOutgoing : chatTheme.textIncoming }
-                  ]}
-                >
-                  {item.content}
-                </Text>
-                
-                {/* Status indicators for outbound messages */}
-                {item.direction === 'outbound' && (
-                  <View style={styles.messageFooter}>
-                    <Text style={styles.timestamp}>
-                      {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
-                    </Text>
-                    {item.status === 'sending' ? (
-                      <ActivityIndicator size="small" color={chatTheme.textOutgoing} style={styles.statusIndicator} />
-                    ) : item.status === 'sent' ? (
-                      <MaterialCommunityIcons name="check" size={16} color={chatTheme.textOutgoing} style={styles.statusIcon} />
-                    ) : item.status === 'delivered' ? (
-                      <MaterialCommunityIcons name="check-all" size={16} color={chatTheme.textOutgoing} style={styles.statusIcon} />
-                    ) : item.status === 'read' ? (
-                      <MaterialCommunityIcons name="check-all" size={16} color="#34C759" style={styles.statusIcon} />
-                    ) : item.status === 'failed' ? (
-                      <IconButton 
-                        icon="alert" 
-                        size={16} 
-                        color="red" 
-                        style={styles.statusIndicator}
-                        onPress={() => handleRetry(item)} 
-                      />
-                    ) : null}
-                  </View>
-                )}
-                
-                {/* Timestamp for inbound messages */}
-                {item.direction === 'inbound' && (
-                  <Text style={styles.timestamp}>
-                    {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
-                  </Text>
-                )}
-              </View>
-              {item.status === 'failed' && (
-                <View style={styles.errorContainer}>
-                  <Text style={styles.errorText}>
-                    Failed to send: {item.error}
-                  </Text>
-                  <Button 
-                    mode="contained" 
-                    onPress={() => retryMessage(item.id)}
-                    style={styles.retryButton}
-                  >
-                    Retry
-                  </Button>
-                </View>
-              )}
-            </Animated.View>
-          )}
+          renderItem={renderMessage}
         />
       </View>
       
@@ -677,5 +657,21 @@ const styles = StyleSheet.create({
   retryButton: {
     marginTop: 4,
     backgroundColor: '#FF3B30',
+  },
+  inboundMessage: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#E8E8E8',
+    marginRight: '15%',
+  },
+  outboundMessage: {
+    alignSelf: 'flex-end',
+    backgroundColor: '#007AFF',
+    marginLeft: '15%',
+  },
+  inboundText: {
+    color: '#000000',
+  },
+  outboundText: {
+    color: '#FFFFFF',
   },
 });
