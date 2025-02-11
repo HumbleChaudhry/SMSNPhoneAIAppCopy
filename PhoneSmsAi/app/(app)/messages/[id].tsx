@@ -752,7 +752,7 @@ export default function ChatDetailScreen() {
             >
               <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
-          </View>
+      </View>
         )}
       </Animated.View>
     );
