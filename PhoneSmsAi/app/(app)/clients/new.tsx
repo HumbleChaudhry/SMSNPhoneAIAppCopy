@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, ScrollView, StyleSheet } from 'react-native';
 import { TextInput, Button, Text, HelperText, Chip } from 'react-native-paper';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useClients } from '../../../contexts/ClientContext';
 
 interface FormData {
@@ -17,7 +17,7 @@ interface FormData {
   metadata: Record<string, any>;
 }
 
-export default function AddClientScreen() {
+export default function NewClientScreen() {
   const { addClient, error: contextError } = useClients();
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState<FormData>({
@@ -34,6 +34,17 @@ export default function AddClientScreen() {
   });
   const [newTag, setNewTag] = useState('');
   const [error, setError] = useState('');
+  const params = useLocalSearchParams<{ phone?: string, returnTo?: string }>();
+  
+  // Pre-fill phone if provided
+  useEffect(() => {
+    if (params.phone) {
+      setFormData((prev) => ({
+        ...prev,
+        phone: params.phone,
+      }));
+    }
+  }, [params.phone]);
 
   const handleAddTag = () => {
     if (newTag.trim() && !formData.tags.includes(newTag.trim())) {
@@ -65,7 +76,12 @@ export default function AddClientScreen() {
     setLoading(true);
     try {
       await addClient(formData);
-      router.back();
+      // Navigate back to chat if returnTo is provided
+      if (params.returnTo) {
+        router.replace(params.returnTo);
+      } else {
+        router.replace('/clients');
+      }
     } catch (err: any) {
       setError(err.message);
     } finally {

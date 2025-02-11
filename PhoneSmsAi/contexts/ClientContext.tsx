@@ -78,25 +78,65 @@ export function ClientProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const addClient = async (data: Omit<Client, 'id'>) => {
+  const addClient = async (data: FormData) => {
     try {
-      setError(null);
-      if (!company) throw new Error('No company found');
+      // Normalize the phone number
+      const normalizedPhone = normalizePhoneNumber(data.phone);
+      
+      // Check if a client with this phone number already exists
+      const { data: existingClient } = await supabase
+        .from('clients')
+        .select('id')
+        .eq('normalized_phone', normalizedPhone)
+        .single();
 
-      const { error: dbError } = await supabase.from('clients').insert([
-        {
-          ...data,
-          company_id: company.id,
-        },
-      ]);
+      if (existingClient) {
+        // Update existing client
+        const { data: updatedClient, error } = await supabase
+          .from('clients')
+          .update({
+            name: data.name,
+            email: data.email,
+            phone: data.phone,
+            // ... other fields
+          })
+          .eq('id', existingClient.id)
+          .select()
+          .single();
 
-      if (dbError) throw dbError;
+        if (error) throw error;
+        
+        // Update messages to link to this client
+        await supabase
+          .from('messages')
+          .update({ client_id: existingClient.id })
+          .eq('from_number', normalizedPhone);
 
-      await fetchClients();
-    } catch (err: any) {
-      setError(err.message);
-      console.error('Error adding client:', err);
-      throw err;
+        return updatedClient;
+      } else {
+        // Create new client
+        const { data: newClient, error } = await supabase
+          .from('clients')
+          .insert({
+            ...data,
+            normalized_phone: normalizedPhone,
+          })
+          .select()
+          .single();
+
+        if (error) throw error;
+
+        // Update any existing messages from this number
+        await supabase
+          .from('messages')
+          .update({ client_id: newClient.id })
+          .eq('from_number', normalizedPhone);
+
+        return newClient;
+      }
+    } catch (error) {
+      console.error('Error in addClient:', error);
+      throw error;
     }
   };
 

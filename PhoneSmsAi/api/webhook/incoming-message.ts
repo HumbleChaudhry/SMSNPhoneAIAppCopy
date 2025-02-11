@@ -26,6 +26,7 @@ interface NewClient {
     textIncoming: string;
     background: string;
   };
+  normalized_phone: string;
 }
 
 // Add type for Twilio webhook body
@@ -42,15 +43,23 @@ interface TwilioWebhookBody {
 function normalizePhoneNumber(phone: string): string {
   // Remove all non-digits
   const digits = phone.replace(/\D/g, '');
-  // If it's a 10-digit number, add +1
+  
+  // If it's a 10-digit number starting with 4 (no country code)
   if (digits.length === 10) {
     return `+1${digits}`;
   }
-  // If it already has country code (11 digits starting with 1)
+  
+  // If it's an 11-digit number starting with 1
   if (digits.length === 11 && digits.startsWith('1')) {
     return `+${digits}`;
   }
-  return phone; // Return original if doesn't match patterns
+  
+  // If it already has + prefix
+  if (phone.startsWith('+')) {
+    return phone;
+  }
+  
+  return `+${digits}`; // Add + prefix if not present
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -107,60 +116,81 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messageId: MessageSid,
     });
 
-    // First, find or create the client - but check by phone number
+    // Update the client lookup section
+    const normalizedPhone = normalizePhoneNumber(From);
+
+    // First try to find any existing client with this number
     let { data: client, error: clientError } = await supabase
       .from('clients')
-      .select('id, name, company_id, phone')
-      .eq('phone', normalizePhoneNumber(From))
+      .select('*')
+      .eq('normalized_phone', normalizedPhone)
       .single();
 
-    if (clientError && clientError.code !== 'PGRST116') {
-      console.error('Error looking up client:', clientError);
-      throw clientError;
-    }
-
-    // If no client exists, create one with default values
     if (!client) {
-      // Get default company
-      const { data: company } = await supabase
-        .from('companies')
-        .select('id')
-        .limit(1)
+      // If no client exists, check for any "Unknown" client with matching messages
+      const { data: messages } = await supabase
+        .from('messages')
+        .select('client_id')
+        .eq('from_number', normalizedPhone)
         .single();
 
-      if (!company) {
-        console.error('No company found in database');
-        throw new Error('No company found');
-      }
+      if (messages) {
+        // Get the unknown client
+        const { data: unknownClient } = await supabase
+          .from('clients')
+          .select('*')
+          .eq('id', messages.client_id)
+          .single();
 
-      // Create new client with proper type
-      const newClient: NewClient = {
-        id: From,  // Using phone as ID
-        phone: From,
-        name: `Unknown (${From})`,
-        status: 'unverified',
-        company_id: company.id,
-        chat_theme: {
-          headerBackground: '#007AFF',
-          bubbleOutgoing: '#007AFF',
-          bubbleIncoming: '#E9E9EB',
-          textOutgoing: '#FFFFFF',
-          textIncoming: '#000000',
-          background: '#FFFFFF'
+        if (unknownClient && unknownClient.name.startsWith('Unknown')) {
+          client = unknownClient;
         }
-      };
-
-      const { data: createdClient, error: createError } = await supabase
-        .from('clients')
-        .insert(newClient)
-        .select('id, name, company_id, phone')
-        .single();
-
-      if (createError) {
-        console.error('Error creating client:', createError);
-        throw createError;
       }
-      client = createdClient;
+
+      // If still no client, create a new one
+      if (!client) {
+        // Get default company
+        const { data: company } = await supabase
+          .from('companies')
+          .select('id')
+          .limit(1)
+          .single();
+
+        if (!company) {
+          console.error('No company found in database');
+          throw new Error('No company found');
+        }
+
+        // Create new client with normalized phone
+        const newClient: NewClient = {
+          id: normalizePhoneNumber(From), // Use normalized phone as ID
+          phone: From,
+          normalized_phone: normalizePhoneNumber(From),
+          name: `Unknown (${From})`,
+          status: 'unverified',
+          company_id: company.id,
+          chat_theme: {
+            headerBackground: '#007AFF',
+            bubbleOutgoing: '#007AFF',
+            bubbleIncoming: '#E9E9EB',
+            textOutgoing: '#FFFFFF',
+            textIncoming: '#000000',
+            background: '#FFFFFF'
+          }
+        };
+
+        const { data: createdClient, error: createError } = await supabase
+          .from('clients')
+          .insert(newClient)
+          .select('id, name, company_id, phone, normalized_phone')
+          .single();
+
+        if (createError) {
+          console.error('Error creating client:', createError);
+          throw createError;
+        }
+        client = createdClient;
+      }
     }
 
     // Now store the message with proper client_id and company_id

@@ -28,6 +28,7 @@ interface MessageStore {
   subscribeToMessages: () => () => void;
   retryMessage: (messageId: string) => Promise<void>;
   updateMessageStatus: (messageId: string, status: Message['status']) => Promise<void>;
+  reassignMessages: (oldClientId: string, newClientId: string) => Promise<void>;
 }
 
 export const useMessageStore = create<MessageStore>((set, get) => ({
@@ -38,13 +39,48 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   fetchMessages: async () => {
     set({ loading: true });
     try {
-      const { data, error } = await supabase
+      // First, get all messages
+      const { data: messages, error } = await supabase
         .from('messages')
         .select('*')
         .order('created_at', { ascending: true });
 
       if (error) throw error;
-      set({ messages: data || [], loading: false });
+
+      // Get all unique phone numbers (filter out null values)
+      const phoneNumbers = new Set(
+        messages
+          .map(m => m.from_number)
+          .filter(Boolean)
+          .map(normalizePhoneNumber)
+          .filter(Boolean)
+      );
+
+      // For each phone number, get the correct client
+      for (const phone of phoneNumbers) {
+        const { data: client } = await supabase
+          .from('clients')
+          .select('id')
+          .eq('normalized_phone', phone)
+          .single();
+
+        if (client) {
+          // Update all messages from this number to use this client_id
+          await supabase
+            .from('messages')
+            .update({ client_id: client.id })
+            .eq('from_number', phone);
+        }
+      }
+
+      // Fetch messages again after consolidation
+      const { data: updatedMessages, error: fetchError } = await supabase
+        .from('messages')
+        .select('*')
+        .order('created_at', { ascending: true });
+
+      if (fetchError) throw fetchError;
+      set({ messages: updatedMessages || [], loading: false });
     } catch (error) {
       console.error('Error fetching messages:', error);
       set({ error: error.message, loading: false });
@@ -190,5 +226,66 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         msg.id === messageId ? { ...msg, status } : msg
       )
     }));
+  },
+
+  // Add function to reassign messages
+  reassignMessages: async (oldClientId: string, newClientId: string) => {
+    try {
+      await supabase
+        .from('messages')
+        .update({ client_id: newClientId })
+        .eq('client_id', oldClientId);
+      
+      // Update local state
+      set((state) => ({
+        messages: state.messages.map(msg => 
+          msg.client_id === oldClientId 
+            ? { ...msg, client_id: newClientId }
+            : msg
+        )
+      }));
+    } catch (error) {
+      console.error('Error reassigning messages:', error);
+    }
+  },
+
+  // Add a new function to merge clients and their messages
+  mergeClients: async (primaryClientId: string, duplicateClientId: string) => {
+    try {
+      // Update all messages from duplicate client to primary client
+      await supabase
+        .from('messages')
+        .update({ client_id: primaryClientId })
+        .eq('client_id', duplicateClientId);
+
+      // Delete the duplicate client
+      await supabase
+        .from('clients')
+        .delete()
+        .eq('id', duplicateClientId);
+
+      // Update local state
+      set(state => ({
+        messages: state.messages.map(msg => 
+          msg.client_id === duplicateClientId 
+            ? { ...msg, client_id: primaryClientId }
+            : msg
+        )
+      }));
+    } catch (error) {
+      console.error('Error merging clients:', error);
+      throw error;
+    }
   }
-})); 
+}));
+
+// Update the helper function to handle null/undefined
+function normalizePhoneNumber(phone: string | null | undefined): string | null {
+  if (!phone) return null;
+  
+  const digits = phone.replace(/\D/g, '');
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  if (phone.startsWith('+')) return phone;
+  return `+${digits}`;
+} 

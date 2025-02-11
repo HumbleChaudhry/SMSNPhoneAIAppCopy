@@ -583,12 +583,40 @@ export default function ChatDetailScreen() {
     }
   };
 
+  // Add this component inside ChatDetailScreen
+  const UnknownClientHeader = () => {
+    const handleCreateClient = () => {
+      // Navigate to new client screen with pre-filled phone
+      router.push({
+        pathname: '/clients/new',
+        params: { 
+          phone: id,
+          returnTo: `/messages/${id}`
+        }
+      });
+    };
+
+    return (
+      <View style={styles.unknownClientBanner}>
+        <Text style={styles.unknownClientText}>Unknown number</Text>
+        <Button 
+          mode="contained"
+          onPress={handleCreateClient}
+          style={styles.createClientButton}
+        >
+          Create Client
+        </Button>
+      </View>
+    );
+  };
+
   if (messagesLoading || !client) {
     return <ActivityIndicator style={styles.loading} />;
   }
 
   return (
     <View style={styles.container}>
+      {client?.name?.startsWith('Unknown') && <UnknownClientHeader />}
       <ChatHeader />
       <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
       <FlatList
@@ -853,5 +881,21 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '500',
+  },
+  unknownClientBanner: {
+    backgroundColor: '#FFE58F',
+    padding: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: '#FFD666',
+  },
+  unknownClientText: {
+    color: '#D48806',
+    fontSize: 16,
+  },
+  createClientButton: {
+    marginLeft: 8,
   },
 });
