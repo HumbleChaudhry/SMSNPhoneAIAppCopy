@@ -10,12 +10,13 @@ import { TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../../lib/supabase';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Client } from '../../../src/stores/ClientStore';
 import { Message } from '../../../src/stores/MessageStore';
 import { Vibration } from 'react-native';
 import { Header } from '@react-navigation/elements';
 import { useNavigation } from '@react-navigation/native';
-import ReactNativeZoomableView from '@dudigital/react-native-zoomable-view';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ImageViewer } from './components/ImageViewer';
+import { Client } from '../../../src/stores/ClientStore';
 
 // Add these types at the top
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -63,6 +64,7 @@ interface Attachment {
   created_at: string;
 }
 
+// Keep the MESSAGE_COLORS constant
 const MESSAGE_COLORS = {
   outbound: {
     bubble: '#007AFF',
@@ -302,7 +304,7 @@ export default function ChatDetailScreen() {
     }
   };
 
-  const chatTheme = useMemo(() => ({
+  const chatTheme: ChatTheme = useMemo(() => ({
     headerBackground: client?.chat_theme?.headerBackground || '#007AFF',
     bubbleOutgoing: client?.chat_theme?.bubbleOutgoing || '#007AFF',
     bubbleIncoming: client?.chat_theme?.bubbleIncoming || '#E9E9EB',
@@ -312,6 +314,7 @@ export default function ChatDetailScreen() {
   }), [client?.chat_theme]);
 
   const openColorPicker = (colorType: keyof ChatTheme) => {
+    if (!chatTheme) return;
     setTempTheme({ ...chatTheme });
     setEditingColor(colorType);
     setShowColorPicker(true);
@@ -461,13 +464,13 @@ export default function ChatDetailScreen() {
 
               <TouchableOpacity 
                 style={styles.profileAction}
-                onPress={() => toggleMute(client.id)}
+                onPress={() => client && toggleMute(client.id)}
               >
                 <IconButton 
-                  icon={mutedClients.has(client.id) ? "bell-off" : "bell"} 
+                  icon={client && mutedClients.has(client.id) ? "bell-off" : "bell"} 
                   size={24} 
                 />
-                <Text>{mutedClients.has(client.id) ? 'Unmute' : 'Mute'}</Text>
+                <Text>{client && mutedClients.has(client.id) ? 'Unmute' : 'Mute'}</Text>
               </TouchableOpacity>
             </View>
 
@@ -655,7 +658,15 @@ export default function ChatDetailScreen() {
           </Modal>
         </Portal>
 
-        <ImageViewer />
+        <GestureHandlerRootView>
+          <ImageViewer 
+            visible={showImageViewer}
+            onDismiss={() => setShowImageViewer(false)}
+            images={attachments.filter(a => a.type === 'image')}
+            initialIndex={selectedImageIndex}
+            onIndexChange={setSelectedImageIndex}
+          />
+        </GestureHandlerRootView>
       </SafeAreaView>
     );
   };
@@ -764,9 +775,12 @@ export default function ChatDetailScreen() {
   };
 
   const handleThemeUpdate = async (color: string) => {
-    if (!editingColor || !client) return;
+    if (!editingColor || !client || !chatTheme) return;
     
-    const newTheme = { ...chatTheme, [editingColor]: color };
+    const newTheme: ChatTheme = {
+      ...chatTheme,
+      [editingColor]: color
+    };
     
     try {
       // Update in database
@@ -795,7 +809,6 @@ export default function ChatDetailScreen() {
         messages: [...state.messages]
       }));
       
-      // Close modal
       setShowColorPicker(false);
     } catch (error) {
       console.error('Failed to update theme:', error);
@@ -853,6 +866,8 @@ export default function ChatDetailScreen() {
 
   // Add mute functionality
   const toggleMute = async (clientId: string) => {
+    if (!client) return;
+    
     try {
       const newMutedState = !mutedClients.has(clientId);
       const newMutedClients = new Set(mutedClients);
@@ -865,12 +880,15 @@ export default function ChatDetailScreen() {
       
       setMutedClients(newMutedClients);
       
-      // Save to client preferences in database
+      // Create a proper preferences object
+      const preferences = {
+        muted: newMutedState,
+        ...(client.preferences || {}) // Spread existing preferences if any
+      };
+      
+      // Update client with new preferences
       await updateClient(clientId, {
-        preferences: {
-          ...client?.preferences,
-          muted: newMutedState
-        }
+        preferences
       });
       
     } catch (error) {
