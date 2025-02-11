@@ -426,55 +426,67 @@ export default function ChatDetailScreen() {
               Add Client
             </Button>
           ) : (
-            <Menu
-              visible={showMenu}
-              onDismiss={() => setShowMenu(false)}
-              anchor={
-                <IconButton
-                  icon="palette"
-                  iconColor="white"
-                  onPress={() => setShowMenu(true)}
-                />
-              }
-            >
-              <Menu.Item 
-                onPress={() => {
-                  setShowMenu(false);
-                  openColorPicker('headerBackground');
-                }} 
-                title="Header Color" 
-              />
-              <Menu.Item 
-                onPress={() => {
-                  setShowMenu(false);
-                  openColorPicker('bubbleOutgoing');
-                }} 
-                title="Outgoing Bubbles" 
-              />
-              <Menu.Item 
-                onPress={() => {
-                  setShowMenu(false);
-                  openColorPicker('bubbleIncoming');
-                }} 
-                title="Incoming Bubbles" 
-              />
-              <Menu.Item 
-                onPress={() => {
-                  setShowMenu(false);
-                  openColorPicker('textOutgoing');
-                }} 
-                title="Outgoing Text" 
-              />
-              <Menu.Item 
-                onPress={() => {
-                  setShowMenu(false);
-                  openColorPicker('textIncoming');
-                }} 
-                title="Incoming Text" 
-              />
-            </Menu>
+            <IconButton
+              icon="palette"
+              iconColor="white"
+              onPress={() => setShowMenu(true)}
+            />
           )}
         </View>
+        <Portal>
+          <Menu
+            visible={showMenu}
+            onDismiss={() => setShowMenu(false)}
+            anchor={
+              <View style={{ width: 1, height: 1 }} />
+            }
+            style={styles.colorMenu}
+          >
+            <Menu.Item 
+              onPress={() => {
+                setShowMenu(false);
+                setEditingColor('headerBackground');
+                setTempTheme(client?.chat_theme || {
+                  headerBackground: '#007AFF',
+                  bubbleOutgoing: '#007AFF',
+                  bubbleIncoming: '#E9E9EB',
+                  textOutgoing: '#FFFFFF',
+                  textIncoming: '#000000',
+                  background: '#FFFFFF'
+                });
+                setShowColorPicker(true);
+              }} 
+              title="Header Color" 
+            />
+            <Menu.Item 
+              onPress={() => {
+                setShowMenu(false);
+                setEditingColor('bubbleOutgoing');
+                setTempTheme(client?.chat_theme);
+                setShowColorPicker(true);
+              }} 
+              title="Outgoing Bubbles" 
+            />
+            <Menu.Item 
+              onPress={() => {
+                setShowMenu(false);
+                setEditingColor('bubbleIncoming');
+                setTempTheme(client?.chat_theme);
+                setShowColorPicker(true);
+              }} 
+              title="Incoming Bubbles" 
+            />
+            <Menu.Item 
+              onPress={() => {
+                setShowMenu(false);
+                setEditingColor('background');
+                setTempTheme(client?.chat_theme);
+                setShowColorPicker(true);
+              }} 
+              title="Background" 
+            />
+          </Menu>
+        </Portal>
       </SafeAreaView>
     );
   };
@@ -726,21 +738,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 8,
     paddingBottom: 12,
+    height: Platform.OS === 'ios' ? 44 : 56, // Standard header heights
   },
   headerTextContainer: {
     flex: 1,
     marginLeft: 8,
-    paddingVertical: 8, // Add padding to increase touch target
+    justifyContent: 'center',
   },
   headerTitle: {
     color: '#fff',
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '600',
   },
   headerSubtitle: {
     color: 'rgba(255,255,255,0.7)',
-    fontSize: 15,
-    marginTop: 2,
+    fontSize: 14,
   },
   messageWrapper: {
     marginVertical: 4,
@@ -866,9 +878,17 @@ const styles = StyleSheet.create({
     marginRight: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     borderRadius: 16,
+    height: 32,
+    justifyContent: 'center',
   },
   addClientLabel: {
     fontSize: 14,
     color: 'white',
+    marginVertical: 4,
+  },
+  colorMenu: {
+    position: 'absolute',
+    top: Platform.OS === 'ios' ? 100 : 60, // Adjust based on your header height
+    right: 8,
   },
 });
