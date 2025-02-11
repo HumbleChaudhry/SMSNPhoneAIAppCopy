@@ -342,105 +342,136 @@ export default function ChatDetailScreen() {
   // Custom header component
   const ChatHeader = () => {
     const isUnknownClient = client?.name?.startsWith('Unknown');
-    const [menuVisible, setMenuVisible] = useState(false);
-
-    const handleBackPress = () => {
-      console.log('Back pressed');
-      router.push('/messages');
-    };
-
-    const handleClientPress = () => {
-      console.log('Client pressed', client?.id);
-      if (!client?.id) return;
-      router.push(`/clients/${client.id}`);
-    };
-
-    const handleMenuPress = () => {
-      console.log('Menu pressed');
-      setMenuVisible(true);
-    };
+    const [showProfileModal, setShowProfileModal] = useState(false);
+    const [isMuted, setIsMuted] = useState(false);
 
     return (
-      <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#007AFF' }]}>
+      <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#000000' }]}>
         <View style={styles.headerContent}>
-          <TouchableOpacity 
-            onPress={handleBackPress}
-            style={styles.backButton}
-          >
-            <IconButton 
-              icon="arrow-left" 
-              iconColor="white"
-              style={styles.iconButton}
-            />
-          </TouchableOpacity>
-
+          <IconButton 
+            icon="arrow-left" 
+            iconColor="white" 
+            onPress={() => router.back()} 
+          />
+          
           <TouchableOpacity 
             style={styles.headerTextContainer}
-            onPress={handleClientPress}
-            activeOpacity={0.7}
+            onPress={() => setShowProfileModal(true)}
           >
-            <Text style={styles.headerTitle} numberOfLines={1}>
+            <Text style={styles.headerTitle}>
               {isUnknownClient ? client?.phone : client?.name}
             </Text>
             {!isUnknownClient && (
-              <Text style={styles.headerSubtitle} numberOfLines={1}>
-                {client?.phone}
-              </Text>
+              <Text style={styles.headerSubtitle}>{client?.phone}</Text>
             )}
           </TouchableOpacity>
 
-          <TouchableOpacity
-            onPress={handleMenuPress}
-            style={styles.menuButton}
-          >
-            <IconButton
-              icon="palette"
-              iconColor="white"
-              style={styles.iconButton}
-            />
-          </TouchableOpacity>
+          <IconButton
+            icon="phone"
+            iconColor="white"
+            onPress={() => {/* TODO: Implement call feature */}}
+          />
+        </View>
 
-          <Portal>
-            <Menu
-              visible={menuVisible}
-              onDismiss={() => setMenuVisible(false)}
-              anchor={{ x: Platform.OS === 'ios' ? 350 : 320, y: 50 }}
-              style={styles.colorMenu}
-            >
-              <Menu.Item 
+        {/* Instagram-style Profile Modal */}
+        <Portal>
+          <Modal
+            visible={showProfileModal}
+            onDismiss={() => setShowProfileModal(false)}
+            contentContainerStyle={styles.profileModal}
+          >
+            <View style={styles.profileHeader}>
+              <View style={styles.profileImageContainer}>
+                {/* TODO: Add profile image */}
+                <View style={styles.profileImagePlaceholder}>
+                  <Text style={styles.profileImageInitial}>
+                    {client?.name?.[0]?.toUpperCase() || '?'}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.profileName}>{client?.name || client?.phone}</Text>
+              <Text style={styles.profilePhone}>{client?.phone}</Text>
+            </View>
+
+            <View style={styles.profileActions}>
+              <TouchableOpacity 
+                style={styles.profileAction}
+                onPress={() => router.push(`/clients/${client?.id}`)}
+              >
+                <IconButton icon="account" size={24} />
+                <Text>Profile</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={styles.profileAction}
+                onPress={() => {/* TODO: Implement search */}}
+              >
+                <IconButton icon="magnify" size={24} />
+                <Text>Search</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={styles.profileAction}
+                onPress={() => setIsMuted(!isMuted)}
+              >
+                <IconButton icon={isMuted ? "bell-off" : "bell"} size={24} />
+                <Text>{isMuted ? 'Unmute' : 'Mute'}</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.themeSection}>
+              <Text style={styles.sectionTitle}>Chat Theme</Text>
+              <TouchableOpacity 
+                style={styles.themeOption}
                 onPress={() => {
                   openColorPicker('headerBackground');
-                  setMenuVisible(false);
+                  setShowProfileModal(false);
                 }}
-                title="Header Color"
-              />
-              <Menu.Item 
+              >
+                <Text>Header Color</Text>
+                <View style={[styles.colorPreview, { backgroundColor: chatTheme.headerBackground }]} />
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={styles.themeOption}
                 onPress={() => {
-                  setMenuVisible(false);
                   openColorPicker('bubbleOutgoing');
+                  setShowProfileModal(false);
                 }}
-                title="Outgoing Bubbles"
-              />
-              <Menu.Item 
+              >
+                <Text>Outgoing Messages</Text>
+                <View style={styles.messagePreview}>
+                  <View style={[styles.colorPreview, { backgroundColor: chatTheme.bubbleOutgoing }]} />
+                  <View style={[styles.colorPreview, { backgroundColor: chatTheme.textOutgoing }]} />
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity 
+                style={styles.themeOption}
                 onPress={() => {
-                  setMenuVisible(false);
                   openColorPicker('bubbleIncoming');
+                  setShowProfileModal(false);
                 }}
-                title="Incoming Bubbles"
-              />
-              <Menu.Item 
-                onPress={() => {
-                  setMenuVisible(false);
-                  openColorPicker('background');
-                }}
-                title="Background"
-              />
-            </Menu>
-          </Portal>
-        </View>
+              >
+                <Text>Incoming Messages</Text>
+                <View style={styles.messagePreview}>
+                  <View style={[styles.colorPreview, { backgroundColor: chatTheme.bubbleIncoming }]} />
+                  <View style={[styles.colorPreview, { backgroundColor: chatTheme.textIncoming }]} />
+                </View>
+              </TouchableOpacity>
+            </View>
+
+            {/* TODO: Add attachments section */}
+            <View style={styles.attachmentsSection}>
+              <Text style={styles.sectionTitle}>Attachments</Text>
+              {/* We'll implement this later */}
+            </View>
+          </Modal>
+        </Portal>
       </SafeAreaView>
     );
   };
+  
 
   // Add retry handler
   const handleRetry = async (failedMessage: ChatMessage) => {
@@ -508,7 +539,7 @@ export default function ChatDetailScreen() {
             >
               <Text style={styles.retryText}>Retry</Text>
             </TouchableOpacity>
-        </View>
+      </View>
         )}
       </Animated.View>
     );
@@ -596,7 +627,7 @@ export default function ChatDetailScreen() {
       <FlatList
           ref={flatListRef}
           data={sortedMessages}
-          keyExtractor={(item) => item.id}
+        keyExtractor={(item) => item.id}
           renderItem={renderMessage}
           style={styles.messageList}
           contentContainerStyle={styles.messageListContent}
@@ -656,7 +687,7 @@ export default function ChatDetailScreen() {
                 onPress={async () => {
                   await handleThemeUpdate(preset.color);
                 }}
-                style={[
+            style={[
                   styles.colorSwatch,
                   { backgroundColor: preset.color },
                   chatTheme[editingColor] === preset.color && styles.selectedSwatch
@@ -913,5 +944,83 @@ const styles = StyleSheet.create({
   addButtonLabel: {
     color: '#fff',
     fontSize: 14,
+  },
+  profileModal: {
+    backgroundColor: 'white',
+    padding: 20,
+    margin: 20,
+    borderRadius: 8,
+    maxHeight: '80%',
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+  },
+  profileHeader: {
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  profileImageContainer: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    marginBottom: 10,
+    overflow: 'hidden',
+  },
+  profileImagePlaceholder: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#E0E0E0',
+  },
+  profileImageInitial: {
+    fontSize: 48,
+    fontWeight: 'bold',
+  },
+  profileName: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 4,
+  },
+  profilePhone: {
+    fontSize: 14,
+    color: 'rgba(0, 0, 0, 0.5)',
+  },
+  profileActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: 20,
+  },
+  profileAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  themeSection: {
+    marginBottom: 20,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginBottom: 10,
+  },
+  themeOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  colorPreview: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    marginLeft: 10,
+  },
+  messagePreview: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  attachmentsSection: {
+    marginTop: 20,
   },
 });
