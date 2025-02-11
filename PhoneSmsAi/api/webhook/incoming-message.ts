@@ -2,7 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 import getRawBody from 'raw-body';
 import querystring from 'querystring';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../../lib/supabase-server';
 
 // Disable Vercel's automatic body parsing
 export const config = {
@@ -52,7 +52,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    // Now use the parsed body for your logic
     const { From, Body, MessageSid } = parsedBody;
     console.log('Received message:', {
       from: From,
@@ -60,18 +59,68 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messageId: MessageSid,
     });
 
-    // Add just this block to store the message
+    // First, find or create the client
+    let { data: client, error: clientError } = await supabase
+      .from('clients')
+      .select('id, company_id')
+      .eq('phone', From)
+      .single();
+
+    if (!client) {
+      // First get the default company id
+      const { data: company } = await supabase
+        .from('companies')
+        .select('id')
+        .limit(1)
+        .single();
+
+      if (!company) {
+        console.error('No company found in database');
+        throw new Error('No company found');
+      }
+
+      // Create new client if doesn't exist
+      const { data: newClient, error: createError } = await supabase
+        .from('clients')
+        .insert({
+          phone: From,
+          name: `Unknown (${From})`,
+          status: 'unverified',
+          company_id: company.id,
+          chat_theme: {
+            headerBackground: '#007AFF',
+            bubbleOutgoing: '#007AFF',
+            bubbleIncoming: '#E9E9EB',
+            textOutgoing: '#FFFFFF',
+            textIncoming: '#000000',
+            background: '#FFFFFF'
+          }
+        })
+        .select('id, company_id')
+        .single();
+
+      if (createError) {
+        console.error('Error creating client:', createError);
+        throw createError;
+      }
+      client = newClient;
+    }
+
+    // Now store the message with proper client_id and company_id
     const { error: messageError } = await supabase
       .from('messages')
       .insert({
-        content: Body,
-        from: From,
-        to: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+        body: Body,
+        from_number: From,
+        to_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
         message_id: MessageSid,
         direction: 'inbound',
         status: 'delivered',
-        client_id: From, // Using phone number as client_id for now
+        client_id: client.id,
+        company_id: client.company_id,
         created_at: new Date().toISOString(),
+        twilio_sid: MessageSid,
+        twilio_status: parsedBody.SmsStatus,
       });
 
     if (messageError) {
