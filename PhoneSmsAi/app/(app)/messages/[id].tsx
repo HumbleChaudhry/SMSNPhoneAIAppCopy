@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated } from 'react-native';
 import { Text, IconButton, useTheme, ActivityIndicator, Menu, Portal, Modal, Button, Surface, SegmentedButtons } from 'react-native-paper';
-import { useLocalSearchParams, router, useNavigation } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router';
 import { useMessageStore } from '../../../src/stores/MessageStore';
 import { useClientStore } from '../../../src/stores/ClientStore';
 import { formatDistanceToNow } from 'date-fns';
@@ -69,7 +69,6 @@ export default function ChatDetailScreen() {
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
   const { messages, loading: messagesLoading, sendMessage, retryMessage } = useMessageStore();
   const { clients, updateClient, markConversationAsRead } = useClientStore();
-  const navigation = useNavigation();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const messageAnimation = useRef(new Animated.Value(0)).current;
   const sendingMessages = useRef(new Set()).current;
@@ -78,6 +77,8 @@ export default function ChatDetailScreen() {
   const [tempTheme, setTempTheme] = useState<ChatTheme | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const incomingAnimation = useRef(new Animated.Value(0)).current;
+  const initialScrollDone = useRef(false);
+  const [isInitializing, setIsInitializing] = useState(true);
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -159,49 +160,6 @@ export default function ChatDetailScreen() {
     }
   }, [clientMessages.length]);
 
-  // Add theme button to header
-  useEffect(() => {
-    navigation.setOptions({
-      title: client?.name || 'Chat',
-      headerSubtitle: client?.phone || '',
-      headerRight: () => (
-        <Menu
-          visible={showMenu}
-          onDismiss={() => setShowMenu(false)}
-          anchor={
-            <IconButton
-              icon="palette"
-              size={24}
-              onPress={() => setShowMenu(true)}
-            />
-          }
-        >
-          <Menu.Item 
-            onPress={() => {
-              setShowMenu(false);
-              openColorPicker('bubbleOutgoing');
-            }} 
-            title="Outgoing Bubbles" 
-          />
-          <Menu.Item 
-            onPress={() => {
-              setShowMenu(false);
-              openColorPicker('bubbleIncoming');
-            }} 
-            title="Incoming Bubbles" 
-          />
-          <Menu.Item 
-            onPress={() => {
-              setShowMenu(false);
-              openColorPicker('background');
-            }} 
-            title="Background" 
-          />
-        </Menu>
-      ),
-    });
-  }, [navigation, client]);
-
   // Update the realtime subscription useEffect
   useEffect(() => {
     console.log('Setting up message subscription for chat');
@@ -216,15 +174,17 @@ export default function ChatDetailScreen() {
     };
   }, []);
 
-  // Keep the scroll effect separate
+  // Update the scroll effect
   useEffect(() => {
-    if (sortedMessages.length > 0) {
+    if (!initialScrollDone.current && sortedMessages.length > 0) {
+      // Initial scroll
       requestAnimationFrame(() => {
-        flatListRef.current?.scrollToOffset({ 
-          offset: 999999,
-          animated: true 
-        });
+        flatListRef.current?.scrollToEnd({ animated: false });
+        initialScrollDone.current = true;
       });
+    } else if (sortedMessages.length > 0) {
+      // Subsequent scrolls
+      flatListRef.current?.scrollToEnd({ animated: true });
     }
   }, [sortedMessages.length]);
 
@@ -380,34 +340,68 @@ export default function ChatDetailScreen() {
   // Custom header component
   const ChatHeader = () => {
     const isUnknownClient = client?.name?.startsWith('Unknown');
-    
+    const [menuVisible, setMenuVisible] = useState(false);
+    const [menuAnchor, setMenuAnchor] = useState({ x: 0, y: 0 });
+    const menuButtonRef = useRef<View>(null);
+
     const handleClientPress = () => {
-      if (isUnknownClient) {
-        // Navigate to new client screen with pre-filled phone
-        router.push({
-          pathname: '/clients/new',
-          params: { 
-            phone: id,
-            returnTo: `/messages/${id}`
+      if (!client?.id) return;
+      router.push(isUnknownClient 
+        ? {
+            pathname: '/clients/new',
+            params: { 
+              phone: id,
+              returnTo: `/messages/${id}`
+            }
           }
+        : `/clients/${client.id}`
+      );
+    };
+
+    const handleMenuOpen = () => {
+      if (!menuButtonRef.current) return;
+      
+      menuButtonRef.current.measure((x, y, width, height, pageX, pageY) => {
+        setMenuAnchor({
+          x: pageX,
+          y: pageY + height
         });
-      } else {
-        // Navigate to client details screen
-        router.push(`/clients/${client?.id}`);
-      }
+        setMenuVisible(true);
+      });
+    };
+
+    const handleColorSelect = (colorType: keyof ChatTheme) => {
+      setMenuVisible(false);
+      setEditingColor(colorType);
+      setTempTheme(client?.chat_theme || {
+        headerBackground: '#007AFF',
+        bubbleOutgoing: '#007AFF',
+        bubbleIncoming: '#E9E9EB',
+        textOutgoing: '#FFFFFF',
+        textIncoming: '#000000',
+        background: '#FFFFFF'
+      });
+      setShowColorPicker(true);
     };
 
     return (
       <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#007AFF' }]}>
         <View style={styles.headerContent}>
-          <IconButton 
-            icon="arrow-left" 
-            iconColor="white" 
-            onPress={() => router.back()} 
-          />
+          <TouchableOpacity 
+            onPress={() => router.back()}
+            style={styles.backButton}
+          >
+            <IconButton 
+              icon="arrow-left" 
+              iconColor="white"
+              style={styles.iconButton}
+            />
+          </TouchableOpacity>
+          
           <TouchableOpacity 
             style={styles.headerTextContainer}
             onPress={handleClientPress}
+            activeOpacity={0.7}
           >
             <Text style={styles.headerTitle}>
               {isUnknownClient ? client?.phone : client?.name}
@@ -416,74 +410,47 @@ export default function ChatDetailScreen() {
               <Text style={styles.headerSubtitle}>{client?.phone}</Text>
             )}
           </TouchableOpacity>
+
           {isUnknownClient ? (
-            <Button 
-              mode="contained" 
+            <TouchableOpacity
               onPress={handleClientPress}
               style={styles.addClientButton}
-              labelStyle={styles.addClientLabel}
             >
-              Add Client
-            </Button>
+              <Text style={styles.addClientLabel}>Add Client</Text>
+            </TouchableOpacity>
           ) : (
-            <IconButton
-              icon="palette"
-              iconColor="white"
-              onPress={() => setShowMenu(true)}
-            />
+            <View ref={menuButtonRef} collapsable={false}>
+              <IconButton
+                icon="palette"
+                iconColor="white"
+                onPress={handleMenuOpen}
+                style={styles.iconButton}
+              />
+            </View>
           )}
         </View>
+
         <Portal>
           <Menu
-            visible={showMenu}
-            onDismiss={() => setShowMenu(false)}
-            anchor={
-              <View style={{ width: 1, height: 1 }} />
-            }
-            style={styles.colorMenu}
+            visible={menuVisible}
+            onDismiss={() => setMenuVisible(false)}
+            anchor={menuAnchor}
           >
             <Menu.Item 
-              onPress={() => {
-                setShowMenu(false);
-                setEditingColor('headerBackground');
-                setTempTheme(client?.chat_theme || {
-                  headerBackground: '#007AFF',
-                  bubbleOutgoing: '#007AFF',
-                  bubbleIncoming: '#E9E9EB',
-                  textOutgoing: '#FFFFFF',
-                  textIncoming: '#000000',
-                  background: '#FFFFFF'
-                });
-                setShowColorPicker(true);
-              }} 
-              title="Header Color" 
+              onPress={() => handleColorSelect('headerBackground')}
+              title="Header Color"
             />
             <Menu.Item 
-              onPress={() => {
-                setShowMenu(false);
-                setEditingColor('bubbleOutgoing');
-                setTempTheme(client?.chat_theme);
-                setShowColorPicker(true);
-              }} 
-              title="Outgoing Bubbles" 
+              onPress={() => handleColorSelect('bubbleOutgoing')}
+              title="Outgoing Bubbles"
             />
             <Menu.Item 
-              onPress={() => {
-                setShowMenu(false);
-                setEditingColor('bubbleIncoming');
-                setTempTheme(client?.chat_theme);
-                setShowColorPicker(true);
-              }} 
-              title="Incoming Bubbles" 
+              onPress={() => handleColorSelect('bubbleIncoming')}
+              title="Incoming Bubbles"
             />
             <Menu.Item 
-              onPress={() => {
-                setShowMenu(false);
-                setEditingColor('background');
-                setTempTheme(client?.chat_theme);
-                setShowColorPicker(true);
-              }} 
-              title="Background" 
+              onPress={() => handleColorSelect('background')}
+              title="Background"
             />
           </Menu>
         </Portal>
@@ -602,7 +569,39 @@ export default function ChatDetailScreen() {
     }
   };
 
-  if (messagesLoading || !client) {
+  // Add this function at the top level of the component
+  const scrollToBottom = (animated = true) => {
+    if (flatListRef.current && sortedMessages.length > 0) {
+      flatListRef.current.scrollToEnd({ animated });
+    }
+  };
+
+  // Update the useEffect for initial scroll
+  useEffect(() => {
+    if (sortedMessages.length > 0) {
+      // Scroll on mount
+      setTimeout(() => scrollToBottom(false), 100);
+    }
+  }, []); // Empty dependency array for mount only
+
+  // Update the initial loading effect
+  useEffect(() => {
+    const initializeChat = async () => {
+      try {
+        await Promise.all([
+          useMessageStore.getState().fetchMessages(),
+          useClientStore.getState().fetchClients()
+        ]);
+      } finally {
+        setIsInitializing(false);
+      }
+    };
+
+    initializeChat();
+  }, []);
+
+  // Update the loading check
+  if (isInitializing || !client) {
     return <ActivityIndicator style={styles.loading} />;
   }
 
@@ -613,38 +612,23 @@ export default function ChatDetailScreen() {
       <FlatList
           ref={flatListRef}
           data={sortedMessages}
-          inverted={false}
           keyExtractor={(item) => item.id}
+          renderItem={renderMessage}
           style={styles.messageList}
           contentContainerStyle={styles.messageListContent}
-          onLayout={() => {
-            // Single scroll on initial layout, with a shorter delay
-            if (flatListRef.current && sortedMessages.length > 0) {
-              requestAnimationFrame(() => {
-                flatListRef.current?.scrollToOffset({ 
-                  offset: 999999,
-                  animated: false 
-                });
-              });
-            }
-          }}
           onContentSizeChange={() => {
-            // Only scroll on content size change if we have messages
-            if (flatListRef.current && sortedMessages.length > 0) {
-              flatListRef.current.scrollToOffset({ 
-                offset: 999999,
-                animated: true 
-              });
+            if (!initialScrollDone.current) {
+              flatListRef.current?.scrollToEnd({ animated: false });
+              initialScrollDone.current = true;
             }
           }}
-          renderItem={renderMessage}
           maintainVisibleContentPosition={{
             minIndexForVisible: 0,
             autoscrollToTopThreshold: 10,
           }}
-          initialNumToRender={20} // Add this to improve initial render
-          maxToRenderPerBatch={10} // Add this to smooth rendering
-          windowSize={10} // Add this to optimize memory usage
+          initialNumToRender={20}
+          maxToRenderPerBatch={10}
+          windowSize={10}
         />
       </View>
       
@@ -716,8 +700,7 @@ const styles = StyleSheet.create({
   messageListContent: {
     flexGrow: 1,
     padding: 16,
-    paddingBottom: 40, // Add extra padding at bottom
-    justifyContent: 'flex-end', // This helps push content to bottom
+    paddingBottom: 40,
   },
   inputWrapper: {
     backgroundColor: '#F5F5F5',
@@ -736,9 +719,9 @@ const styles = StyleSheet.create({
   headerContent: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingBottom: 12,
-    height: Platform.OS === 'ios' ? 44 : 56, // Standard header heights
+    paddingHorizontal: 4,
+    paddingVertical: 8,
+    height: Platform.OS === 'ios' ? 44 : 56,
   },
   headerTextContainer: {
     flex: 1,
@@ -845,6 +828,11 @@ const styles = StyleSheet.create({
     margin: 20,
     borderRadius: 8,
     maxHeight: '80%',
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
   },
   modalTitle: {
     fontSize: 18,
@@ -875,20 +863,29 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   addClientButton: {
-    marginRight: 8,
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     borderRadius: 16,
-    height: 32,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginRight: 8,
     justifyContent: 'center',
   },
   addClientLabel: {
-    fontSize: 14,
     color: 'white',
-    marginVertical: 4,
+    fontSize: 14,
+    fontWeight: '500',
   },
-  colorMenu: {
-    position: 'absolute',
-    top: Platform.OS === 'ios' ? 100 : 60, // Adjust based on your header height
-    right: 8,
+  backButton: {
+    padding: 8,
+  },
+  iconButton: {
+    margin: 0,
+    padding: 0,
+  },
+  emptyState: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
   },
 });

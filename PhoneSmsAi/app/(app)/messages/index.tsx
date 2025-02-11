@@ -8,11 +8,10 @@ import {
   ActivityIndicator,
   FAB,
 } from 'react-native-paper';
-import { useMessageStore } from '../../../src/stores/MessageStore';
-import { useClientStore } from '../../../src/stores/ClientStore';
+import { useMessageStore, Message } from '../../../src/stores/MessageStore';
+import { useClientStore, Client } from '../../../src/stores/ClientStore';
 import { router } from 'expo-router';
 import { formatDistanceToNow } from 'date-fns';
-import { Message } from '../../../src/stores/MessageStore';
 
 interface Conversation {
   clientId: string;
@@ -31,30 +30,33 @@ export default function MessagesScreen() {
   } = useMessageStore();
   const { clients, fetchClients, loading: clientsLoading } = useClientStore();
   const [refreshing, setRefreshing] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Move useMemo before any conditional returns
   const conversations = useMemo(() => {
-    const groups = messages.reduce<Record<string, Message[]>>((acc, message) => {
-      const clientId = message.client_id;
-      if (!acc[clientId]) {
-        acc[clientId] = [];
+    const clientMap = new Map(clients.map(c => [c.id, c]));
+    
+    const messageGroups: Record<string, Message[]> = messages.reduce((acc, msg) => {
+      if (!acc[msg.client_id]) {
+        acc[msg.client_id] = [];
       }
-      acc[clientId].push(message);
+      acc[msg.client_id].push(msg);
       return acc;
-    }, {});
+    }, {} as Record<string, Message[]>);
 
-    return Object.entries(groups)
-      .map(([clientId, messages]) => {
-        const lastMessage = messages[messages.length - 1];
-        const client = clients.find(c => c.id === clientId) || {
+    return Object.entries(messageGroups)
+      .map(([clientId, msgs]) => {
+        const client = clientMap.get(clientId) || {
           id: clientId,
           name: `Unknown (${clientId})`,
           phone: clientId,
-          status: 'unverified'
-        };
+          status: 'unverified',
+          company_id: '',
+          created_at: new Date().toISOString(),
+          last_read_at: undefined
+        } as Client;
 
-        // Calculate unread messages (messages after last_read_at)
-        const unreadCount = messages.filter(msg => 
+        const lastMessage = msgs[msgs.length - 1];
+        const unreadCount = msgs.filter(msg => 
           msg.direction === 'inbound' && 
           (!client.last_read_at || new Date(msg.created_at) > new Date(client.last_read_at))
         ).length;
@@ -73,10 +75,21 @@ export default function MessagesScreen() {
       );
   }, [messages, clients]);
 
-  // Fetch data when component mounts
+  // Update the initial data fetch
   useEffect(() => {
-    fetchMessages();
-    fetchClients();
+    const loadData = async () => {
+      setIsLoading(true);
+      try {
+        await Promise.all([
+          fetchMessages(),
+          fetchClients()
+        ]);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    
+    loadData();
   }, []);
 
   const onRefresh = React.useCallback(async () => {
@@ -88,9 +101,13 @@ export default function MessagesScreen() {
     }
   }, [fetchMessages]);
 
-  // Move loading check after all hooks
-  if (messagesLoading || clientsLoading) {
-    return <ActivityIndicator style={styles.loading} />;
+  // Update loading check
+  if (isLoading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color={theme.colors.primary} />
+      </View>
+    );
   }
 
   const renderItem = ({ item }: { item: Conversation }) => (
@@ -196,7 +213,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 8,
   },
-  loading: {
+  loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',

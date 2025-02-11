@@ -42,6 +42,11 @@ export default function ClientDetailScreen() {
   return (
     <ScrollView style={styles.container}>
       <View style={styles.header}>
+        <IconButton 
+          icon="arrow-left"
+          onPress={() => router.back()}
+          style={styles.backButton}
+        />
         <View style={styles.titleContainer}>
           <Text variant="headlineMedium">{client.name}</Text>
           <IconButton icon="pencil" onPress={handleEdit} />
@@ -228,5 +233,8 @@ const styles = StyleSheet.create({
   actionButton: {
     flex: 1,
     marginHorizontal: 4,
+  },
+  backButton: {
+    marginBottom: 8,
   },
 });

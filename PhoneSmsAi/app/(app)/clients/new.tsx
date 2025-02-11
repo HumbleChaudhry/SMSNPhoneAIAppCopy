@@ -11,8 +11,8 @@ interface FormData {
   address: string;
   notes: string;
   tags: string[];
-  last_contact: string | null;
-  next_contact: string | null;
+  last_contact: string;
+  next_contact: string;
   status: 'active' | 'inactive';
   metadata: Record<string, any>;
 }
@@ -27,8 +27,8 @@ export default function NewClientScreen() {
     address: '',
     notes: '',
     tags: [],
-    last_contact: null,
-    next_contact: null,
+    last_contact: '',
+    next_contact: '',
     status: 'active',
     metadata: {},
   });
@@ -41,7 +41,7 @@ export default function NewClientScreen() {
     if (params.phone) {
       setFormData((prev) => ({
         ...prev,
-        phone: params.phone,
+        phone: params.phone || '',
       }));
     }
   }, [params.phone]);

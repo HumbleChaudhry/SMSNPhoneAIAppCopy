@@ -40,48 +40,28 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   fetchMessages: async () => {
     set({ loading: true });
     try {
-      // First, get all messages
+      // Fetch messages with client data in a single query
       const { data: messages, error } = await supabase
         .from('messages')
-        .select('*')
+        .select(`
+          *,
+          clients (
+            id,
+            name,
+            phone,
+            chat_theme,
+            last_read_at
+          )
+        `)
         .order('created_at', { ascending: true });
 
       if (error) throw error;
 
-      // Get all unique phone numbers (filter out null values)
-      const phoneNumbers = new Set(
-        messages
-          .map(m => m.from_number)
-          .filter(Boolean)
-          .map(normalizePhoneNumber)
-          .filter(Boolean)
-      );
-
-      // For each phone number, get the correct client
-      for (const phone of phoneNumbers) {
-        const { data: client } = await supabase
-          .from('clients')
-          .select('id')
-          .eq('normalized_phone', phone)
-          .single();
-
-        if (client) {
-          // Update all messages from this number to use this client_id
-          await supabase
-            .from('messages')
-            .update({ client_id: client.id })
-            .eq('from_number', phone);
-        }
-      }
-
-      // Fetch messages again after consolidation
-      const { data: updatedMessages, error: fetchError } = await supabase
-        .from('messages')
-        .select('*')
-        .order('created_at', { ascending: true });
-
-      if (fetchError) throw fetchError;
-      set({ messages: updatedMessages || [], loading: false });
+      // Process messages and update state once
+      set({ 
+        messages: messages || [],
+        loading: false 
+      });
     } catch (error) {
       console.error('Error fetching messages:', error);
       set({ error: error.message, loading: false });
