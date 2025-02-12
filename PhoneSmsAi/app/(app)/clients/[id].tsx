@@ -39,12 +39,16 @@ export default function ClientDetailScreen() {
     router.push(`/clients/${client.id}/edit`);
   };
 
+  const handleBack = () => {
+    router.back();
+  };
+
   return (
     <ScrollView style={styles.container}>
       <View style={styles.header}>
         <IconButton 
           icon="arrow-left"
-          onPress={() => router.back()}
+          onPress={handleBack}
           style={styles.backButton}
         />
         <View style={styles.titleContainer}>

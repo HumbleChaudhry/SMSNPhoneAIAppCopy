@@ -54,7 +54,10 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
             icon="arrow-left" 
             size={24}
             iconColor="#fff"
-            onPress={onDismiss}
+            onPress={() => {
+              onDismiss();
+              router.back();
+            }}
           />
         </View>
 
