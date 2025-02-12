@@ -17,6 +17,15 @@ export default function AppLayout() {
         header: () => <CompanyHeader />,
         tabBarItemStyle:
           route.name === 'index' ? { display: 'none', width: 0 } : undefined,
+        tabBarStyle: {
+          backgroundColor: '#000000',
+          borderTopWidth: 0,
+        },
+        tabBarActiveTintColor: '#ffffff',
+        tabBarInactiveTintColor: '#ff0000',
+        tabBarLabelStyle: {
+          fontSize: 12,
+        },
       })}
       initialRouteName="dashboard"
     >
