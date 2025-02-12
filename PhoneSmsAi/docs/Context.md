@@ -121,6 +121,28 @@ Required fields:
 - Performance reporting
 - User access control
 
+## Features
+
+### Messages ✅
+- Send messages to clients ✅
+- View message history ✅
+- Message templates ✅
+- AI-powered message generation ✅
+- Scheduled messages ✅
+- Message analytics ✅
+
+### Clients
+- Client management
+- Client profiles
+- Client segmentation
+- Client activity tracking
+
+### AI Integration
+- Custom AI models
+- Message generation
+- Response analysis
+- Sentiment tracking
+
 ## Roadmap
 
 ### Planned Enhancements
