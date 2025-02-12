@@ -12,6 +12,7 @@ import { useRouter, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BackHandler } from 'react-native';
 import { useCompanyStore, type Company } from '../../src/stores/CompanyStore';
+import { CompanySelectHeader } from '../../src/components/CompanySelectHeader';
 
 interface CompanyCardProps {
   company: Company;
@@ -166,6 +167,7 @@ export default function CompanySelectScreen() {
 
   return (
     <View style={styles.container}>
+      <CompanySelectHeader />
       <ScrollView style={styles.scroll}>
         {companies.length === 0 ? (
           <View style={styles.centered}>
@@ -184,15 +186,6 @@ export default function CompanySelectScreen() {
           ))
         )}
       </ScrollView>
-
-      <FAB
-        icon="plus"
-        label="Add Company"
-        style={styles.fab}
-        onPress={() => {
-          router.push('../company/register');
-        }}
-      />
     </View>
   );
 }

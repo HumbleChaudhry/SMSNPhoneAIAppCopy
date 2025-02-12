@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';
 import { TextInput, Button, Text, Surface, useTheme } from 'react-native-paper';
 import { useRouter } from 'expo-router';
-import { useCompanyStore, type Company } from '../../src/stores/CompanyStore';
+import { useCompanyStore, type Company } from '../../../src/stores/CompanyStore';
 
 export default function CompanyRegister() {
   const router = useRouter();
