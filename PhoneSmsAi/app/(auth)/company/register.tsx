@@ -112,6 +112,7 @@ export default function CompanyRegister() {
           loading={loading}
           disabled={loading || !formData.name}
           style={styles.button}
+          buttonColor="#ff0000"
         >
           Create Company
         </Button>
@@ -123,26 +124,41 @@ export default function CompanyRegister() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#fff',
   },
   card: {
     margin: 16,
     padding: 16,
     borderRadius: 12,
+    backgroundColor: '#f8f8f8',
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    elevation: 2,
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   title: {
     marginBottom: 24,
     textAlign: 'center',
+    color: '#000',
+    fontSize: 24,
+    fontWeight: 'bold',
   },
   input: {
     marginBottom: 16,
+    backgroundColor: '#fff',
+    borderColor: '#ff000020',
   },
   button: {
     marginTop: 24,
     paddingVertical: 6,
+    backgroundColor: '#ff0000',
   },
   error: {
     marginBottom: 16,
     textAlign: 'center',
+    color: '#ff0000',
   },
 });
