@@ -224,7 +224,14 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 16,
     borderRadius: 12,
-    backgroundColor: '#1a1a1a',
+    backgroundColor: '#000000',
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -249,10 +256,12 @@ const styles = StyleSheet.create({
   metricText: {
     color: '#fff',
     marginTop: 4,
+    fontWeight: 'bold',
   },
   metricLabel: {
-    color: '#666',
+    color: '#fff',
     marginTop: 2,
+    opacity: 0.7,
   },
   quickActions: {
     flexDirection: 'row',
