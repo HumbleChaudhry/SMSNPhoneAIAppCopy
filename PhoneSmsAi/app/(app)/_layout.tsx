@@ -16,7 +16,7 @@ export default function AppLayout() {
       screenOptions={({ route }) => ({
         header: () => <CompanyHeader />,
         tabBarItemStyle:
-          route.name === 'index' ? { display: 'none', width: 0 } : undefined,
+          route.name === 'index' || route.name === 'settings' ? { display: 'none', width: 0 } : undefined,
         tabBarStyle: {
           backgroundColor: '#000000',
           borderTopWidth: 0,
@@ -31,6 +31,12 @@ export default function AppLayout() {
     >
       <Tabs.Screen
         name="index"
+        options={{
+          tabBarButton: () => null,
+        }}
+      />
+      <Tabs.Screen
+        name="settings"
         options={{
           tabBarButton: () => null,
         }}
@@ -58,7 +64,7 @@ export default function AppLayout() {
         options={{
           title: 'Messages',
           tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="message" size={24} color={color} />
+            <MaterialCommunityIcons name="message-text" size={24} color={color} />
           ),
         }}
       />
@@ -68,15 +74,6 @@ export default function AppLayout() {
           title: 'Generators',
           tabBarIcon: ({ color }) => (
             <MaterialCommunityIcons name="robot" size={24} color={color} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: 'Settings',
-          tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="cog" size={24} color={color} />
           ),
         }}
       />

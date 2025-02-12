@@ -22,6 +22,10 @@ export function CompanyHeader() {
     router.replace('/company-select');
   };
 
+  const handleSettingsPress = () => {
+    router.push('/(app)/settings');
+  };
+
   return (
     <View style={styles.container}>
       <IconButton 
@@ -71,7 +75,7 @@ export function CompanyHeader() {
       <IconButton 
         icon="cog" 
         iconColor="#ff0000"
-        onPress={() => router.push('/(auth)/app-settings')}
+        onPress={handleSettingsPress}
       />
     </View>
   );

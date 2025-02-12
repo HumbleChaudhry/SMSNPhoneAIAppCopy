@@ -3,16 +3,23 @@ import { View, StyleSheet, ScrollView } from 'react-native';
 import { List, Divider, Button, useTheme } from 'react-native-paper';
 import { useAuth } from '../../../contexts/AuthContext';
 import { useRouter } from 'expo-router';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
 
-export default function SettingsScreen() {
+export default function CompanySettingsScreen() {
   const theme = useTheme();
   const { signOut, user } = useAuth();
   const router = useRouter();
+  const { setCompany } = useCompanyStore();
+
+  const handleGlobalSettings = () => {
+    setCompany(null);
+    router.replace('/(auth)/app-settings');
+  };
 
   return (
     <ScrollView style={styles.container}>
       <List.Section>
-        <List.Subheader>Company Profile</List.Subheader>
+        <List.Subheader style={styles.subheader}>Company Settings</List.Subheader>
         <List.Item
           title="Company Information"
           description="Update your company details"
@@ -30,6 +37,17 @@ export default function SettingsScreen() {
           description="Manage your service locations"
           left={(props) => <List.Icon {...props} icon="map-marker" color="#ff0000" />}
           right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
+        />
+      </List.Section>
+
+      <Divider />
+
+      <List.Section>
+        <List.Subheader style={styles.subheader}>Global Settings</List.Subheader>
+        <List.Item
+          title="App Settings"
+          left={props => <List.Icon {...props} icon="cog" color="#ff0000" />}
+          onPress={handleGlobalSettings}
         />
       </List.Section>
 

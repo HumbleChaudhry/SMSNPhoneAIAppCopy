@@ -3,6 +3,15 @@ import { useSegments, useRootNavigationState, router } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCompanyStore } from '../stores/CompanyStore';
 
+// Define public routes that don't require company context
+const PUBLIC_ROUTES = [
+  'company-select',
+  'company/register',
+  'app-settings',
+  'sign-in',
+  'sign-up'
+];
+
 export function NavigationGuard() {
   const { user } = useAuth();
   const { company } = useCompanyStore();
@@ -25,7 +34,8 @@ export function NavigationGuard() {
       if (user && !company) {
         if (
           !currentPath.includes('company-select') &&
-          !currentPath.includes('company/register')
+          !currentPath.includes('company/register') &&
+          !currentPath.includes('app-settings')  // Add this exception
         ) {
           router.replace('/(auth)/company-select');
         }
