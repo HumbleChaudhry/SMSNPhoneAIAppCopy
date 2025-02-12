@@ -49,7 +49,7 @@
   - [x] Implement client details view
   - [x] Set up proper routing for actions
 
-## 4. SMS Management (Current Phase)
+## 4. SMS Management 
 
 - [x] Database Setup
   - [x] Create messages table
@@ -59,17 +59,14 @@
   - [x] Set up Twilio client
   - [x] Configure webhook handlers
   - [x] Message logging system
-- [ ] Messages UI
-  - [ ] Message composition screen
-  - [ ] Message history view
-  - [ ] Contact management
-  - [ ] Message templates
-- [ ] Scheduling System
-  - [ ] Message scheduling
-  - [ ] Automated follow-ups
-  - [ ] Reminder system
+- [x] Messages UI
+  - [x] Message composition screen
+  - [x] Message history view
+  - [x] Contact management
+  - [x] Message templates
 
-## 5. AI Integration
+
+## 5. AI Integration (Current Phase)
 
 - [ ] DeepSeek R1 Setup
   - [ ] API integration
@@ -80,6 +77,9 @@
   - [ ] Generator creation interface
   - [ ] Priority management
   - [ ] Scheduling system
+    - [ ] Message scheduling
+    - [ ] Automated follow-ups
+    - [ ] Reminder system
 - [ ] AI Features
   - [ ] Message generation
   - [ ] Template suggestions
