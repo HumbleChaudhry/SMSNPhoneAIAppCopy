@@ -1,125 +1,194 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-  Alert,
-} from 'react-native';
-import { Link } from 'expo-router';
+import { View, StyleSheet, ScrollView } from 'react-native';
+import { TextInput, Button, Text, Surface } from 'react-native-paper';
+import { Link, useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 
 export default function RegisterScreen() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
+  const router = useRouter();
   const { signUp } = useAuth();
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [formData, setFormData] = useState({
+    email: '',
+    password: '',
+    confirmPassword: '',
+  });
 
-  const handleRegister = async () => {
-    if (password !== confirmPassword) {
-      Alert.alert('Error', 'Passwords do not match');
+  const handleSubmit = async () => {
+    setError(null);
+    
+    // Validation
+    if (!formData.email.trim() || !formData.password.trim() || !formData.confirmPassword.trim()) {
+      setError('Please fill in all fields');
       return;
     }
 
+    if (!formData.email.includes('@')) {
+      setError('Please enter a valid email address');
+      return;
+    }
+
+    if (formData.password.length < 6) {
+      setError('Password must be at least 6 characters');
+      return;
+    }
+
+    if (formData.password !== formData.confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+
+    setLoading(true);
     try {
-      await signUp(email, password);
-      Alert.alert('Success', 'Please check your email to verify your account');
-    } catch (error: any) {
-      Alert.alert('Error', error.message);
+      const { error: signUpError } = await signUp(formData.email, formData.password);
+      if (signUpError) {
+        switch (signUpError.message) {
+          case 'User already registered':
+            setError('This email is already registered');
+            break;
+          default:
+            setError(signUpError.message);
+        }
+      } else {
+        setError('Please check your email to verify your account');
+      }
+    } catch (error) {
+      setError('An unexpected error occurred');
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    <ScrollView 
       style={styles.container}
+      contentContainerStyle={styles.contentContainer}
     >
-      <View style={styles.formContainer}>
-        <Text style={styles.title}>Create Account</Text>
+      <Surface style={styles.card}>
+        <Text variant="displaySmall" style={styles.title}>
+          PhoneSMS<Text style={styles.aiText}>AI</Text>!
+        </Text>
+
+        {error && (
+          <Text style={styles.error}>
+            {error}
+          </Text>
+        )}
 
         <TextInput
-          style={styles.input}
-          placeholder="Email"
-          value={email}
-          onChangeText={setEmail}
+          label="Email"
+          value={formData.email}
+          onChangeText={(text) => setFormData({ ...formData, email: text })}
           autoCapitalize="none"
           keyboardType="email-address"
+          style={styles.input}
+          mode="outlined"
         />
 
         <TextInput
-          style={styles.input}
-          placeholder="Password"
-          value={password}
-          onChangeText={setPassword}
+          label="Password"
+          value={formData.password}
+          onChangeText={(text) => setFormData({ ...formData, password: text })}
           secureTextEntry
+          style={styles.input}
+          mode="outlined"
         />
 
         <TextInput
-          style={styles.input}
-          placeholder="Confirm Password"
-          value={confirmPassword}
-          onChangeText={setConfirmPassword}
+          label="Confirm Password"
+          value={formData.confirmPassword}
+          onChangeText={(text) => setFormData({ ...formData, confirmPassword: text })}
           secureTextEntry
+          style={styles.input}
+          mode="outlined"
         />
 
-        <TouchableOpacity style={styles.button} onPress={handleRegister}>
-          <Text style={styles.buttonText}>Sign Up</Text>
-        </TouchableOpacity>
+        <Button
+          mode="contained"
+          onPress={handleSubmit}
+          loading={loading}
+          disabled={loading}
+          style={styles.button}
+          buttonColor="#ff0000"
+        >
+          Sign Up
+        </Button>
 
         <View style={styles.footer}>
-          <Text>Already have an account? </Text>
-          <Link href="/login">
-            <Text style={styles.link}>Log In</Text>
+          <Text style={styles.footerText}>Already have an account? </Text>
+          <Link href="/login" asChild>
+            <Button
+              mode="text"
+              textColor="#ff0000"
+              style={styles.linkButton}
+            >
+              Sign In
+            </Button>
           </Link>
         </View>
-      </View>
-    </KeyboardAvoidingView>
+      </Surface>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'white',
+    backgroundColor: '#fff',
   },
-  formContainer: {
-    flex: 1,
-    padding: 20,
+  contentContainer: {
+    flexGrow: 1,
     justifyContent: 'center',
   },
+  card: {
+    margin: 16,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: '#f8f8f8',
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    elevation: 2,
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
   title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 30,
+    marginBottom: 24,
     textAlign: 'center',
+    color: '#000',
+    fontFamily: 'System',
+    fontWeight: 'bold',
+  },
+  aiText: {
+    color: '#ff0000',
+    fontStyle: 'italic',
   },
   input: {
-    borderWidth: 1,
-    borderColor: '#ddd',
-    padding: 15,
-    borderRadius: 8,
-    marginBottom: 15,
+    marginBottom: 16,
+    backgroundColor: '#fff',
+    borderColor: '#ff000020',
   },
   button: {
-    backgroundColor: '#007AFF',
-    padding: 15,
-    borderRadius: 8,
-    marginTop: 10,
-  },
-  buttonText: {
-    color: 'white',
-    textAlign: 'center',
-    fontWeight: 'bold',
+    marginTop: 8,
+    paddingVertical: 6,
   },
   footer: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 20,
+    marginTop: 16,
   },
-  link: {
-    color: '#007AFF',
+  footerText: {
+    color: '#666',
+  },
+  linkButton: {
+    marginLeft: -8,
+  },
+  error: {
+    color: '#ff0000',
+    marginBottom: 16,
+    textAlign: 'center',
   },
 });

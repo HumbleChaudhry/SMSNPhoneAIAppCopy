@@ -1,117 +1,206 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-  Alert,
-} from 'react-native';
-import { Link } from 'expo-router';
+import { View, StyleSheet, ScrollView } from 'react-native';
+import { TextInput, Button, Text, Surface } from 'react-native-paper';
+import { Link, useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 
-const LoginScreen = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+export default function LoginScreen() {
+  const router = useRouter();
   const { signIn } = useAuth();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
 
-  const handleLogin = async () => {
+  const handleSubmit = async () => {
+    setError(null);
+    
+    // Validation
+    if (!email.trim() || !password.trim()) {
+      setError('Please fill in all fields');
+      return;
+    }
+
+    if (!email.includes('@')) {
+      setError('Please enter a valid email address');
+      return;
+    }
+
     setLoading(true);
     try {
-      await signIn(email, password);
+      const { error: signInError } = await signIn(email, password);
+      if (signInError) {
+        switch (signInError.message) {
+          case 'Invalid login credentials':
+            setError('Invalid email or password');
+            break;
+          case 'Email not confirmed':
+            setError('Please verify your email address');
+            break;
+          default:
+            setError(signInError.message);
+        }
+      }
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Failed to sign in');
+      setError('An unexpected error occurred');
     } finally {
       setLoading(false);
     }
   };
 
+  const handleForgotPassword = async () => {
+    if (!email.trim()) {
+      setError('Please enter your email address');
+      return;
+    }
+
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: 'yourapp://reset-password',
+      });
+      
+      if (resetError) {
+        setError(resetError.message);
+      } else {
+        setError('Password reset link sent to your email');
+      }
+    } catch (error) {
+      setError('Failed to send reset password email');
+    }
+  };
+
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    <ScrollView 
       style={styles.container}
+      contentContainerStyle={styles.contentContainer}
     >
-      <View style={styles.formContainer}>
-        <Text style={styles.title}>Welcome Back</Text>
+      <Surface style={styles.card}>
+        <Text variant="displaySmall" style={styles.title}>
+          PhoneSMS<Text style={styles.aiText}>AI</Text>!
+        </Text>
+
+        {error && (
+          <Text style={styles.error}>
+            {error}
+          </Text>
+        )}
 
         <TextInput
-          style={styles.input}
-          placeholder="Email"
+          label="Email"
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
           keyboardType="email-address"
+          style={styles.input}
+          mode="outlined"
         />
 
         <TextInput
-          style={styles.input}
-          placeholder="Password"
+          label="Password"
           value={password}
           onChangeText={setPassword}
           secureTextEntry
+          style={styles.input}
+          mode="outlined"
         />
 
-        <TouchableOpacity style={styles.button} onPress={handleLogin}>
-          <Text style={styles.buttonText}>Log In</Text>
-        </TouchableOpacity>
+        <Button
+          mode="contained"
+          onPress={handleSubmit}
+          loading={loading}
+          disabled={loading}
+          style={styles.button}
+          buttonColor="#ff0000"
+        >
+          Sign In
+        </Button>
+
+        <Button
+          mode="text"
+          onPress={handleForgotPassword}
+          style={styles.forgotButton}
+          textColor="#ff0000"
+        >
+          Forgot Password?
+        </Button>
 
         <View style={styles.footer}>
-          <Text>Don't have an account? </Text>
-          <Link href="/register">
-            <Text style={styles.link}>Sign Up</Text>
+          <Text style={styles.footerText}>Don't have an account? </Text>
+          <Link href="/register" asChild>
+            <Button
+              mode="text"
+              textColor="#ff0000"
+              style={styles.linkButton}
+            >
+              Sign Up
+            </Button>
           </Link>
         </View>
-      </View>
-    </KeyboardAvoidingView>
+      </Surface>
+    </ScrollView>
   );
-};
-
-export default LoginScreen;
+}
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: 'white',
+    backgroundColor: '#fff',
   },
-  formContainer: {
-    flex: 1,
-    padding: 20,
+  contentContainer: {
+    flexGrow: 1,
     justifyContent: 'center',
   },
+  card: {
+    margin: 16,
+    padding: 16,
+    borderRadius: 12,
+    backgroundColor: '#f8f8f8',
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    elevation: 2,
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
   title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    marginBottom: 30,
+    marginBottom: 24,
     textAlign: 'center',
+    color: '#000',
+    fontFamily: 'System',
+    fontWeight: 'bold',
+  },
+  aiText: {
+    color: '#ff0000',
+    fontStyle: 'italic',
   },
   input: {
-    borderWidth: 1,
-    borderColor: '#ddd',
-    padding: 15,
-    borderRadius: 8,
-    marginBottom: 15,
+    marginBottom: 16,
+    backgroundColor: '#fff',
+    borderColor: '#ff000020',
   },
   button: {
-    backgroundColor: '#007AFF',
-    padding: 15,
-    borderRadius: 8,
-    marginTop: 10,
+    marginTop: 8,
+    paddingVertical: 6,
   },
-  buttonText: {
-    color: 'white',
-    textAlign: 'center',
-    fontWeight: 'bold',
+  forgotButton: {
+    marginTop: 8,
   },
   footer: {
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
-    marginTop: 20,
+    marginTop: 16,
   },
-  link: {
-    color: '#007AFF',
+  footerText: {
+    color: '#666',
+  },
+  linkButton: {
+    marginLeft: -8,
+  },
+  error: {
+    color: '#ff0000',
+    marginBottom: 16,
+    textAlign: 'center',
   },
 });
