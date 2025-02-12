@@ -30,12 +30,8 @@ export default function AppLayout() {
         name="dashboard"
         options={{
           title: 'Dashboard',
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons
-              name="view-dashboard"
-              size={size}
-              color={color}
-            />
+          tabBarIcon: ({ color }) => (
+            <MaterialCommunityIcons name="view-dashboard" size={24} color={color} />
           ),
         }}
       />
@@ -43,12 +39,8 @@ export default function AppLayout() {
         name="clients"
         options={{
           title: 'Clients',
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons
-              name="account-group"
-              size={size}
-              color={color}
-            />
+          tabBarIcon: ({ color }) => (
+            <MaterialCommunityIcons name="account-group" size={24} color={color} />
           ),
         }}
       />
@@ -56,12 +48,8 @@ export default function AppLayout() {
         name="messages"
         options={{
           title: 'Messages',
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons
-              name="message-text"
-              size={size}
-              color={color}
-            />
+          tabBarIcon: ({ color }) => (
+            <MaterialCommunityIcons name="message" size={24} color={color} />
           ),
         }}
       />
@@ -69,8 +57,8 @@ export default function AppLayout() {
         name="generators"
         options={{
           title: 'Generators',
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="robot" size={size} color={color} />
+          tabBarIcon: ({ color }) => (
+            <MaterialCommunityIcons name="robot" size={24} color={color} />
           ),
         }}
       />
@@ -78,8 +66,8 @@ export default function AppLayout() {
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ color, size }) => (
-            <MaterialCommunityIcons name="cog" size={size} color={color} />
+          tabBarIcon: ({ color }) => (
+            <MaterialCommunityIcons name="cog" size={24} color={color} />
           ),
         }}
       />
