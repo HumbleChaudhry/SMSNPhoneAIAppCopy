@@ -113,15 +113,6 @@ export default function DashboardScreen() {
 
   return (
     <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Text variant="headlineMedium" style={styles.welcome}>
-          Welcome back,
-        </Text>
-        <Text variant="headlineSmall" style={styles.email}>
-          {user?.email}
-        </Text>
-      </View>
-
       <View style={styles.section}>
         <Text variant="titleMedium" style={styles.sectionTitle}>
           Quick Actions
@@ -223,16 +214,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
-  },
-  header: {
-    padding: 20,
-    backgroundColor: 'white',
-  },
-  welcome: {
-    marginBottom: 4,
-  },
-  email: {
-    opacity: 0.7,
   },
   section: {
     padding: 16,
