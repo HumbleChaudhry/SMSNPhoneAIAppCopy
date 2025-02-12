@@ -71,7 +71,7 @@ export function CompanyHeader() {
       <IconButton 
         icon="cog" 
         iconColor="#ff0000"
-        onPress={() => router.push('/(root)/app-settings')}
+        onPress={() => router.push('/(auth)/app-settings')}
       />
     </View>
   );

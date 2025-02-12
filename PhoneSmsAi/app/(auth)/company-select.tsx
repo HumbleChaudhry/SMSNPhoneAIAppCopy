@@ -36,8 +36,15 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
   return (
     <Surface style={styles.card} elevation={2}>
       <View style={styles.cardHeader}>
-        <Text variant="titleLarge">{company.name}</Text>
-        <Button mode="contained" onPress={onPress}>
+        <Text variant="titleLarge" style={styles.cardTitle}>
+          {company.name}
+        </Text>
+        <Button 
+          mode="contained" 
+          onPress={onPress}
+          style={styles.selectButton}
+          buttonColor="#ff0000"
+        >
           Select
         </Button>
       </View>
@@ -47,32 +54,40 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
           <MaterialCommunityIcons
             name="account-group"
             size={24}
-            color={theme.colors.primary}
+            color="#ff0000"
           />
-          <Text variant="titleMedium">{company.metrics?.clientCount || 0}</Text>
-          <Text variant="bodySmall">Clients</Text>
+          <Text variant="titleMedium" style={styles.metricText}>
+            {company.metrics?.clientCount || 0}
+          </Text>
+          <Text variant="bodySmall" style={styles.metricLabel}>
+            Clients
+          </Text>
         </View>
         <View style={styles.metric}>
           <MaterialCommunityIcons
             name="message-text"
             size={24}
-            color={theme.colors.primary}
+            color="#ff0000"
           />
-          <Text variant="titleMedium">
+          <Text variant="titleMedium" style={styles.metricText}>
             {company.metrics?.messageCount || 0}
           </Text>
-          <Text variant="bodySmall">Messages</Text>
+          <Text variant="bodySmall" style={styles.metricLabel}>
+            Messages
+          </Text>
         </View>
         <View style={styles.metric}>
           <MaterialCommunityIcons
             name="robot"
             size={24}
-            color={theme.colors.primary}
+            color="#ff0000"
           />
-          <Text variant="titleMedium">
+          <Text variant="titleMedium" style={styles.metricText}>
             {company.metrics?.generatorCount || 0}
           </Text>
-          <Text variant="bodySmall">Generators</Text>
+          <Text variant="bodySmall" style={styles.metricLabel}>
+            Generators
+          </Text>
         </View>
       </View>
 
@@ -82,6 +97,8 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
           icon="eye"
           onPress={() => handleQuickAction('/(app)/clients')}
           style={styles.actionButton}
+          textColor="#ff0000"
+          buttonColor="#000"
         >
           View
         </Button>
@@ -90,6 +107,8 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
           icon="message-plus"
           onPress={() => handleQuickAction('/(app)/messages/compose')}
           style={styles.actionButton}
+          textColor="#ff0000"
+          buttonColor="#000"
         >
           New
         </Button>
@@ -98,6 +117,8 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
           icon="robot"
           onPress={() => handleQuickAction('/(app)/generators/new')}
           style={styles.actionButton}
+          textColor="#ff0000"
+          buttonColor="#000"
         >
           Add
         </Button>
@@ -193,7 +214,7 @@ export default function CompanySelectScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#fff',
   },
   scroll: {
     flex: 1,
@@ -203,12 +224,19 @@ const styles = StyleSheet.create({
     padding: 16,
     marginBottom: 16,
     borderRadius: 12,
+    backgroundColor: '#1a1a1a',
   },
   cardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 16,
+  },
+  cardTitle: {
+    color: '#fff',
+  },
+  selectButton: {
+    borderRadius: 20,
   },
   metrics: {
     flexDirection: 'row',
@@ -217,6 +245,14 @@ const styles = StyleSheet.create({
   },
   metric: {
     alignItems: 'center',
+  },
+  metricText: {
+    color: '#fff',
+    marginTop: 4,
+  },
+  metricLabel: {
+    color: '#666',
+    marginTop: 2,
   },
   quickActions: {
     flexDirection: 'row',
@@ -227,6 +263,7 @@ const styles = StyleSheet.create({
   actionButton: {
     flex: 1,
     minWidth: 80,
+    borderColor: '#ff0000',
   },
   fab: {
     position: 'absolute',
@@ -239,16 +276,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
+    backgroundColor: '#fff',
   },
   loadingText: {
+    color: '#000',
     marginTop: 10,
   },
   errorText: {
-    color: 'red',
+    color: '#ff0000',
     marginBottom: 10,
   },
   subText: {
     marginTop: 8,
-    opacity: 0.7,
+    color: '#666',
   },
 });

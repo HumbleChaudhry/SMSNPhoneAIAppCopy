@@ -11,7 +11,7 @@ export function CompanySelectHeader() {
       <IconButton 
         icon="account" 
         iconColor="#ff0000"
-        onPress={() => router.push('/(root)/app-settings')}
+        onPress={() => router.push('/(auth)/app-settings')}
       />
       
       <View style={styles.centerContainer}>

@@ -14,6 +14,7 @@ import {
   IconButton,
 } from 'react-native-paper';
 import { useClients } from '../../../contexts/ClientContext';
+import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 
 interface Generator {
   id: string;
@@ -85,16 +86,15 @@ export default function GeneratorsScreen() {
             <Card.Content>
               <View style={styles.cardHeader}>
                 <View>
-                  <Text variant="titleLarge">{generator.name}</Text>
+                  <Text variant="titleLarge" style={styles.cardTitle}>{generator.name}</Text>
                   <Text variant="bodyMedium" style={styles.clientName}>
                     {generator.client}
                   </Text>
                 </View>
                 <Switch
                   value={generator.isActive}
-                  onValueChange={(value) =>
-                    handleToggleGenerator(generator.id, value)
-                  }
+                  onValueChange={(value) => handleToggleGenerator(generator.id, value)}
+                  color="#ff0000"
                 />
               </View>
 
@@ -103,7 +103,11 @@ export default function GeneratorsScreen() {
               </Text>
 
               <View style={styles.details}>
-                <Chip icon="clock" style={styles.chip}>
+                <Chip 
+                  icon={props => <MaterialCommunityIcons name="clock" size={20} color="#ff0000" />}
+                  style={[styles.chip, { backgroundColor: '#ff000020' }]}
+                  textStyle={{ color: '#ff0000' }}
+                >
                   {generator.frequency}
                 </Chip>
                 <View style={styles.runs}>
@@ -117,14 +121,18 @@ export default function GeneratorsScreen() {
               </View>
 
               <View style={styles.actions}>
-                <Button mode="outlined" onPress={() => {}}>
+                <Button 
+                  mode="outlined" 
+                  onPress={() => {}}
+                  textColor="#ff0000"
+                  style={{ borderColor: '#ff0000' }}
+                >
                   Edit
                 </Button>
                 <Button
                   mode="contained"
-                  onPress={() =>
-                    handleToggleGenerator(generator.id, !generator.isActive)
-                  }
+                  onPress={() => handleToggleGenerator(generator.id, !generator.isActive)}
+                  buttonColor="#ff0000"
                 >
                   {generator.isActive ? 'Pause' : 'Start'}
                 </Button>
@@ -168,7 +176,7 @@ export default function GeneratorsScreen() {
                   onPress={() => setSelectedClient(client.id)}
                   right={() =>
                     selectedClient === client.id ? (
-                      <List.Icon icon="check" />
+                      <List.Icon icon="check" color="#ff0000" />
                     ) : null
                   }
                 />
@@ -195,7 +203,7 @@ export default function GeneratorsScreen() {
                   onPress={() => setFormData({ ...formData, frequency: freq })}
                   right={() =>
                     formData.frequency === freq ? (
-                      <List.Icon icon="check" />
+                      <List.Icon icon="check" color="#ff0000" />
                     ) : null
                   }
                 />
@@ -207,6 +215,7 @@ export default function GeneratorsScreen() {
                 mode="outlined"
                 onPress={() => setShowNewGenerator(false)}
                 style={styles.modalButton}
+                textColor="#ff0000"
               >
                 Cancel
               </Button>
@@ -214,6 +223,7 @@ export default function GeneratorsScreen() {
                 mode="contained"
                 onPress={handleCreateGenerator}
                 style={styles.modalButton}
+                buttonColor="#ff0000"
                 disabled={!formData.name || !selectedClient || !formData.prompt}
               >
                 Create
@@ -229,14 +239,23 @@ export default function GeneratorsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#fff',
   },
   list: {
     flex: 1,
     padding: 16,
   },
   card: {
-    marginBottom: 16,
+    backgroundColor: '#f8f8f8',
+    margin: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    elevation: 2,
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   cardHeader: {
     flexDirection: 'row',
@@ -245,10 +264,11 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   clientName: {
-    opacity: 0.7,
+    color: '#666',
   },
   prompt: {
     marginVertical: 8,
+    color: '#000',
   },
   details: {
     marginTop: 8,
@@ -256,9 +276,10 @@ const styles = StyleSheet.create({
   chip: {
     alignSelf: 'flex-start',
     marginBottom: 8,
+    backgroundColor: '#ff000020',
   },
   runs: {
-    opacity: 0.7,
+    color: '#666',
   },
   actions: {
     flexDirection: 'row',
@@ -271,13 +292,21 @@ const styles = StyleSheet.create({
     margin: 16,
     right: 0,
     bottom: 0,
+    backgroundColor: '#ff0000',
   },
   modal: {
-    backgroundColor: 'white',
+    backgroundColor: '#f8f8f8',
     margin: 20,
     borderRadius: 8,
     padding: 20,
     maxHeight: '80%',
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    elevation: 2,
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   modalTitle: {
     marginBottom: 16,
@@ -296,5 +325,8 @@ const styles = StyleSheet.create({
   },
   modalButton: {
     minWidth: 100,
+  },
+  cardTitle: {
+    color: '#000',
   },
 });

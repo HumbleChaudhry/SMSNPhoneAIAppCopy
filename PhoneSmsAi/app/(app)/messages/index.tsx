@@ -105,7 +105,7 @@ export default function MessagesScreen() {
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <ActivityIndicator size="large" color="#ff0000" />
       </View>
     );
   }
@@ -113,7 +113,7 @@ export default function MessagesScreen() {
   const renderItem = ({ item }: { item: Conversation }) => (
     <Card
       style={[
-        styles.card,
+        styles.messageItem,
         item.unreadCount > 0 && styles.unreadCard
       ]}
       onPress={() => router.push(`/messages/${item.clientId}`)}
@@ -183,8 +183,8 @@ export default function MessagesScreen() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={onRefresh}
-              tintColor={theme.colors.primary}
-              colors={[theme.colors.primary]}
+              tintColor="#ff0000"
+              colors={['#ff0000']}
             />
           }
         />
@@ -201,28 +201,32 @@ export default function MessagesScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#fff',
   },
-  card: {
-    margin: 8,
-    marginBottom: 0,
-  },
-  timestamp: {
-    fontSize: 12,
-    opacity: 0.5,
-    paddingHorizontal: 16,
-    paddingBottom: 8,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+  messageItem: {
+    backgroundColor: '#f8f8f8',
+    marginHorizontal: 16,
+    marginVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    elevation: 2,
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   fab: {
     position: 'absolute',
     margin: 16,
     right: 0,
     bottom: 0,
+    backgroundColor: '#ff0000',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   emptyState: {
     flex: 1,
@@ -253,7 +257,7 @@ const styles = StyleSheet.create({
     color: '#000',
   },
   unreadBadge: {
-    backgroundColor: '#007AFF',
+    backgroundColor: '#ff0000',
     borderRadius: 10,
     minWidth: 20,
     height: 20,
@@ -274,8 +278,14 @@ const styles = StyleSheet.create({
     width: 12,
     height: 12,
     borderRadius: 6,
-    backgroundColor: '#007AFF',
+    backgroundColor: '#ff0000',
     borderWidth: 2,
     borderColor: '#FFF',
+  },
+  timestamp: {
+    fontSize: 12,
+    opacity: 0.5,
+    paddingHorizontal: 16,
+    paddingBottom: 8,
   },
 });

@@ -16,20 +16,20 @@ export default function SettingsScreen() {
         <List.Item
           title="Company Information"
           description="Update your company details"
-          left={(props) => <List.Icon {...props} icon="domain" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          left={(props) => <List.Icon {...props} icon="domain" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
         />
         <List.Item
           title="Business Hours"
           description="Set your operating hours"
-          left={(props) => <List.Icon {...props} icon="clock" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          left={(props) => <List.Icon {...props} icon="clock" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
         />
         <List.Item
           title="Service Areas"
           description="Manage your service locations"
-          left={(props) => <List.Icon {...props} icon="map-marker" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          left={(props) => <List.Icon {...props} icon="map-marker" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
         />
       </List.Section>
 
@@ -40,27 +40,27 @@ export default function SettingsScreen() {
         <List.Item
           title="Test Twilio Integration"
           description="Test SMS sending capabilities"
-          left={(props) => <List.Icon {...props} icon="message-text-outline" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          left={(props) => <List.Icon {...props} icon="message-text-outline" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
           onPress={() => router.push('/settings/twilio-test')}
         />
         <List.Item
           title="Message Templates"
           description="Manage your message templates"
-          left={(props) => <List.Icon {...props} icon="message-text" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          left={(props) => <List.Icon {...props} icon="message-text" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
         />
         <List.Item
           title="AI Settings"
           description="Configure AI behavior"
-          left={(props) => <List.Icon {...props} icon="robot" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          left={(props) => <List.Icon {...props} icon="robot" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
         />
         <List.Item
           title="Notification Settings"
           description="Manage your notifications"
-          left={(props) => <List.Icon {...props} icon="bell" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          left={(props) => <List.Icon {...props} icon="bell" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
         />
       </List.Section>
 
@@ -71,19 +71,24 @@ export default function SettingsScreen() {
         <List.Item
           title="Profile Settings"
           description={user?.email}
-          left={(props) => <List.Icon {...props} icon="account" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          left={(props) => <List.Icon {...props} icon="account" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
         />
         <List.Item
           title="Subscription"
           description="Manage your subscription"
-          left={(props) => <List.Icon {...props} icon="credit-card" />}
-          right={(props) => <List.Icon {...props} icon="chevron-right" />}
+          left={(props) => <List.Icon {...props} icon="credit-card" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
         />
       </List.Section>
 
       <View style={styles.buttonContainer}>
-        <Button mode="outlined" onPress={signOut} style={styles.signOutButton}>
+        <Button 
+          mode="outlined" 
+          onPress={signOut} 
+          style={styles.signOutButton}
+          textColor="#ff0000"
+        >
           Sign Out
         </Button>
       </View>
@@ -94,12 +99,30 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#fff',
   },
   buttonContainer: {
     padding: 16,
   },
+  listItem: {
+    backgroundColor: '#f8f8f8',
+    marginHorizontal: 16,
+    marginVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    elevation: 2,
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
   signOutButton: {
-    marginTop: 8,
+    margin: 16,
+    borderColor: '#ff0000',
+    borderWidth: 2,
+  },
+  subheader: {
+    color: '#ff0000',
   },
 });

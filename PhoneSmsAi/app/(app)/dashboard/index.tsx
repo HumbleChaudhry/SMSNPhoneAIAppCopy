@@ -12,11 +12,9 @@ interface MetricCardProps {
   value: number;
   icon: string;
   trend?: number;
-  color?: string;
 }
 
-function MetricCard({ title, value, icon, trend, color }: MetricCardProps) {
-  const theme = useTheme();
+function MetricCard({ title, value, icon, trend }: MetricCardProps) {
   return (
     <Card style={styles.metricCard}>
       <Card.Content>
@@ -24,22 +22,23 @@ function MetricCard({ title, value, icon, trend, color }: MetricCardProps) {
           <MaterialCommunityIcons
             name={icon}
             size={24}
-            color={color || theme.colors.primary}
+            color="#ff0000"
           />
-          <Text variant="titleMedium">{title}</Text>
+          <Text variant="titleMedium" style={styles.metricTitle}>{title}</Text>
         </View>
-        <Text variant="displaySmall">{value}</Text>
+        <Text variant="displaySmall" style={styles.metricValue}>{value}</Text>
         {trend !== undefined && (
           <View style={styles.trend}>
             <MaterialCommunityIcons
               name={trend >= 0 ? 'trending-up' : 'trending-down'}
               size={20}
-              color={trend >= 0 ? theme.colors.success : theme.colors.error}
+              color={trend >= 0 ? '#00ff00' : '#ff0000'}
             />
             <Text
-              style={{
-                color: trend >= 0 ? theme.colors.success : theme.colors.error,
-              }}
+              style={[
+                styles.trendText,
+                { color: trend >= 0 ? '#00ff00' : '#ff0000' }
+              ]}
             >
               {Math.abs(trend)}%
             </Text>
@@ -58,7 +57,6 @@ interface ActivityItemProps {
 }
 
 function ActivityItem({ type, title, timestamp }: ActivityItemProps) {
-  const theme = useTheme();
   const icons = {
     message: 'message-text',
     client: 'account',
@@ -66,21 +64,19 @@ function ActivityItem({ type, title, timestamp }: ActivityItemProps) {
   };
 
   return (
-    <Card style={styles.activityItem}>
-      <Card.Content style={styles.activityContent}>
+    <View style={styles.activityItem}>
+      <View style={styles.activityContent}>
         <MaterialCommunityIcons
           name={icons[type]}
           size={24}
-          color={theme.colors.primary}
+          color="#ff0000"
         />
         <View style={styles.activityText}>
-          <Text variant="bodyLarge">{title}</Text>
-          <Text variant="bodySmall" style={styles.timestamp}>
-            {timestamp}
-          </Text>
+          <Text style={{ color: '#000' }}>{title}</Text>
+          <Text style={styles.timestamp}>{timestamp}</Text>
         </View>
-      </Card.Content>
-    </Card>
+      </View>
+    </View>
   );
 }
 
@@ -104,7 +100,7 @@ export default function DashboardScreen() {
         <MaterialCommunityIcons
           name={icon}
           size={32}
-          color={theme.colors.primary}
+          color="#ff0000"
         />
         <Text style={styles.actionTitle}>{title}</Text>
       </Card.Content>
@@ -177,7 +173,6 @@ export default function DashboardScreen() {
             value={metrics.successRate}
             icon="check-circle"
             trend={3}
-            color="#4CAF50"
           />
         </View>
       </View>
@@ -203,7 +198,12 @@ export default function DashboardScreen() {
         />
       </View>
 
-      <Button mode="outlined" onPress={signOut} style={styles.signOutButton}>
+      <Button 
+        mode="outlined" 
+        onPress={signOut} 
+        style={styles.signOutButton}
+        textColor="#ff0000"
+      >
         Sign Out
       </Button>
     </ScrollView>
@@ -213,13 +213,14 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#fff',
   },
   section: {
     padding: 16,
   },
   sectionTitle: {
     marginBottom: 16,
+    color: '#000',
   },
   actionsGrid: {
     flexDirection: 'row',
@@ -229,6 +230,15 @@ const styles = StyleSheet.create({
   actionCard: {
     width: '48%',
     marginBottom: 10,
+    backgroundColor: '#f8f8f8',
+    elevation: 2,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   actionContent: {
     alignItems: 'center',
@@ -237,6 +247,7 @@ const styles = StyleSheet.create({
   actionTitle: {
     marginTop: 8,
     textAlign: 'center',
+    color: '#000',
   },
   metricsGrid: {
     flexDirection: 'row',
@@ -246,6 +257,15 @@ const styles = StyleSheet.create({
   metricCard: {
     width: '48%',
     marginBottom: 12,
+    backgroundColor: '#f8f8f8',
+    elevation: 2,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   metricHeader: {
     flexDirection: 'row',
@@ -253,14 +273,33 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 8,
   },
+  metricTitle: {
+    color: '#000',
+  },
+  metricValue: {
+    color: '#000',
+  },
   trend: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     marginTop: 8,
   },
+  trendText: {
+    fontSize: 14,
+  },
   activityItem: {
     marginBottom: 8,
+    backgroundColor: '#f8f8f8',
+    padding: 12,
+    borderRadius: 8,
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   activityContent: {
     flexDirection: 'row',
@@ -269,11 +308,14 @@ const styles = StyleSheet.create({
   },
   activityText: {
     flex: 1,
+    color: '#000',
   },
   timestamp: {
-    opacity: 0.7,
+    color: '#666',
   },
   signOutButton: {
     margin: 20,
+    borderColor: '#ff0000',
+    borderWidth: 2,
   },
 });

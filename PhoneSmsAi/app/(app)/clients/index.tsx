@@ -63,7 +63,7 @@ export default function ClientsScreen() {
   if (loading && !refreshing) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <ActivityIndicator size="large" color="#ff0000" />
         <Text style={styles.loadingText}>Loading clients...</Text>
       </View>
     );
@@ -135,16 +135,18 @@ export default function ClientsScreen() {
               description={`Phone: ${client.phone}\n${
                 client.email || 'No email'
               }`}
-              left={(props) => <List.Icon {...props} icon="account" />}
+              left={(props) => <List.Icon {...props} icon="account" color="#ff0000" />}
               onPress={() => handleClientPress(client.id)}
               right={() => (
                 <View style={styles.itemActions}>
                   <IconButton
                     icon="pencil"
+                    iconColor="#ff0000"
                     onPress={() => router.push(`/clients/${client.id}/edit`)}
                   />
                   <IconButton
                     icon="delete"
+                    iconColor="#ff0000"
                     onPress={() => handleDeletePress(client.id)}
                   />
                 </View>
@@ -170,8 +172,8 @@ export default function ClientsScreen() {
             <Text>Are you sure you want to delete this client?</Text>
           </Dialog.Content>
           <Dialog.Actions>
-            <Button onPress={() => setShowDeleteDialog(false)}>Cancel</Button>
-            <Button onPress={handleDeleteConfirm}>Delete</Button>
+            <Button textColor="#ff0000" onPress={() => setShowDeleteDialog(false)}>Cancel</Button>
+            <Button textColor="#ff0000" onPress={handleDeleteConfirm}>Delete</Button>
           </Dialog.Actions>
         </Dialog>
       </Portal>
@@ -182,10 +184,18 @@ export default function ClientsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#fff',
   },
   searchBar: {
     margin: 16,
+    backgroundColor: '#f8f8f8',
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    elevation: 2,
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   list: {
     flex: 1,
@@ -195,6 +205,23 @@ const styles = StyleSheet.create({
     margin: 16,
     right: 0,
     bottom: 0,
+    backgroundColor: '#ff0000',
+  },
+  listItem: {
+    backgroundColor: '#f8f8f8',
+    marginHorizontal: 16,
+    marginVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#ff000020',
+    elevation: 2,
+    shadowColor: '#ff0000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  itemActions: {
+    flexDirection: 'row',
   },
   centered: {
     flex: 1,
@@ -204,13 +231,11 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 10,
-    fontSize: 16,
+    color: '#000',
   },
   errorText: {
-    fontSize: 16,
-    textAlign: 'center',
-    marginBottom: 20,
-    color: 'rgba(0, 0, 0, 0.6)',
+    color: '#ff0000',
+    marginBottom: 10,
   },
   retryButton: {
     minWidth: 120,
@@ -220,17 +245,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,
-    minHeight: 200,
   },
   emptyStateText: {
-    fontSize: 16,
+    color: '#666',
     marginBottom: 20,
-    color: 'rgba(0, 0, 0, 0.6)',
   },
   addButton: {
     minWidth: 200,
-  },
-  itemActions: {
-    flexDirection: 'row',
   },
 });
