@@ -53,8 +53,12 @@ export default function RegisterScreen() {
       } else {
         setError('Please check your email to verify your account');
       }
-    } catch (error) {
-      setError('An unexpected error occurred');
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError('An unexpected error occurred');
+      }
     } finally {
       setLoading(false);
     }

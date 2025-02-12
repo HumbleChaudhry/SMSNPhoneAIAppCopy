@@ -5,12 +5,13 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { useCompanyUpdates } from '../../../src/hooks/useCompanyUpdates';
+import { CompanyMetrics } from '../../../src/types';  // Import instead of redefining
 
 // Metric Card Component
 interface MetricCardProps {
   title: string;
   value: number;
-  icon: string;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
   trend?: number;
 }
 
@@ -57,7 +58,7 @@ interface ActivityItemProps {
 }
 
 function ActivityItem({ type, title, timestamp }: ActivityItemProps) {
-  const icons = {
+  const icons: Record<ActivityItemProps['type'], keyof typeof MaterialCommunityIcons.glyphMap> = {
     message: 'message-text',
     client: 'account',
     generator: 'robot',
@@ -80,32 +81,51 @@ function ActivityItem({ type, title, timestamp }: ActivityItemProps) {
   );
 }
 
+// For icon props
+interface IconProps {
+  name: keyof typeof MaterialCommunityIcons.glyphMap;
+  size: number;
+  color: string;
+}
+
+// Add proper typing for QuickAction props
+interface QuickActionProps {
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;  // Properly type the icon prop
+  title: string;
+  onPress: () => void;
+}
+
+// Update the QuickAction component with proper typing
+const QuickAction = ({ icon, title, onPress }: QuickActionProps) => (
+  <Card style={styles.actionCard} onPress={onPress}>
+    <Card.Content style={styles.actionContent}>
+      <MaterialCommunityIcons
+        name={icon}
+        size={32}
+        color="#ff0000"
+      />
+      <Text style={styles.actionTitle}>{title}</Text>
+    </Card.Content>
+  </Card>
+);
+
 export default function DashboardScreen() {
   const { user, signOut } = useAuth();
   const theme = useTheme();
   const { company } = useCompanyStore();
-  const metrics = company?.metrics || {
+  
+  const defaultMetrics: CompanyMetrics = {
     clientCount: 0,
     messageCount: 0,
     generatorCount: 0,
-    successRate: 0,
+    successRate: 0
   };
+
+  // Use type assertion to ensure TypeScript knows the shape
+  const metrics = (company?.metrics || defaultMetrics) as CompanyMetrics;
 
   // Enable real-time updates
   useCompanyUpdates();
-
-  const QuickAction = ({ icon, title, onPress }) => (
-    <Card style={styles.actionCard} onPress={onPress}>
-      <Card.Content style={styles.actionContent}>
-        <MaterialCommunityIcons
-          name={icon}
-          size={32}
-          color="#ff0000"
-        />
-        <Text style={styles.actionTitle}>{title}</Text>
-      </Card.Content>
-    </Card>
-  );
 
   return (
     <ScrollView style={styles.container}>

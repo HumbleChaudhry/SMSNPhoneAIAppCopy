@@ -3,6 +3,7 @@ import { View, StyleSheet, ScrollView } from 'react-native';
 import { TextInput, Button, Text, Surface } from 'react-native-paper';
 import { Link, useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { supabase } from '../../lib/supabase';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -28,9 +29,9 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      const { error: signInError } = await signIn(email, password);
-      if (signInError) {
-        switch (signInError.message) {
+      const result = await signIn(email, password);
+      if (result?.error) {
+        switch (result.error.message) {
           case 'Invalid login credentials':
             setError('Invalid email or password');
             break;
@@ -38,11 +39,15 @@ export default function LoginScreen() {
             setError('Please verify your email address');
             break;
           default:
-            setError(signInError.message);
+            setError(result.error.message);
         }
       }
-    } catch (error) {
-      setError('An unexpected error occurred');
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError('An unexpected error occurred');
+      }
     } finally {
       setLoading(false);
     }

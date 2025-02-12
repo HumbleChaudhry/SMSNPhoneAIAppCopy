@@ -9,6 +9,7 @@ import {
   Dialog,
 } from 'react-native-paper';
 import { useCompany } from '../../../../contexts/CompanyContext';
+import { Company, UpdateCompanyData } from '../../../../src/types';
 
 export default function CompanySettingsScreen() {
   const { company, updateCompany, error } = useCompany();
@@ -39,8 +40,12 @@ export default function CompanySettingsScreen() {
         service_area: formData.service_area,
       });
       setShowSaveDialog(true);
-    } catch (err) {
-      setFormError(err.message);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setFormError(err.message);
+      } else {
+        setFormError('An unexpected error occurred');
+      }
     } finally {
       setLoading(false);
     }

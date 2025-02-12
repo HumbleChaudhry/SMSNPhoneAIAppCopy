@@ -9,14 +9,20 @@ interface AuthContextType {
   user: User | null;
   session: Session | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<SignInResult>;
+  signUp: (email: string, password: string) => Promise<{ error?: { message: string } }>;
   signOut: () => Promise<void>;
 }
 
 export const AuthContext = createContext<AuthContextType>(
   {} as AuthContextType
 );
+
+interface SignInResult {
+  error?: {
+    message: string;
+  };
+}
 
 // This hook can be used to access the user info.
 export function useAuth() {
@@ -123,7 +129,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Auth methods without navigation
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (email: string, password: string): Promise<SignInResult> => {
     console.log('Starting sign in process...');
     try {
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -139,13 +145,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (error) {
         console.error('Sign in error:', error.message);
-        return { data: null, error: error.message };
+        return { error: { message: error.message } };
       }
 
       // Verify we have a session
       if (!data?.session) {
         console.error('No session created');
-        return { data: null, error: 'No session created' };
+        return { error: { message: 'No session created' } };
       }
 
       console.log('Setting user state...');
@@ -154,15 +160,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(data.session);
 
       console.log('Sign in successful');
-      return { data, error: null };
+      return { error: undefined };
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : 'Failed to sign in';
       console.error('Sign in exception:', errorMessage);
-      return {
-        data: null,
-        error: errorMessage,
-      };
+      return { error: { message: errorMessage } };
     }
   };
 

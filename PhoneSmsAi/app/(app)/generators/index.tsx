@@ -111,10 +111,10 @@ export default function GeneratorsScreen() {
                   {generator.frequency}
                 </Chip>
                 <View style={styles.runs}>
-                  <Text variant="bodySmall">
+                  <Text variant="bodySmall" style={{ color: '#666' }}>
                     Last run: {generator.lastRun.toLocaleDateString()}
                   </Text>
-                  <Text variant="bodySmall">
+                  <Text variant="bodySmall" style={{ color: '#666' }}>
                     Next run: {generator.nextRun.toLocaleDateString()}
                   </Text>
                 </View>
@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#ff000020',
   },
   runs: {
-    color: '#666',
+    marginTop: 4,
   },
   actions: {
     flexDirection: 'row',

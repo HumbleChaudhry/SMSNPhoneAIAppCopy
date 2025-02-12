@@ -68,8 +68,12 @@ export default function EditClientScreen() {
         status: client?.status || 'active',
       });
       router.back();
-    } catch (err) {
-      setError(err.message);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError('An unexpected error occurred');
+      }
     } finally {
       setLoading(false);
     }
