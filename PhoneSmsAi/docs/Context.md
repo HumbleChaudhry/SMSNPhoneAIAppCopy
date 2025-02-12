@@ -58,13 +58,25 @@ This application automates client engagement via SMS and calls using AI-powered 
 
 ### 4. AI Generator System
 
-Each AI Generator functions as an independent Twilio API application that manages:
+Each AI Generator functions as an independent application that manages:
 
 - Client contact scheduling
 - Rebooking interest assessment
 - Follow-up communication
-- AI chatbot interactions
+- AI chatbot interactions using local models:
+  - DeepSeek R1 for complex interactions
+  - GPT4All Falcon for basic follow-ups
 - Human escalation protocols
+- Continuous operation via Vercel hosting
+- Smart timing system for optimal contact
+- Dynamic message generation:
+  - Context-aware follow-ups
+  - Service reminders based on last visit
+  - Personalized engagement messages
+- Generator control panel:
+  - Start/Stop functionality
+  - Performance monitoring
+  - Message approval workflow
 
 ### 5. Twilio Integration
 
