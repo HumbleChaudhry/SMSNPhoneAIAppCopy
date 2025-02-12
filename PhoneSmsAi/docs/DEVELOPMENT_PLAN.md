@@ -207,19 +207,14 @@ Current tasks:
      - [x] Activity notifications
      - [x] Status changes
 
-## Phase 1: Core Functionality
+### Phase 4: Communication Features (2-3 weeks)
 
-### Messages Module ✅
-- [x] Basic message composition
-- [x] Message history view
-- [x] Message templates
-- [x] AI message generation
-- [x] Message scheduling
-- [x] Message analytics dashboard
-
-### Clients Module (In Progress)
-- [ ] Client list view
-- [ ] Client profile creation
-- [ ] Client profile editing
-- [ ] Client segmentation
-...
+1. **Messaging System**
+   - Build message composition interface ✓
+     - Rich text editor
+     - Client selection
+     - Template support
+   - Implement message templates
+   - Add message scheduling
+   - Create message history view
+   - Message layout and navigation structure ✓
