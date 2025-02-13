@@ -43,3 +43,5 @@ app-example
 .env
 
 .vercel
+
+models/deepseek/model/DeepSeek-R1-Distill-Qwen-1.5B-Q4_0.gguf
