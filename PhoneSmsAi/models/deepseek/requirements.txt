@@ -1,2 +1,5 @@
-llama-cpp-python==0.2.11
-cog==0.8.0 
+transformers==4.31.0
+torch==2.0.1
+auto-gptq==0.5.0
+cog==0.8.0
+protobuf==3.20.0 
