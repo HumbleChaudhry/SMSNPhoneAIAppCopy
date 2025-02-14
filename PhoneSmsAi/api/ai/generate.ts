@@ -1,4 +1,4 @@
-import { CloudAIService } from '@/services/ai/cloudAI';
+import { CloudAIService } from './cloudAI';
 
 export const config = {
   runtime: 'edge',

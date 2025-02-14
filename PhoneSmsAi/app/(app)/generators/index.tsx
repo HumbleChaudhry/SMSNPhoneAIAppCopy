@@ -15,6 +15,8 @@ import {
 } from 'react-native-paper';
 import { useClients } from '../../../contexts/ClientContext';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { generateAIResponse } from '../../../src/services/ai';
+import { TouchableOpacity, ActivityIndicator } from 'react-native';
 
 interface Generator {
   id: string;
@@ -44,6 +46,10 @@ export default function GeneratorsScreen() {
     frequency: 'daily',
     isActive: true,
   });
+  const [prompt, setPrompt] = useState('');
+  const [response, setResponse] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   // Placeholder for generators list
   const generators: Generator[] = [
@@ -78,8 +84,56 @@ export default function GeneratorsScreen() {
     // Implement generator toggle logic here
   };
 
+  const handleGenerate = async () => {
+    if (!prompt.trim()) return;
+    
+    setLoading(true);
+    setError('');
+    
+    try {
+      const result = await generateAIResponse(prompt);
+      setResponse(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to generate response');
+      console.error('Generation error:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <View style={styles.container}>
+      <Text style={styles.title}>AI Text Generator</Text>
+      
+      <TextInput
+        style={styles.input}
+        value={prompt}
+        onChangeText={setPrompt}
+        placeholder="Enter your prompt..."
+        multiline
+      />
+
+      <TouchableOpacity 
+        style={[styles.button, loading && styles.buttonDisabled]}
+        onPress={handleGenerate}
+        disabled={loading || !prompt.trim()}
+      >
+        {loading ? (
+          <ActivityIndicator color="#fff" />
+        ) : (
+          <Text style={styles.buttonText}>Generate</Text>
+        )}
+      </TouchableOpacity>
+
+      {error ? (
+        <Text style={styles.error}>{error}</Text>
+      ) : response ? (
+        <View style={styles.responseContainer}>
+          <Text style={styles.responseTitle}>Generated Response:</Text>
+          <Text style={styles.response}>{response}</Text>
+        </View>
+      ) : null}
+
       <ScrollView style={styles.list}>
         {generators.map((generator) => (
           <Card key={generator.id} style={styles.card}>
@@ -239,7 +293,54 @@ export default function GeneratorsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    padding: 20,
     backgroundColor: '#fff',
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    marginBottom: 20,
+  },
+  input: {
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 16,
+    minHeight: 100,
+    textAlignVertical: 'top',
+  },
+  button: {
+    backgroundColor: '#007AFF',
+    padding: 16,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  buttonDisabled: {
+    opacity: 0.5,
+  },
+  buttonText: {
+    color: '#fff',
+    fontWeight: 'bold',
+  },
+  error: {
+    color: 'red',
+    marginTop: 16,
+  },
+  responseContainer: {
+    marginTop: 24,
+    padding: 16,
+    backgroundColor: '#f5f5f5',
+    borderRadius: 8,
+  },
+  responseTitle: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginBottom: 8,
+  },
+  response: {
+    fontSize: 16,
+    lineHeight: 24,
   },
   list: {
     flex: 1,
@@ -313,9 +414,6 @@ const styles = StyleSheet.create({
   },
   modalContent: {
     flex: 1,
-  },
-  input: {
-    marginBottom: 16,
   },
   modalActions: {
     flexDirection: 'row',

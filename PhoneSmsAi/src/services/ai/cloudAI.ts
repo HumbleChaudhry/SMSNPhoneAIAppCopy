@@ -1,29 +1,35 @@
-import { Replicate } from 'replicate'; // Cloud AI platform that can host custom models
-
 export class CloudAIService {
-  private replicate: Replicate;
-  private models = {
-    deepseek: "your-username/deepseek:version",
-    falcon: "your-username/falcon:version"
-  };
-  
+  private huggingfaceApiKey: string;
+
   constructor() {
-    this.replicate = new Replicate({
-      auth: process.env.REPLICATE_API_TOKEN,
-    });
+    this.huggingfaceApiKey = process.env.HUGGINGFACE_API_KEY!;
   }
 
-  async generateResponse(prompt: string, modelType: 'deepseek' | 'falcon' = 'deepseek'): Promise<string> {
-    const output = await this.replicate.run(
-      this.models[modelType],
+  async generateResponse(prompt: string) {
+    const response = await fetch(
+      "https://api-inference.huggingface.co/models/gpt2",
       {
-        input: {
-          prompt: prompt,
-          max_length: 100,
-          temperature: 0.7
-        }
+        headers: { 
+          Authorization: `Bearer ${this.huggingfaceApiKey}`,
+          "Content-Type": "application/json"
+        },
+        method: "POST",
+        body: JSON.stringify({
+          inputs: prompt,
+          parameters: {
+            max_length: 100,
+            temperature: 0.7,
+            top_p: 0.9,
+          }
+        }),
       }
     );
-    return output as string;
+
+    if (!response.ok) {
+      throw new Error('Failed to generate response from Hugging Face API');
+    }
+
+    const result = await response.json();
+    return result[0]?.generated_text || '';
   }
 } 
