@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';
 import {
   Text,
@@ -14,16 +14,20 @@ import {
 } from 'react-native-paper';
 import { useClients } from '../../../contexts/ClientContext';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import { generateAIResponse, MessageType } from '../../../src/services/ai';
+import { messageService } from '../../../src/services/message.service';
 
 interface Generator {
   id: string;
   name: string;
-  client: string;
+  clientId: string;
+  clientName: string;
   prompt: string;
   frequency: string;
   isActive: boolean;
-  lastRun: Date;
+  lastRun: Date | null;
   nextRun: Date;
+  lastMessage?: string;
 }
 
 export default function GeneratorsScreen() {
@@ -36,20 +40,81 @@ export default function GeneratorsScreen() {
     frequency: 'daily',
     isActive: true,
   });
-
-  // Example generator for follow-ups
-  const generators: Generator[] = [
+  const [generators, setGenerators] = useState<Generator[]>([
     {
       id: '1',
       name: 'Car Wash Reminder',
-      client: 'John Doe',
-      prompt: 'Generate a friendly reminder about car washing services',
+      clientId: clients[0]?.id || '',
+      clientName: clients[0]?.name || 'Test Client',
+      prompt: '',
       frequency: 'weekly',
       isActive: true,
-      lastRun: new Date(),
-      nextRun: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+      lastRun: null,
+      nextRun: new Date(Date.now() + 10 * 1000),
+      lastMessage: null,
     },
-  ];
+  ]);
+
+  useEffect(() => {
+    let isRunning = false;
+    let lastCheck = Date.now();
+
+    const interval = setInterval(async () => {
+      const now = Date.now();
+      if (isRunning) return; // Skip if already running
+      
+      try {
+        isRunning = true;
+        
+        for (const generator of generators) {
+          // Only check if it's time and not already processed
+          if (generator.isActive && generator.nextRun.getTime() <= now && !generator.lastRun) {
+            console.log('Running generator:', generator.id);
+            
+            const client = clients.find(c => c.id === generator.clientId);
+            if (!client) continue;
+
+            const context = {
+              clientId: generator.clientId,
+              clientName: client.name,
+              lastService: generator.lastRun,
+              carDetails: {
+                make: client.carMake,
+                model: client.carModel,
+                color: client.carColor,
+              },
+              timeOfDay: new Date().getHours() < 12 ? 'morning' : 
+                        new Date().getHours() < 17 ? 'afternoon' : 'evening',
+              daysSinceLastWash: generator.lastRun ? 
+                Math.floor((now - generator.lastRun.getTime()) / (1000 * 60 * 60 * 24)) : 30,
+            };
+
+            const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
+            await messageService.sendMessage({
+              content: response,
+              clientIds: [generator.clientId],
+            });
+
+            // Update generator with new run time and message
+            setGenerators(prev => prev.map(g => 
+              g.id === generator.id ? {
+                ...g,
+                lastRun: new Date(now),
+                nextRun: new Date(now + 7 * 24 * 60 * 60 * 1000),
+                lastMessage: response,
+              } : g
+            ));
+          }
+        }
+      } catch (error) {
+        console.error('Failed to run generator:', error);
+      } finally {
+        isRunning = false;
+      }
+    }, 5000); // Check every 5 seconds instead of every second
+
+    return () => clearInterval(interval);
+  }, [generators, clients]);
 
   const handleCreateGenerator = async () => {
     // TODO: Implement generator creation
@@ -70,7 +135,7 @@ export default function GeneratorsScreen() {
                 <View>
                   <Text variant="titleLarge" style={styles.cardTitle}>{generator.name}</Text>
                   <Text variant="bodyMedium" style={styles.clientName}>
-                    {generator.client}
+                    {generator.clientName}
                   </Text>
                 </View>
                 <Switch
@@ -92,7 +157,7 @@ export default function GeneratorsScreen() {
                   {generator.frequency}
                 </Chip>
                 <View style={styles.runs}>
-                  <Text variant="bodySmall">Last run: {generator.lastRun.toLocaleDateString()}</Text>
+                  <Text variant="bodySmall">Last run: {generator.lastRun ? generator.lastRun.toLocaleDateString() : 'Never'}</Text>
                   <Text variant="bodySmall">Next run: {generator.nextRun.toLocaleDateString()}</Text>
                 </View>
               </View>

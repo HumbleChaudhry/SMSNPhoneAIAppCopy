@@ -8,6 +8,7 @@ export enum MessageType {
 }
 
 export interface MessageContext {
+  clientId: string;
   clientName: string;
   lastService?: Date;
   serviceType?: string;
@@ -18,6 +19,8 @@ export interface MessageContext {
     color?: string;
   };
   preferredTime?: string;
+  timeOfDay?: string;
+  daysSinceLastWash?: number;
 }
 
 const PROMPT_TEMPLATES = {
@@ -42,13 +45,8 @@ Make it sound personal and reference their specific car if available.
 Generate a friendly response to a general inquiry from ${context.clientName}.
 The message should be casual and not pushy.
 `,
-  [MessageType.WASH_REMINDER]: (context: MessageContext) => `
-Generate a friendly reminder message for ${context.clientName} about car washing services.
-${context.carDetails ? `Their car is a ${context.carDetails.color} ${context.carDetails.make} ${context.carDetails.model}.` : ''}
-Last service was on ${context.lastService?.toLocaleDateString()}.
-Make it casual and engaging, suggesting they might want to come in for a wash.
-Focus on the benefits and make it sound personal.
-`,
+  [MessageType.WASH_REMINDER]: (context: MessageContext) => 
+    `Hi ${context.clientName}! Want a clean car? It's been ${context.daysSinceLastWash} days. Book this ${context.timeOfDay} for 10% off! 🚗✨`,
   [MessageType.APPOINTMENT_CONFIRMATION]: (context: MessageContext) => `
 Generate an appointment confirmation message for ${context.clientName}.
 Appointment time: ${context.preferredTime}

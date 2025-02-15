@@ -11,11 +11,15 @@ interface SendMessageParams {
 export const messageService = {
   async sendMessage({ content, clientIds }: SendMessageParams) {
     try {
+      console.log('Sending message:', { content, clientIds });
+      // Limit content length to 160 characters (standard SMS length)
+      const limitedContent = content.slice(0, 160);
+      
       // Get current company
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error('Not authenticated');
 
-      // Get company ID from the client's company
+      // Get client details for phone number
       const { data: client, error: clientError } = await supabase
         .from('clients')
         .select('phone, company_id')
@@ -28,7 +32,7 @@ export const messageService = {
 
       // Store message as pending with company_id
       const { error: messageError } = await supabase.from('messages').insert({
-        content,
+        body: limitedContent,
         client_id: clientIds[0],
         company_id: client.company_id,
         status: 'pending',
@@ -40,7 +44,7 @@ export const messageService = {
       // Log the exact request we're about to send
       const requestData = {
         to: client.phone,
-        body: content
+        body: limitedContent
       };
       console.log('Sending to API:', requestData);
 
@@ -81,7 +85,7 @@ export const messageService = {
           .from('messages')
           .update(updateData)
           .eq('client_id', clientIds[0])
-          .eq('content', content);
+          .eq('body', limitedContent);
 
         if (updateError) {
           // Log but don't throw - message was still sent successfully
@@ -91,7 +95,13 @@ export const messageService = {
 
       return data;
     } catch (error) {
-      console.error('Error sending message:', error);
+      console.error('Message Service Error:', {
+        error,
+        errorMessage: error.message,
+        errorStack: error.stack,
+        content,
+        clientIds
+      });
       throw error;
     }
   },

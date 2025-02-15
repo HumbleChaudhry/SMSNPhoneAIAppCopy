@@ -1,6 +1,7 @@
 import { EXPO_PUBLIC_API_URL } from '@env';
-import { MessageType, MessageContext } from './messageTypes';
+import { MessageType, MessageContext, PROMPT_TEMPLATES } from './messageTypes';
 import { messageService } from '../message.service';
+import { CloudAIService } from '../../../api/ai/cloudAI';
 
 const API_URL = EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app';
 
@@ -44,28 +45,38 @@ export async function generateAIResponse(
   context?: MessageContext
 ) {
   try {
-    const response = await fetch(`${API_URL}/api/ai/generate`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        prompt,
-        messageType,
-        context,
-      }),
-    });
+    console.log('generateAIResponse called with:', { prompt, messageType, context });
+    
+    if (messageType && context) {
+      const template = PROMPT_TEMPLATES[messageType](context);
+      console.log('Generated template:', template);
 
-    if (!response.ok) {
-      const errorData = await response.json();
-      throw new Error(errorData.error || 'Failed to generate AI response');
+      const response = await fetch(`${API_URL}/api/ai/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          prompt: template,  // Just send the template as the prompt
+        }),
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(`API error: ${error.error || response.status}`);
+      }
+
+      const data = await response.json();
+      console.log('API Response:', data);
+
+      return data.response;
     }
 
-    const data = await response.json();
-    return data.response;
+    return prompt;
   } catch (error) {
-    console.error('Error generating AI response:', error);
-    throw error;
+    console.error('Message Generation Error:', error);
+    // Fallback to template if AI fails
+    return `Hi ${context?.clientName}! Time for a car wash? Book now and get 10% off! 🚗✨`;
   }
 }
 
