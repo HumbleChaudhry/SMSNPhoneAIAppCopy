@@ -10,6 +10,8 @@ export class CloudAIService {
   }
 
   async generateResponse(prompt: string) {
+    console.log('📤 Sending to Hugging Face:', { prompt: prompt.substring(0, 100) + '...' });
+    
     const response = await fetch(
       "https://api-inference.huggingface.co/models/gpt2",
       {
@@ -30,10 +32,16 @@ export class CloudAIService {
     );
 
     if (!response.ok) {
+      console.error('❌ Hugging Face Error:', await response.text());
       throw new Error('Failed to generate response from Hugging Face API');
     }
 
     const result = await response.json();
+    console.log('📥 Received from Hugging Face:', {
+      response: result[0]?.generated_text.substring(0, 100) + '...',
+      status: response.status,
+    });
+
     return result[0]?.generated_text || '';
   }
 

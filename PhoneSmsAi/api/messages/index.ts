@@ -83,6 +83,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     });
   } catch (error) {
     console.error('Error sending message:', error);
-    res.status(500).json({ error: error.message || 'Failed to send message' });
+    res.status(500).json({ 
+      error: error instanceof Error ? error.message : 'Failed to send message' 
+    });
   }
 } 
