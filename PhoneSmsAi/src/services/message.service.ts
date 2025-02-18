@@ -97,8 +97,8 @@ export const messageService = {
     } catch (error) {
       console.error('Message Service Error:', {
         error,
-        errorMessage: error.message,
-        errorStack: error.stack,
+        errorMessage: error instanceof Error ? error.message : String(error),
+        errorStack: error instanceof Error ? error.stack : undefined,
         content,
         clientIds
       });

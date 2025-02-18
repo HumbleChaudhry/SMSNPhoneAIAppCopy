@@ -46,7 +46,7 @@ Generate a friendly response to a general inquiry from ${context.clientName}.
 The message should be casual and not pushy.
 `,
   [MessageType.WASH_REMINDER]: (context: MessageContext) => 
-    `Hi ${context.clientName}! Want a clean car? It's been ${context.daysSinceLastWash} days. Book this ${context.timeOfDay} for 10% off! 🚗✨`,
+    `Generate a variation of the following message for the same client. Make it friendly and nice, but not sound generic like a robot.I want it to sound natural: Hi ${context.clientName}! Want a clean car? It's been ${context.daysSinceLastWash} days. Book this ${context.timeOfDay} for 10% off! 🚗✨`,
   [MessageType.APPOINTMENT_CONFIRMATION]: (context: MessageContext) => `
 Generate an appointment confirmation message for ${context.clientName}.
 Appointment time: ${context.preferredTime}

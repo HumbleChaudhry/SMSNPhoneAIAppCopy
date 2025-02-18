@@ -12,14 +12,14 @@ export class CloudAIService {
     this.supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
   }
 
-  async generateResponse(prompt: string, retries = 3) {
+  async generateResponse(prompt: string, retries = 3): Promise<string> {
     console.log('🔍 Starting AI Request...');
     
     try {
-      console.log('📤 Sending request to:', "https://api-inference.huggingface.co/models/distilgpt2");
+      console.log('📤 Sending request to:', "https://api-inference.huggingface.co/models/HuggingFaceH4/zephyr-7b-beta");
       
       const response = await fetch(
-        "https://api-inference.huggingface.co/models/distilgpt2",
+        "https://api-inference.huggingface.co/models/HuggingFaceH4/zephyr-7b-beta",
         {
           headers: { 
             Authorization: `Bearer ${this.huggingfaceApiKey}`,
@@ -27,15 +27,19 @@ export class CloudAIService {
           },
           method: "POST",
           body: JSON.stringify({
-            inputs: prompt,
+            inputs: `<system>You are a car wash business sending an SMS. Create a friendly message that:
+1. Starts with "Hi" or "Hello"
+2. Mentions the 10% discount
+3. Uses emojis
+4. Is direct (no questions)
+
+Original message: ${prompt}</system>
+
+<assistant>`,
             parameters: {
-              max_length: 30,
+              max_new_tokens: 100,
               temperature: 0.7,
-              top_p: 0.9,
-              do_sample: true,
-              num_return_sequences: 1,
-              return_full_text: false,
-              wait_for_model: true
+              do_sample: true
             }
           }),
         }
@@ -66,22 +70,31 @@ export class CloudAIService {
       let result;
       try {
         result = JSON.parse(responseText);
-        console.log('✅ Parsed JSON successfully');
+        console.log('Raw AI response:', result);
       } catch (e) {
         console.error('🚨 JSON Parse Error:', e, 'Text:', responseText);
         throw e;
       }
 
-      const text = result[0]?.generated_text || '';
-      const cleanText = text
-        .replace(/^[^a-zA-Z]*/, '')
-        .split(/[\n#]/)[0]
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 160);
+      const text = result[0]?.generated_text;
+      if (!text) {
+        throw new Error('Empty response from AI');
+      }
 
-      if (!cleanText) {
-        throw new Error('No valid text generated');
+      // Extract only the assistant's response after <assistant>
+      const assistantResponse = text.split('<assistant>')[1]?.trim();
+      if (!assistantResponse) {
+        throw new Error('No assistant response found');
+      }
+
+      const cleanText = assistantResponse
+        .replace(/^[^a-zA-Z]*/, '')  // Remove leading non-letters
+        .split(/[\n#]/)[0]           // Take first line, remove hashtags
+        .replace(/\s+/g, ' ')        // Normalize spaces
+        .trim();
+
+      if (cleanText.length < 10) {
+        throw new Error('Generated text too short');
       }
 
       console.log('🎯 Final cleaned text:', cleanText);
@@ -89,10 +102,10 @@ export class CloudAIService {
 
     } catch (error) {
       console.error('💥 Detailed Error:', {
-        name: error.name,
-        message: error.message,
-        stack: error.stack,
-        cause: error.cause
+        name: error instanceof Error ? error.name : undefined,
+        message: error instanceof Error ? error.message : String(error),
+        stack: error instanceof Error ? error.stack : undefined,
+        cause: error instanceof Error ? error.cause : undefined
       });
       throw error;
     }

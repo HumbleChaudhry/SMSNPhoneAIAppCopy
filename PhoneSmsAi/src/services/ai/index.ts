@@ -5,7 +5,7 @@ import { CloudAIService } from '../../../api/ai/cloudAI';
 
 const API_URL = EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app';
 
-export { MessageType } from './messageTypes';
+export { MessageType, MessageContext } from './messageTypes';
 
 export async function handleIncomingMessage(message: string, context: MessageContext) {
   try {
@@ -57,7 +57,7 @@ export async function generateAIResponse(
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          prompt: template,  // Just send the template as the prompt
+          prompt: template,
         }),
       });
 
@@ -75,8 +75,7 @@ export async function generateAIResponse(
     return prompt;
   } catch (error) {
     console.error('Message Generation Error:', error);
-    // Fallback to template if AI fails
-    return `Hi ${context?.clientName}! Time for a car wash? Book now and get 10% off! 🚗✨`;
+    throw error; // Just throw the error, no fallback!
   }
 }
 

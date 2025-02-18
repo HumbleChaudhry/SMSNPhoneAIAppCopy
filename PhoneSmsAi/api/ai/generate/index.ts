@@ -1,25 +1,28 @@
 import { NextResponse } from 'next/server';
-import { CloudAIService } from '../../ai/cloudAI';
+import { OpenAI } from 'openai';
+import { CloudAIService } from './cloudAI';
+
+const openai = new OpenAI({
+  apiKey: process.env.OPENAI_API_KEY
+});
 
 export async function POST(req: Request) {
   try {
-    const { prompt, messageType, context } = await req.json();
-    console.log('AI Generate Request:', { prompt, messageType, context });
-
-    if (!prompt) {
-      return NextResponse.json({ error: 'No prompt provided' }, { status: 400 });
+    const { prompt } = await req.json();
+    
+    // Try AI generation first
+    try {
+      const cloudAI = new CloudAIService();
+      const response = await cloudAI.generateResponse(prompt);
+      return NextResponse.json({ response, needsHuman: false });
+    } catch (error) {
+      // If AI fails validation, flag for human attention
+      return NextResponse.json({ 
+        error: 'Needs human review',
+        needsHuman: true 
+      }, { status: 422 });
     }
-
-    const cloudAI = new CloudAIService();
-    const response = await cloudAI.generateResponse(prompt);
-    console.log('AI Response:', response);
-
-    return NextResponse.json({ response });
   } catch (error) {
-    console.error('AI Generation Error:', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Unknown error' },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Server error' }, { status: 500 });
   }
 } 

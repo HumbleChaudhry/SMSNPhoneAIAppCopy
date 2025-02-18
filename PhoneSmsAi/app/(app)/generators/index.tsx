@@ -14,8 +14,18 @@ import {
 } from 'react-native-paper';
 import { useClients } from '../../../contexts/ClientContext';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
-import { generateAIResponse, MessageType } from '../../../src/services/ai';
+import { generateAIResponse, MessageType, MessageContext } from '../../../src/services/ai';
 import { messageService } from '../../../src/services/message.service';
+
+interface Client {
+  id: string;
+  name: string;
+  car?: {
+    make?: string;
+    model?: string;
+    color?: string;
+  };
+}
 
 interface Generator {
   id: string;
@@ -27,7 +37,7 @@ interface Generator {
   isActive: boolean;
   lastRun: Date | null;
   nextRun: Date;
-  lastMessage?: string;
+  lastMessage: string | null;
 }
 
 export default function GeneratorsScreen() {
@@ -74,19 +84,19 @@ export default function GeneratorsScreen() {
             const client = clients.find(c => c.id === generator.clientId);
             if (!client) continue;
 
-            const context = {
+            const context: MessageContext = {
               clientId: generator.clientId,
               clientName: client.name,
-              lastService: generator.lastRun,
+              lastService: generator.lastRun ? new Date(generator.lastRun) : undefined,
               carDetails: {
-                make: client.carMake,
-                model: client.carModel,
-                color: client.carColor,
+                make: client.car?.make,
+                model: client.car?.model,
+                color: client.car?.color,
               },
               timeOfDay: new Date().getHours() < 12 ? 'morning' : 
                         new Date().getHours() < 17 ? 'afternoon' : 'evening',
               daysSinceLastWash: generator.lastRun ? 
-                Math.floor((now - generator.lastRun.getTime()) / (1000 * 60 * 60 * 24)) : 30,
+                Math.floor((now - new Date(generator.lastRun).getTime()) / (1000 * 60 * 60 * 24)) : 30,
             };
 
             const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
@@ -178,7 +188,7 @@ export default function GeneratorsScreen() {
           onDismiss={() => setShowNewGenerator(false)}
           contentContainerStyle={styles.modal}
         >
-          {/* Modal content remains the same */}
+          <Text>Modal Content</Text>
         </Modal>
       </Portal>
     </View>
