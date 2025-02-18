@@ -39,16 +39,22 @@ export async function scheduleFollowUp(clientId: string, type: MessageType) {
   // TODO: Implement follow-up scheduling logic
 }
 
-export async function generateAIResponse(
-  prompt: string,
-  messageType?: MessageType,
-  context?: MessageContext
-) {
+export async function generateAIResponse(prompt: string, messageType: MessageType, context: MessageContext) {
   try {
     console.log('generateAIResponse called with:', { prompt, messageType, context });
     
     if (messageType && context) {
-      const template = PROMPT_TEMPLATES[messageType](context);
+      // Add uniqueness requirements to the template
+      const baseTemplate = PROMPT_TEMPLATES[messageType](context);
+      const template = `${baseTemplate}
+      
+      Additional requirements:
+      - Use different greetings each time (mix up Hi/Hey/Hello/Good ${context.timeOfDay})
+      - Use different emoji combinations
+      - Vary the message structure
+      - Make each message completely unique
+      - Do not repeat previous messages`;
+
       console.log('Generated template:', template);
 
       const response = await fetch(`${API_URL}/api/ai/generate`, {
@@ -58,6 +64,7 @@ export async function generateAIResponse(
         },
         body: JSON.stringify({
           prompt: template,
+          temperature: 0.9, // Increase randomness
         }),
       });
 
@@ -75,7 +82,7 @@ export async function generateAIResponse(
     return prompt;
   } catch (error) {
     console.error('Message Generation Error:', error);
-    throw error; // Just throw the error, no fallback!
+    throw error;
   }
 }
 

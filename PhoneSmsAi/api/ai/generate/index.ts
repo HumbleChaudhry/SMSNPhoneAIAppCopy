@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { OpenAI } from 'openai';
-import { CloudAIService } from './cloudAI';
+import { CloudAIService } from '../../../src/services/ai/cloudAI';
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY

@@ -11,6 +11,7 @@ export interface MessageContext {
   clientId: string;
   clientName: string;
   lastService?: Date;
+  last_run?: Date;
   serviceType?: string;
   previousInteractions?: string[];
   carDetails?: {
@@ -23,7 +24,7 @@ export interface MessageContext {
   daysSinceLastWash?: number;
 }
 
-const PROMPT_TEMPLATES = {
+export const PROMPT_TEMPLATES = {
   [MessageType.FOLLOW_UP]: (context: MessageContext) => `
 Generate a friendly follow-up message for ${context.clientName} about car detailing services.
 The message should be casual and not pushy. Last service was on ${context.lastService?.toLocaleDateString()}.
@@ -45,8 +46,29 @@ Make it sound personal and reference their specific car if available.
 Generate a friendly response to a general inquiry from ${context.clientName}.
 The message should be casual and not pushy.
 `,
-  [MessageType.WASH_REMINDER]: (context: MessageContext) => 
-    `Generate a variation of the following message for the same client. Make it friendly and nice, but not sound generic like a robot.I want it to sound natural: Hi ${context.clientName}! Want a clean car? It's been ${context.daysSinceLastWash} days. Book this ${context.timeOfDay} for 10% off! 🚗✨`,
+  [MessageType.WASH_REMINDER]: (context: MessageContext) => `Create a short car wash reminder SMS:
+
+Context:
+- Customer name: ${context.clientName}
+- Days since last wash: ${context.daysSinceLastWash}
+- Time of day: ${context.timeOfDay}
+- Special offer: 10% off today
+
+Requirements:
+1. Must be under 120 characters (VERY IMPORTANT - keep it short!)
+2. Must use the exact name "${context.clientName}" (no placeholders!)
+3. Must mention "10% off"
+4. Must include exactly 2 emojis (car, sparkles, water, etc)
+5. Must be friendly and personal
+6. Must include a clear call to action
+
+Bad example (too long and uses placeholders):
+"Hey [Name]! 🤗 Your car deserves a wash - it's been [X] days since your last wash! And to make it even better, today only, we're offering you a 10% discount when you use the code WASH"
+
+Good example (but create a unique one):
+"Hi ${context.clientName}! 🚗 It's been ${context.daysSinceLastWash} days - your car needs some love! Get 10% off when you stop by today ✨"
+
+Create a new, unique message that's shorter than the examples.`,
   [MessageType.APPOINTMENT_CONFIRMATION]: (context: MessageContext) => `
 Generate an appointment confirmation message for ${context.clientName}.
 Appointment time: ${context.preferredTime}
@@ -59,6 +81,4 @@ Include:
 Make it friendly and professional.
 `,
   // Add more templates as needed
-};
-
-export { PROMPT_TEMPLATES }; 
+}; 

@@ -16,15 +16,17 @@ import { useClients } from '../../../contexts/ClientContext';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { generateAIResponse, MessageType, MessageContext } from '../../../src/services/ai';
 import { messageService } from '../../../src/services/message.service';
+import { supabase } from '../../../lib/supabase';
 
-interface Client {
+type Client = {
   id: string;
   name: string;
-  car?: {
+  car: {
     make?: string;
     model?: string;
     color?: string;
   };
+  company_id: string;
 }
 
 interface Generator {
@@ -32,16 +34,18 @@ interface Generator {
   name: string;
   clientId: string;
   clientName: string;
-  prompt: string;
-  frequency: string;
-  isActive: boolean;
-  lastRun: Date | null;
-  nextRun: Date;
-  lastMessage: string | null;
+  type: string;
+  settings: {
+    template: string;
+  };
+  company_id: string;
+  last_run?: Date | null;
+  last_message?: string | null;
 }
 
 export default function GeneratorsScreen() {
-  const { clients } = useClients();
+  const { clients: rawClients } = useClients();
+  const clients = rawClients as unknown as Client[];
   const [showNewGenerator, setShowNewGenerator] = useState(false);
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
   const [formData, setFormData] = useState({
@@ -52,87 +56,69 @@ export default function GeneratorsScreen() {
   });
   const [generators, setGenerators] = useState<Generator[]>([
     {
-      id: '1',
+      id: '42e0a6c7-2b2b-4390-b18a-6bd02652a8dc',
       name: 'Car Wash Reminder',
       clientId: clients[0]?.id || '',
       clientName: clients[0]?.name || 'Test Client',
-      prompt: '',
-      frequency: 'weekly',
-      isActive: true,
-      lastRun: null,
-      nextRun: new Date(Date.now() + 10 * 1000),
-      lastMessage: null,
+      type: 'wash_reminder',
+      settings: {
+        template: 'default',
+      },
+      company_id: clients[0]?.company_id || '',
     },
   ]);
-
-  useEffect(() => {
-    let isRunning = false;
-    let lastCheck = Date.now();
-
-    const interval = setInterval(async () => {
-      const now = Date.now();
-      if (isRunning) return; // Skip if already running
-      
-      try {
-        isRunning = true;
-        
-        for (const generator of generators) {
-          // Only check if it's time and not already processed
-          if (generator.isActive && generator.nextRun.getTime() <= now && !generator.lastRun) {
-            console.log('Running generator:', generator.id);
-            
-            const client = clients.find(c => c.id === generator.clientId);
-            if (!client) continue;
-
-            const context: MessageContext = {
-              clientId: generator.clientId,
-              clientName: client.name,
-              lastService: generator.lastRun ? new Date(generator.lastRun) : undefined,
-              carDetails: {
-                make: client.car?.make,
-                model: client.car?.model,
-                color: client.car?.color,
-              },
-              timeOfDay: new Date().getHours() < 12 ? 'morning' : 
-                        new Date().getHours() < 17 ? 'afternoon' : 'evening',
-              daysSinceLastWash: generator.lastRun ? 
-                Math.floor((now - new Date(generator.lastRun).getTime()) / (1000 * 60 * 60 * 24)) : 30,
-            };
-
-            const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
-            await messageService.sendMessage({
-              content: response,
-              clientIds: [generator.clientId],
-            });
-
-            // Update generator with new run time and message
-            setGenerators(prev => prev.map(g => 
-              g.id === generator.id ? {
-                ...g,
-                lastRun: new Date(now),
-                nextRun: new Date(now + 7 * 24 * 60 * 60 * 1000),
-                lastMessage: response,
-              } : g
-            ));
-          }
-        }
-      } catch (error) {
-        console.error('Failed to run generator:', error);
-      } finally {
-        isRunning = false;
-      }
-    }, 5000); // Check every 5 seconds instead of every second
-
-    return () => clearInterval(interval);
-  }, [generators, clients]);
 
   const handleCreateGenerator = async () => {
     // TODO: Implement generator creation
     setShowNewGenerator(false);
   };
 
-  const handleToggleGenerator = async (generatorId: string, newState: boolean) => {
-    // TODO: Implement generator toggle
+  const handleSendNow = async (generator: Generator) => {
+    try {
+      const client = clients.find(c => c.id === generator.clientId);
+      if (!client) return;
+
+      const context: MessageContext = {
+        clientId: generator.clientId,
+        clientName: client.name,
+        last_run: generator.last_run ? new Date(generator.last_run) : undefined,
+        carDetails: {
+          make: client.car?.make,
+          model: client.car?.model,
+          color: client.car?.color,
+        },
+        timeOfDay: new Date().getHours() < 12 ? 'morning' : 
+                  new Date().getHours() < 17 ? 'afternoon' : 'evening',
+      };
+
+      const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
+      await messageService.sendMessage({
+        content: response,
+        clientIds: [generator.clientId],
+      });
+
+      // Update generator in Supabase
+      const { error } = await supabase
+        .from('generators')
+        .update({
+          last_run: new Date().toISOString(),
+          last_message: response,
+        })
+        .eq('id', generator.id);
+
+      if (error) throw error;
+
+      // Update local state
+      setGenerators(prev => prev.map(g => 
+        g.id === generator.id ? {
+          ...g,
+          last_run: new Date(),
+          last_message: response,
+        } : g
+      ));
+    } catch (error) {
+      console.error('Failed to send message:', error);
+    }
   };
 
   return (
@@ -148,28 +134,25 @@ export default function GeneratorsScreen() {
                     {generator.clientName}
                   </Text>
                 </View>
-                <Switch
-                  value={generator.isActive}
-                  onValueChange={(value) => handleToggleGenerator(generator.id, value)}
-                  color="#ff0000"
-                />
               </View>
 
               <Text variant="bodyMedium" style={styles.prompt}>
-                {generator.prompt}
+                {generator.type}
               </Text>
 
               <View style={styles.details}>
-                <Chip 
-                  icon="clock"
-                  style={styles.chip}
-                >
-                  {generator.frequency}
-                </Chip>
                 <View style={styles.runs}>
-                  <Text variant="bodySmall">Last run: {generator.lastRun ? generator.lastRun.toLocaleDateString() : 'Never'}</Text>
-                  <Text variant="bodySmall">Next run: {generator.nextRun.toLocaleDateString()}</Text>
+                  <Text variant="bodySmall">Last run: {generator.last_run ? generator.last_run.toLocaleDateString() : 'Never'}</Text>
                 </View>
+              </View>
+              <View style={styles.actions}>
+                <Button 
+                  mode="contained"
+                  onPress={() => handleSendNow(generator)}
+                  style={styles.sendButton}
+                >
+                  Send Now
+                </Button>
               </View>
             </Card.Content>
           </Card>
@@ -224,10 +207,6 @@ const styles = StyleSheet.create({
   details: {
     marginTop: 8,
   },
-  chip: {
-    alignSelf: 'flex-start',
-    marginBottom: 8,
-  },
   runs: {
     marginTop: 4,
   },
@@ -243,5 +222,13 @@ const styles = StyleSheet.create({
     padding: 20,
     margin: 20,
     borderRadius: 8,
+  },
+  actions: {
+    marginTop: 16,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  sendButton: {
+    backgroundColor: '#ff0000',
   },
 });

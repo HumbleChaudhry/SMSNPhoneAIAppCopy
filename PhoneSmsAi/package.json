@@ -25,6 +25,8 @@
     "expo-secure-store": "^14.0.1",
     "expo-splash-screen": "~0.29.7",
     "expo-status-bar": "~2.0.0",
+    "next": "^15.1.7",
+    "openai": "^4.85.1",
     "raw-body": "^3.0.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
@@ -43,6 +45,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
+    "@types/next": "^9.0.0",
     "@types/react": "~18.3.12",
     "@types/react-native-vector-icons": "^6.4.18",
     "@types/twilio": "^3.19.3",
