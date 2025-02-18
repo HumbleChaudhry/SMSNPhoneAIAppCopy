@@ -27,19 +27,22 @@ export class CloudAIService {
           },
           method: "POST",
           body: JSON.stringify({
-            inputs: `<system>You are a car wash business sending an SMS. Create a friendly message that:
-1. Starts with "Hi" or "Hello"
-2. Mentions the 10% discount
-3. Uses emojis
-4. Is direct (no questions)
+            inputs: `<system>You are a car wash business sending SMS reminders. Your task is to create a short, friendly message that:
+1. Must be under 120 characters
+2. Must start with "Hi" or "Hello"
+3. Must mention "10% off"
+4. Must include exactly 2 emojis
+5. Must be direct (no questions)
 
-Original message: ${prompt}</system>
+Here is the message template to follow:
+${prompt}</system>
 
-<assistant>`,
+<assistant>Hi ${prompt.includes('clientName') ? prompt.split('clientName: ')[1].split('\n')[0] : 'there'}! `,
             parameters: {
               max_new_tokens: 100,
               temperature: 0.7,
-              do_sample: true
+              do_sample: true,
+              stop: ["\n", "</assistant>"]  // Stop at newlines or end tag
             }
           }),
         }
