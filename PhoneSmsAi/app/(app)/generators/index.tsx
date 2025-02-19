@@ -41,6 +41,8 @@ interface Generator {
   company_id: string;
   last_run?: Date | null;
   last_message?: string | null;
+  clients?: { id: string; name: string }[];
+  isActive: boolean;
 }
 
 export default function GeneratorsScreen() {
@@ -65,6 +67,7 @@ export default function GeneratorsScreen() {
         template: 'default',
       },
       company_id: clients[0]?.company_id || '',
+      isActive: true,
     },
   ]);
 
@@ -131,6 +134,34 @@ export default function GeneratorsScreen() {
     }
   };
 
+  const handleToggle = (generator: Generator) => {
+    // TODO: Implement toggle logic
+  };
+
+  const removeClientFromGenerator = async (generatorId: string, clientId: string) => {
+    const { error } = await supabase
+      .from('generator_clients')
+      .delete()
+      .match({ generator_id: generatorId, client_id: clientId });
+    
+    if (error) {
+      console.error('Error removing client:', error);
+      return;
+    }
+    
+    // Update local state
+    setGenerators(prev => 
+      prev.map(g => g.id === generatorId ? {
+        ...g,
+        clients: g.clients?.filter(c => c.id !== clientId)
+      } : g)
+    );
+  };
+
+  const showAddClientModal = (generatorId: string) => {
+    // TODO: Implement add client modal
+  };
+
   return (
     <View style={styles.container}>
       <ScrollView style={styles.list}>
@@ -144,6 +175,7 @@ export default function GeneratorsScreen() {
                     {generator.clientName}
                   </Text>
                 </View>
+                <Switch value={generator.isActive} onValueChange={() => handleToggle(generator)} />
               </View>
 
               <Text variant="bodyMedium" style={styles.prompt}>
@@ -162,6 +194,22 @@ export default function GeneratorsScreen() {
                   style={styles.sendButton}
                 >
                   Send Now
+                </Button>
+              </View>
+
+              <View style={styles.clientList}>
+                <Text>Clients:</Text>
+                {generator.clients?.map(client => (
+                  <Chip key={client.id} onClose={() => removeClientFromGenerator(generator.id, client.id)}>
+                    {client.name}
+                  </Chip>
+                ))}
+                <Button 
+                  mode="outlined" 
+                  onPress={() => showAddClientModal(generator.id)}
+                  style={styles.addButton}
+                >
+                  Add Client
                 </Button>
               </View>
             </Card.Content>
@@ -240,5 +288,13 @@ const styles = StyleSheet.create({
   },
   sendButton: {
     backgroundColor: '#ff0000',
+  },
+  clientList: {
+    marginTop: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  addButton: {
+    marginLeft: 8,
   },
 });
