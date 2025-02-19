@@ -59,11 +59,27 @@ export const messageService = {
 
       if (!response.ok) {
         const errorText = await response.text();
-        console.error('API Error Response:', {
+        console.log('🔍 Detailed Twilio Response:', {
           status: response.status,
-          statusText: response.statusText,
-          body: errorText
+          headers: Object.fromEntries(response.headers.entries()),
+          body: errorText,
         });
+
+        // Parse the error properly
+        try {
+          const errorData = JSON.parse(errorText);
+          if (errorData.error?.includes('exceeded the null daily messages limit')) {
+            // Log Twilio account info
+            const twilioAccountInfo = await fetch(`${API_URL}/api/sms/account-info`);
+            const accountData = await twilioAccountInfo.json();
+            console.log('📊 Twilio Account Status:', accountData);
+            
+            throw new Error(`Message limit issue: ${JSON.stringify(errorData)}`);
+          }
+        } catch (e) {
+          console.error('Error parsing response:', e);
+        }
+        
         throw new Error(`API error: ${response.status} ${errorText}`);
       }
 
@@ -95,13 +111,9 @@ export const messageService = {
 
       return data;
     } catch (error) {
-      console.error('Message Service Error:', {
-        error,
-        errorMessage: error instanceof Error ? error.message : String(error),
-        errorStack: error instanceof Error ? error.stack : undefined,
-        content,
-        clientIds
-      });
+      // Add user-friendly error message
+      const errorMessage = error instanceof Error ? error.message : 'Failed to send message';
+      alert(errorMessage); // Show to user
       throw error;
     }
   },

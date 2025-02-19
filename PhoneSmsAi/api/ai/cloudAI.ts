@@ -13,22 +13,26 @@ export class CloudAIService {
   }
 
   private isValidMessage(text: string): boolean {
-    // Only allow letters, numbers, basic punctuation, and common emojis
-    const validPattern = /^[a-zA-Z0-9\s!.,'"?%$@()\u{1F300}-\u{1F9FF}]+$/u;
-    
-    // Must contain at least one letter
-    const hasLetters = /[a-zA-Z]/.test(text);
-    
-    // Count emojis (should be exactly 2)
+    // Count emojis (must be exactly 2)
     const emojiCount = (text.match(/[\u{1F300}-\u{1F9FF}]/gu) || []).length;
-    
-    // Must not have hashtags
-    const hasHashtags = text.includes('#');
-    
-    return validPattern.test(text) && 
-           hasLetters && 
-           emojiCount === 2 && 
-           !hasHashtags;
+    if (emojiCount !== 2) {
+      console.log('❌ Wrong number of emojis:', emojiCount);
+      return false;
+    }
+
+    // Must contain "10% off"
+    if (!text.includes('10% off')) {
+      console.log('❌ Missing 10% off mention');
+      return false;
+    }
+
+    // Must be under 120 chars
+    if (text.length > 120) {
+      console.log('❌ Message too long:', text.length);
+      return false;
+    }
+
+    return true;
   }
 
   async generateResponse(prompt: string, retries = 3): Promise<string> {
@@ -46,18 +50,17 @@ export class CloudAIService {
           },
           method: "POST",
           body: JSON.stringify({
-            inputs: `<system>Generate a short car wash SMS reminder. Requirements:
+            inputs: `<system>Generate a short car wash SMS reminder (ID: ${Date.now()}). Requirements:
 - Must be under 120 characters
 - Must start with "Hi" or "Hello"
 - Must include "${prompt.includes('clientName') ? prompt.split('clientName: ')[1].split('\n')[0] : 'there'}"
 - Must mention "10% off"
-- Must include exactly 2 emojis (🚗 💦 ✨ 💫 🌟)
+- Must include EXACTLY 2 emojis from this list: 🚗 💦 ✨
 - Must be direct and friendly
-- Do NOT include hashtags or special formatting
-- Generate a completely unique message (Seed: ${Date.now()})
-${prompt.includes('lastMessage') ? `- Must be different from: "${prompt.split('lastMessage: ')[1].split('\n')[0]}"` : ''}</system>
+- Do NOT include any additional emojis
+${prompt.includes('lastMessage') ? `- Must be completely different from previous message: "${prompt.split('lastMessage: ')[1].split('\n')[0]}"` : ''}</system>
 
-<assistant>Hi ${prompt.includes('clientName') ? prompt.split('clientName: ')[1].split('\n')[0] : 'there'}! `,
+<assistant>`,
             parameters: {
               max_new_tokens: 100,
               temperature: 0.9,
