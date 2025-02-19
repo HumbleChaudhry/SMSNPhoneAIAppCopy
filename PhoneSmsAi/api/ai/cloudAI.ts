@@ -12,14 +12,33 @@ export class CloudAIService {
     this.supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
   }
 
+  private isValidMessage(text: string): boolean {
+    // Only allow letters, numbers, basic punctuation, and common emojis
+    const validPattern = /^[a-zA-Z0-9\s!.,'"?%$@()\u{1F300}-\u{1F9FF}]+$/u;
+    
+    // Must contain at least one letter
+    const hasLetters = /[a-zA-Z]/.test(text);
+    
+    // Count emojis (should be exactly 2)
+    const emojiCount = (text.match(/[\u{1F300}-\u{1F9FF}]/gu) || []).length;
+    
+    // Must not have hashtags
+    const hasHashtags = text.includes('#');
+    
+    return validPattern.test(text) && 
+           hasLetters && 
+           emojiCount === 2 && 
+           !hasHashtags;
+  }
+
   async generateResponse(prompt: string, retries = 3): Promise<string> {
     console.log('🔍 Starting AI Request...');
     
     try {
-      console.log('📤 Sending request to:', "https://api-inference.huggingface.co/models/HuggingFaceH4/zephyr-7b-beta");
+      console.log('📤 Sending request to:', "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2");
       
       const response = await fetch(
-        "https://api-inference.huggingface.co/models/HuggingFaceH4/zephyr-7b-beta",
+        "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2",
         {
           headers: { 
             Authorization: `Bearer ${this.huggingfaceApiKey}`,
@@ -27,23 +46,22 @@ export class CloudAIService {
           },
           method: "POST",
           body: JSON.stringify({
-            inputs: `<system>You are a car wash business sending SMS reminders. Your task is to create a short, friendly message that:
-1. Must be under 120 characters
-2. Must start with "Hi" or "Hello"
-3. Must mention "10% off"
-4. Must include exactly 2 emojis
-5. Must be direct (no questions)
-${prompt.includes('lastMessage') ? `6. Must be completely different from the last message: "${prompt.split('lastMessage: ')[1].split('\n')[0]}"` : ''}
-
-Here is the message template to follow:
-${prompt}</system>
+            inputs: `<system>Generate a short car wash SMS reminder. Requirements:
+- Must be under 120 characters
+- Must start with "Hi" or "Hello"
+- Must include "${prompt.includes('clientName') ? prompt.split('clientName: ')[1].split('\n')[0] : 'there'}"
+- Must mention "10% off"
+- Must include exactly 2 emojis (🚗 💦 ✨ 💫 🌟)
+- Must be direct and friendly
+- Do NOT include hashtags or special formatting
+${prompt.includes('lastMessage') ? `- Must be different from: "${prompt.split('lastMessage: ')[1].split('\n')[0]}"` : ''}</system>
 
 <assistant>Hi ${prompt.includes('clientName') ? prompt.split('clientName: ')[1].split('\n')[0] : 'there'}! `,
             parameters: {
               max_new_tokens: 100,
               temperature: 0.7,
               do_sample: true,
-              stop: ["\n", "</assistant>"]  // Stop at newlines or end tag
+              stop: ["\n", "</assistant>", "#"]
             }
           }),
         }
@@ -92,16 +110,15 @@ ${prompt}</system>
       }
 
       const cleanText = assistantResponse
-        .replace(/^[^a-zA-Z]*/, '')  // Remove leading non-letters
         .split(/[\n#]/)[0]           // Take first line, remove hashtags
+        .replace(/#\w+/g, '')        // Remove any remaining hashtags
         .replace(/\s+/g, ' ')        // Normalize spaces
         .trim();
 
-      if (cleanText.length < 10) {
-        throw new Error('Generated text too short');
+      if (!cleanText || cleanText.length < 20) {
+        throw new Error('Generated text too short or empty');
       }
 
-      console.log('🎯 Final cleaned text:', cleanText);
       return cleanText;
 
     } catch (error) {
