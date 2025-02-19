@@ -54,12 +54,14 @@ export class CloudAIService {
 - Must include exactly 2 emojis (🚗 💦 ✨ 💫 🌟)
 - Must be direct and friendly
 - Do NOT include hashtags or special formatting
+- Generate a completely unique message (Seed: ${Date.now()})
 ${prompt.includes('lastMessage') ? `- Must be different from: "${prompt.split('lastMessage: ')[1].split('\n')[0]}"` : ''}</system>
 
 <assistant>Hi ${prompt.includes('clientName') ? prompt.split('clientName: ')[1].split('\n')[0] : 'there'}! `,
             parameters: {
               max_new_tokens: 100,
-              temperature: 0.7,
+              temperature: 0.9,
+              top_p: 0.9,
               do_sample: true,
               stop: ["\n", "</assistant>", "#"]
             }
