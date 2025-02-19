@@ -12,6 +12,7 @@ export interface MessageContext {
   clientName: string;
   lastService?: Date;
   last_run?: Date;
+  lastMessage?: string;
   serviceType?: string;
   previousInteractions?: string[];
   carDetails?: {
