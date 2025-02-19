@@ -33,6 +33,7 @@ export class CloudAIService {
 3. Must mention "10% off"
 4. Must include exactly 2 emojis
 5. Must be direct (no questions)
+${prompt.includes('lastMessage') ? `6. Must be completely different from the last message: "${prompt.split('lastMessage: ')[1].split('\n')[0]}"` : ''}
 
 Here is the message template to follow:
 ${prompt}</system>

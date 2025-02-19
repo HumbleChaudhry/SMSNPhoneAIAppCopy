@@ -78,6 +78,15 @@ export default function GeneratorsScreen() {
       const client = clients.find(c => c.id === generator.clientId);
       if (!client) return;
 
+      // Get last wash reminder message
+      const { data: lastMessage } = await supabase
+        .from('messages')
+        .select('body')
+        .eq('client_id', generator.clientId)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .single();
+
       const context: MessageContext = {
         clientId: generator.clientId,
         clientName: client.name,
@@ -89,6 +98,7 @@ export default function GeneratorsScreen() {
         },
         timeOfDay: new Date().getHours() < 12 ? 'morning' : 
                   new Date().getHours() < 17 ? 'afternoon' : 'evening',
+        lastMessage: lastMessage?.body
       };
 
       const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
