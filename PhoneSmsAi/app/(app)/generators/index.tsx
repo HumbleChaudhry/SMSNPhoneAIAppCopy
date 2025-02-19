@@ -115,7 +115,7 @@ export default function GeneratorsScreen() {
         const generatorsWithClients = generatorsData.map(generator => ({
           ...generator,
           clients: (generator.client_ids || [])
-            .map(id => clientsData?.find(c => c.id === id))
+            .map((id: string) => clientsData?.find(c => c.id === id))
             .filter(Boolean)
         }));
 
