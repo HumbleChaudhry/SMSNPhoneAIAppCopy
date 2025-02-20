@@ -228,9 +228,19 @@ export default function GeneratorsScreen() {
   const handleShowAddClientModal = (generatorId: string) => {
     setSelectedGenerator(generatorId);
     setShowAddClientModal(true);
-    setFilteredClients(clients.filter(c => 
-      !generators.find(g => g.id === generatorId)?.clients?.find(gc => gc.id === c.id)
-    ));
+    
+    // Get current generator's client IDs
+    const currentGenerator = generators.find(g => g.id === generatorId);
+    const existingClientIds = currentGenerator?.generator_instances?.map(i => i.client_id) || [];
+    
+    // Set filtered clients to all clients
+    setFilteredClients(clients);
+    
+    // Pre-select existing clients
+    setSelectedClients(existingClientIds);
+    
+    // Set selectAll if all clients are selected
+    setSelectAll(existingClientIds.length === clients.length);
   };
 
   const handleAddClient = async (clientId: string) => {
@@ -271,8 +281,7 @@ export default function GeneratorsScreen() {
     if (!selectedGenerator) return;
     
     const filtered = clients.filter(client => 
-      client.name.toLowerCase().includes(query.toLowerCase()) &&
-      !generators.find(g => g.id === selectedGenerator)?.clients?.find(gc => gc.id === client.id)
+      client.name.toLowerCase().includes(query.toLowerCase())
     );
     setFilteredClients(filtered);
   };
@@ -448,15 +457,18 @@ export default function GeneratorsScreen() {
   const handleAddClients = async () => {
     if (!selectedGenerator || selectedClients.length === 0) return;
 
-    // Filter out clients that already have instances
-    const existingClientIds = generators
-      .find(g => g.id === selectedGenerator)
-      ?.generator_instances
-      ?.map(i => i.client_id) || [];
-
+    const currentGenerator = generators.find(g => g.id === selectedGenerator);
+    const existingClientIds = currentGenerator?.generator_instances?.map(i => i.client_id) || [];
+    
+    // Only add clients that aren't already in the generator
     const newClientIds = selectedClients.filter(id => !existingClientIds.includes(id));
 
-    if (newClientIds.length === 0) return;
+    if (newClientIds.length === 0) {
+      setShowAddClientModal(false);
+      setSelectedClients([]);
+      setSelectAll(false);
+      return;
+    }
 
     const newInstances = newClientIds.map(clientId => ({
       generator_id: selectedGenerator,
