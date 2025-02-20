@@ -366,7 +366,64 @@ export default function GeneratorsScreen() {
   };
 
   const sendToAll = async (generatorId: string) => {
-    // Implementation of sending to all active clients
+    const generator = generators.find(g => g.id === generatorId);
+    if (!generator || !generator.generator_instances) return;
+
+    // Get only active instances
+    const activeInstances = generator.generator_instances.filter(instance => instance.is_active);
+    
+    try {
+      for (const instance of activeInstances) {
+        // Get client data
+        const { data: clientData } = await supabase
+          .from('clients')
+          .select('*')
+          .eq('id', instance.client_id)
+          .single();
+
+        if (!clientData) continue;
+
+        // Prepare message context
+        const context = {
+          clientId: clientData.id,
+          clientName: clientData.name,
+          last_run: instance.last_run ? new Date(instance.last_run) : undefined,
+          carDetails: clientData.car,
+          timeOfDay: new Date().getHours() < 12 ? 'morning' : 
+                    new Date().getHours() < 17 ? 'afternoon' : 'evening',
+        };
+
+        // Generate and send message
+        const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
+        await messageService.sendMessage({
+          content: response,
+          clientIds: [instance.client_id],
+        });
+
+        // Update instance last_run
+        const { error } = await supabase
+          .from('generator_instances')
+          .update({
+            last_run: new Date().toISOString(),
+          })
+          .eq('id', instance.id);
+
+        if (error) throw error;
+      }
+
+      // Update local state
+      setGenerators(prev => 
+        prev.map(g => g.id === generatorId ? {
+          ...g,
+          generator_instances: g.generator_instances?.map(instance => ({
+            ...instance,
+            last_run: instance.is_active ? new Date() : instance.last_run
+          }))
+        } : g)
+      );
+    } catch (error) {
+      console.error('Error sending messages:', error);
+    }
   };
 
   const toggleSelectAll = () => {
