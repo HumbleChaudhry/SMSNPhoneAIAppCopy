@@ -556,7 +556,7 @@ export default function GeneratorsScreen() {
                 mode="contained"
                 onPress={handleAddClients}
                 disabled={selectedClients.length === 0}
-                style={[styles.addButton, { backgroundColor: '#ff0000' }]}
+                style={[styles.addSelectedButton, { backgroundColor: '#ff0000' }]}
               >
                 Add ({selectedClients.length})
               </Button>
@@ -689,7 +689,7 @@ const styles = StyleSheet.create({
   selectAll: {
     flex: 1,
   },
-  addButton: {
+  addSelectedButton: {
     minWidth: 100,
   },
   fab: {
