@@ -12,12 +12,15 @@ import {
   List,
   Chip,
   Searchbar,
+  Checkbox,
+  IconButton,
 } from 'react-native-paper';
 import { useClients } from '../../../contexts/ClientContext';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 import { generateAIResponse, MessageType, MessageContext } from '../../../src/services/ai';
 import { messageService } from '../../../src/services/message.service';
 import { supabase } from '../../../lib/supabase';
+import { useRouter } from 'expo-router';
 
 type Client = {
   id: string;
@@ -47,10 +50,25 @@ interface Generator {
   clients?: { id: string; name: string }[];
   isActive: boolean;
   client_ids?: string[];
+  generator_instances?: GeneratorInstance[];
 }
 
 interface GeneratorClientData {
   client: {
+    id: string;
+  name: string;
+  };
+}
+
+interface GeneratorInstance {
+  id: string;
+  generator_id: string;
+  client_id: string;
+  is_active: boolean;
+  last_run?: Date;
+  frequency: string;
+  settings: Record<string, any>;
+  client?: {
     id: string;
     name: string;
   };
@@ -85,44 +103,34 @@ export default function GeneratorsScreen() {
   const [selectedGenerator, setSelectedGenerator] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filteredClients, setFilteredClients] = useState<Client[]>([]);
+  const [instances, setInstances] = useState<GeneratorInstance[]>([]);
+  const [selectAll, setSelectAll] = useState(false);
+  const [selectedClients, setSelectedClients] = useState<string[]>([]);
+  const [selectedInstances, setSelectedInstances] = useState<string[]>([]);
+  const [showSendModal, setShowSendModal] = useState(false);
+  const router = useRouter();
 
   useEffect(() => {
     const fetchGenerators = async () => {
-      // First get generators
       const { data: generatorsData, error: generatorsError } = await supabase
         .from('generators')
-        .select('*');
+        .select(`
+          *,
+          generator_instances (
+            *,
+            client:clients (
+              id,
+              name
+            )
+          )
+        `);
 
       if (generatorsError) {
         console.error('Error fetching generators:', generatorsError);
         return;
       }
 
-      // Then get all clients referenced in client_ids
-      const allClientIds = generatorsData.flatMap(g => g.client_ids || []);
-      if (allClientIds.length > 0) {
-        const { data: clientsData, error: clientsError } = await supabase
-          .from('clients')
-          .select('id, name')
-          .in('id', allClientIds);
-
-        if (clientsError) {
-          console.error('Error fetching clients:', clientsError);
-          return;
-        }
-
-        // Map clients to generators
-        const generatorsWithClients = generatorsData.map(generator => ({
-          ...generator,
-          clients: (generator.client_ids || [])
-            .map((id: string) => clientsData?.find(c => c.id === id))
-            .filter(Boolean)
-        }));
-
-        setGenerators(generatorsWithClients);
-      } else {
-        setGenerators(generatorsData);
-      }
+      setGenerators(generatorsData);
     };
 
     fetchGenerators();
@@ -196,29 +204,25 @@ export default function GeneratorsScreen() {
   };
 
   const removeClientFromGenerator = async (generatorId: string, clientId: string) => {
-    const generator = generators.find(g => g.id === generatorId);
-    if (!generator) return;
+    try {
+      const { error } = await supabase
+        .from('generator_instances')
+        .delete()
+        .eq('generator_id', generatorId)
+        .eq('client_id', clientId);
 
-    const { error } = await supabase
-      .from('generators')
-      .update({ 
-        client_ids: (generator.client_ids || []).filter(id => id !== clientId)
-      })
-      .eq('id', generatorId);
+      if (error) throw error;
 
-    if (error) {
+      // Update local state
+      setGenerators(prev => 
+        prev.map(g => g.id === generatorId ? {
+          ...g,
+          generator_instances: g.generator_instances?.filter(i => i.client_id !== clientId)
+        } : g)
+      );
+    } catch (error) {
       console.error('Error removing client:', error);
-      return;
     }
-
-    // Update local state
-    setGenerators(prev => 
-      prev.map(g => g.id === generatorId ? {
-        ...g,
-        client_ids: (g.client_ids || []).filter(id => id !== clientId),
-        clients: g.clients?.filter(c => c.id !== clientId)
-      } : g)
-    );
   };
 
   const handleShowAddClientModal = (generatorId: string) => {
@@ -273,6 +277,161 @@ export default function GeneratorsScreen() {
     setFilteredClients(filtered);
   };
 
+  const toggleInstance = async (instanceId: string) => {
+    const instance = instances.find(i => i.id === instanceId);
+    if (!instance) return;
+
+    const { error } = await supabase
+      .from('generator_instances')
+      .update({ is_active: !instance.is_active })
+      .eq('id', instanceId);
+
+    if (error) {
+      console.error('Error toggling instance:', error);
+      return;
+    }
+
+    setInstances(prev => 
+      prev.map(i => i.id === instanceId ? { ...i, is_active: !i.is_active } : i)
+    );
+  };
+
+  const updateInstanceFrequency = async (instanceId: string, frequency: string) => {
+    const { error } = await supabase
+      .from('generator_instances')
+      .update({ frequency: `${frequency} months` })
+      .eq('id', instanceId);
+
+    if (error) {
+      console.error('Error updating frequency:', error);
+      return;
+    }
+
+    setInstances(prev =>
+      prev.map(i => i.id === instanceId ? { ...i, frequency } : i)
+    );
+  };
+
+  const sendIndividual = async (instanceId: string) => {
+    const instance = instances.find(i => i.id === instanceId);
+    if (!instance) return;
+
+    try {
+      // Get client context
+      const { data: clientData } = await supabase
+        .from('clients')
+        .select('*')
+        .eq('id', instance.client_id)
+        .single();
+
+      if (!clientData) return;
+
+      // Prepare message context
+      const context = {
+        clientId: clientData.id,
+        clientName: clientData.name,
+        last_run: instance.last_run ? new Date(instance.last_run) : undefined,
+        carDetails: clientData.car,
+        timeOfDay: new Date().getHours() < 12 ? 'morning' : 
+                  new Date().getHours() < 17 ? 'afternoon' : 'evening',
+      };
+
+      // Generate and send message
+      const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
+      await messageService.sendMessage({
+        content: response,
+        clientIds: [instance.client_id],
+      });
+
+      // Update instance
+      const { error } = await supabase
+        .from('generator_instances')
+        .update({
+          last_run: new Date().toISOString(),
+        })
+        .eq('id', instanceId);
+
+      if (error) throw error;
+
+      // Update local state
+      setInstances(prev => prev.map(i => 
+        i.id === instanceId ? {
+          ...i,
+          last_run: new Date(),
+        } : i
+      ));
+    } catch (error) {
+      console.error('Error sending message:', error);
+    }
+  };
+
+  const sendToAll = async (generatorId: string) => {
+    // Implementation of sending to all active clients
+  };
+
+  const toggleSelectAll = () => {
+    setSelectAll(!selectAll);
+    if (!selectAll) {
+      // Select all filtered clients
+      setSelectedClients(filteredClients.map(c => c.id));
+    } else {
+      // Deselect all
+      setSelectedClients([]);
+    }
+  };
+
+  const toggleClient = (clientId: string) => {
+    setSelectedClients(prev =>
+      prev.includes(clientId)
+        ? prev.filter(id => id !== clientId)
+        : [...prev, clientId]
+    );
+  };
+
+  const handleAddClients = async () => {
+    if (!selectedGenerator || selectedClients.length === 0) return;
+
+    // Filter out clients that already have instances
+    const existingClientIds = generators
+      .find(g => g.id === selectedGenerator)
+      ?.generator_instances
+      ?.map(i => i.client_id) || [];
+
+    const newClientIds = selectedClients.filter(id => !existingClientIds.includes(id));
+
+    if (newClientIds.length === 0) return;
+
+    const newInstances = newClientIds.map(clientId => ({
+      generator_id: selectedGenerator,
+      client_id: clientId,
+      is_active: true,
+      frequency: '1 month',
+      settings: {},
+      company_id: generators.find(g => g.id === selectedGenerator)?.company_id
+    }));
+
+    const { data, error } = await supabase
+      .from('generator_instances')
+      .insert(newInstances)
+      .select('*, client:clients(id, name)');
+
+    if (error) {
+      console.error('Error adding clients:', error);
+      return;
+    }
+
+    setGenerators(prev => 
+      prev.map(g => g.id === selectedGenerator ? {
+        ...g,
+        generator_instances: [...(g.generator_instances || []), ...(data || [])]
+      } : g)
+    );
+
+    setShowAddClientModal(false);
+    setSelectedClients([]);
+    setSelectAll(false);
+  };
+
   return (
     <View style={styles.container}>
       <ScrollView style={styles.list}>
@@ -282,57 +441,47 @@ export default function GeneratorsScreen() {
               <View style={styles.cardHeader}>
                 <View>
                   <Text variant="titleLarge" style={styles.cardTitle}>{generator.name}</Text>
-                  <Text variant="bodyMedium" style={styles.clientName}>
-                    {generator.clientName}
-                  </Text>
+                  <Text variant="bodyMedium" style={styles.type}>{generator.type}</Text>
                 </View>
                 <Switch value={generator.isActive} onValueChange={() => handleToggle(generator)} />
               </View>
 
-              <Text variant="bodyMedium" style={styles.prompt}>
-                {generator.type}
-              </Text>
-
               <View style={styles.details}>
-                <View style={styles.runs}>
-                  <Text variant="bodySmall">Last run: {generator.last_run ? generator.last_run.toLocaleDateString() : 'Never'}</Text>
-                </View>
+                <Text variant="bodySmall">Last run: {generator.last_run ? new Date(generator.last_run).toLocaleDateString() : 'Never'}</Text>
               </View>
+
               <View style={styles.actions}>
-                <Button 
+                <Button
                   mode="contained"
-                  onPress={() => handleSendNow(generator)}
-                  style={styles.sendButton}
+                  onPress={() => sendToAll(generator.id)}
+                  style={[styles.button, { backgroundColor: '#ff0000' }]}
                 >
-                  Send Now
+                  Send to All Active
                 </Button>
               </View>
 
-              <View style={styles.clientList}>
-                <Text style={styles.clientsLabel}>Clients: </Text>
-                <View style={styles.chipRow}>
-                  {generator.clients?.slice(0, 2).map(client => (
-                    <Chip 
-                      key={client.id} 
-                      onClose={() => removeClientFromGenerator(generator.id, client.id)}
+              <View style={styles.clientSection}>
+                <Text variant="titleMedium" style={styles.sectionTitle}>Clients</Text>
+                
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
+                  {generator.generator_instances?.map(instance => (
+                    <Chip
+                      key={instance.id}
+                      onClose={() => removeClientFromGenerator(generator.id, instance.client_id)}
                       style={styles.clientChip}
+                      onPress={() => router.push(`/clients/${instance.client_id}`)}
                     >
-                      {client.name}
+                      {instance.client?.name}
                     </Chip>
                   ))}
-                  {(generator.clients?.length || 0) > 2 && (
-                    <Chip style={styles.moreChip}>
-                      +{(generator.clients?.length || 0) - 2} more
-                    </Chip>
-                  )}
-                  <MaterialCommunityIcons
-                    name="plus-circle"
-                    size={24}
-                    color="#666"
+                  
+                  <IconButton
+                    icon="plus"
+                    size={20}
                     onPress={() => handleShowAddClientModal(generator.id)}
-                    style={styles.addIcon}
+                    style={[styles.addButton, { padding: 0 }]}
                   />
-                </View>
+                </ScrollView>
               </View>
             </Card.Content>
           </Card>
@@ -361,48 +510,105 @@ export default function GeneratorsScreen() {
           onDismiss={() => {
             setShowAddClientModal(false);
             setSearchQuery('');
+            setSelectedClients([]);
           }}
           contentContainerStyle={styles.modal}
         >
-          <Searchbar
-            placeholder="Search by name, phone, or email..."
-            onChangeText={setSearchQuery}
-            value={searchQuery}
-            style={styles.searchBar}
-            autoFocus
-          />
-          <ScrollView>
-            {filteredClients.length === 0 ? (
-              <Text style={styles.noResults}>No clients found</Text>
-            ) : (
-              filteredClients.map((client) => (
-                <List.Item
-                  key={client.id}
-                  title={client.name}
-                  description={client.phone ? `${client.phone}${
-                    client.email ? ` • ${client.email}` : ''
-                  }` : ''}
-                  left={(props) => (
-                    <List.Icon
-                      {...props}
-                      icon={generators.find(g => g.id === selectedGenerator)?.clients?.find(c => c.id === client.id) 
-                        ? 'checkbox-marked' 
-                        : 'checkbox-blank-outline'}
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text variant="titleLarge">Add Clients</Text>
+              <Checkbox.Item
+                label="Select All"
+                status={selectAll ? 'checked' : 'unchecked'}
+                onPress={toggleSelectAll}
+                labelStyle={styles.selectAllLabel}
+                style={styles.selectAllCheckbox}
+              />
+            </View>
+
+            <Searchbar
+              placeholder="Search clients..."
+              onChangeText={onSearch}
+              value={searchQuery}
+              style={styles.searchBar}
+            />
+
+            <ScrollView style={styles.clientList}>
+              {filteredClients.map(client => (
+                <View key={client.id} style={styles.checkboxContainer}>
+                  <View style={styles.checkboxRow}>
+                    <Checkbox
+                      status={selectedClients.includes(client.id) ? 'checked' : 'unchecked'}
+                      onPress={() => toggleClient(client.id)}
                     />
-                  )}
+                    <View style={styles.clientInfo}>
+                      <Text style={styles.clientName}>{client.name}</Text>
+                      <Text style={styles.clientPhone}>{client.phone}</Text>
+                      <Text style={styles.clientEmail}>{client.email}</Text>
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+
+            <View style={styles.modalFooter}>
+              <Button 
+                mode="contained"
+                onPress={handleAddClients}
+                disabled={selectedClients.length === 0}
+                style={[styles.addButton, { backgroundColor: '#ff0000' }]}
+              >
+                Add ({selectedClients.length})
+              </Button>
+            </View>
+          </View>
+        </Modal>
+      </Portal>
+
+      <Portal>
+        <Modal
+          visible={showSendModal}
+          onDismiss={() => {
+            setShowSendModal(false);
+            setSelectedInstances([]);
+          }}
+          contentContainerStyle={styles.modal}
+        >
+          <View style={styles.modalContent}>
+            <Text variant="titleLarge">Select Clients to Send To</Text>
+            
+            <ScrollView style={styles.clientList}>
+              {instances.map(instance => (
+                <Checkbox.Item
+                  key={instance.id}
+                  label={instance.client?.name || ''}
+                  status={selectedInstances.includes(instance.id) ? 'checked' : 'unchecked'}
                   onPress={() => {
-                    handleAddClient(client.id);
-                    setSearchQuery('');
+                    setSelectedInstances(prev =>
+                      prev.includes(instance.id)
+                        ? prev.filter(id => id !== instance.id)
+                        : [...prev, instance.id]
+                    );
                   }}
-                  style={
-                    generators.find(g => g.id === selectedGenerator)?.clients?.find(c => c.id === client.id)
-                      ? styles.selectedItem
-                      : undefined
-                  }
                 />
-              ))
-            )}
-          </ScrollView>
+              ))}
+            </ScrollView>
+
+            <Button 
+              mode="contained"
+              onPress={async () => {
+                for (const instanceId of selectedInstances) {
+                  await sendIndividual(instanceId);
+                }
+                setShowSendModal(false);
+                setSelectedInstances([]);
+              }}
+              style={{ backgroundColor: '#ff0000' }}
+              disabled={selectedInstances.length === 0}
+            >
+              Send to Selected ({selectedInstances.length})
+            </Button>
+          </View>
         </Modal>
       </Portal>
     </View>
@@ -429,17 +635,62 @@ const styles = StyleSheet.create({
   cardTitle: {
     color: '#000',
   },
-  clientName: {
+  type: {
     color: '#666',
-  },
-  prompt: {
-    marginVertical: 8,
+    marginTop: 4,
   },
   details: {
     marginTop: 8,
   },
-  runs: {
-    marginTop: 4,
+  actions: {
+    marginTop: 16,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  button: {
+    backgroundColor: '#ff0000',
+  },
+  clientSection: {
+    marginTop: 16,
+  },
+  sectionTitle: {
+    marginBottom: 8,
+  },
+  chipScroll: {
+    flexDirection: 'row',
+  },
+  clientChip: {
+    marginRight: 8,
+  },
+  addButton: {
+    margin: 0,
+    padding: 0,
+    backgroundColor: '#f0f0f0',
+    borderRadius: 20,
+    width: 36,
+    height: 36,
+  },
+  modalTitle: {
+    marginBottom: 16,
+  },
+  clientDetails: {
+    fontSize: 12,
+    color: '#666',
+    marginTop: -8,
+    marginLeft: 52,
+    marginBottom: 8,
+  },
+  modalFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 16,
+  },
+  selectAll: {
+    flex: 1,
+  },
+  addButton: {
+    minWidth: 100,
   },
   fab: {
     position: 'absolute',
@@ -455,46 +706,52 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     maxHeight: '80%',
   },
-  actions: {
-    marginTop: 16,
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-  },
-  sendButton: {
-    backgroundColor: '#ff0000',
-  },
-  clientList: {
-    marginTop: 16,
-  },
-  clientsLabel: {
-    marginBottom: 8,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-  },
-  clientChip: {
-    marginRight: 8,
-    marginBottom: 8,
-  },
-  moreChip: {
-    marginRight: 8,
-    marginBottom: 8,
-    backgroundColor: '#f0f0f0',
-  },
-  addIcon: {
-    marginLeft: 4,
+  modalContent: {
+    padding: 20,
   },
   searchBar: {
     marginBottom: 16,
   },
-  noResults: {
-    textAlign: 'center',
-    padding: 20,
-    opacity: 0.5,
+  clientList: {
+    marginTop: 16,
   },
-  selectedItem: {
-    backgroundColor: 'rgba(0, 122, 255, 0.1)',
+  checkboxContainer: {
+    paddingLeft: 8,
+    marginBottom: 4,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  selectAllCheckbox: {
+    padding: 0,
+    margin: 0,
+  },
+  selectAllLabel: {
+    fontSize: 14,
+  },
+  checkboxRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: 8,
+  },
+  clientInfo: {
+    marginLeft: 8,
+    flex: 1,
+  },
+  clientName: {
+    fontSize: 16,
+    marginBottom: 2,
+  },
+  clientPhone: {
+    fontSize: 14,
+    color: '#666',
+    marginBottom: 2,
+  },
+  clientEmail: {
+    fontSize: 14,
+    color: '#666',
   },
 });
