@@ -415,7 +415,7 @@ export default function GeneratorsScreen() {
           .update({
             last_run: new Date().toISOString(),
           })
-          .eq('id', instance.id);
+          .eq('id', instance.id); 
 
         if (error) throw error;
       }
@@ -525,7 +525,7 @@ export default function GeneratorsScreen() {
                   onPress={() => sendToAll(generator.id)}
                   style={[styles.button, { backgroundColor: '#ff0000' }]}
                 >
-                  Send to All Active
+                  Send Now To All
                 </Button>
               </View>
 

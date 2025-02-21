@@ -164,13 +164,13 @@ export default function ClientDetailScreen() {
           icon="robot"
           onPress={() =>
             router.push({
-              pathname: '/(app)/generators',
-              params: { clientId: client.id },
+              pathname: `/clients/${client.id}/generators`,
+              params: { clientId: client.id }
             })
           }
           style={styles.actionButton}
         >
-          Create Generator
+          Manage Generators
         </Button>
       </View>
     </ScrollView>
