@@ -509,8 +509,10 @@ export default function GeneratorsScreen() {
             <Card.Content>
               <View style={styles.cardHeader}>
                 <View>
-                  <Text variant="titleLarge" style={styles.cardTitle}>{generator.name}</Text>
-                  <Text variant="bodyMedium" style={styles.type}>{generator.type}</Text>
+                  <Text variant="titleLarge">{generator.name}</Text>
+                  <Text variant="bodyMedium" style={styles.type}>
+                    {generator.type}
+                  </Text>
                 </View>
                 <Switch value={generator.isActive} onValueChange={() => handleToggle(generator)} />
               </View>
@@ -536,9 +538,8 @@ export default function GeneratorsScreen() {
                   {generator.generator_instances?.map(instance => (
                     <Chip
                       key={instance.id}
-                      onClose={() => removeClientFromGenerator(generator.id, instance.client_id)}
+                      onPress={() => router.push(`/clients/${instance.client_id}/generators/${generator.id}`)}
                       style={styles.clientChip}
-                      onPress={() => router.push(`/clients/${instance.client_id}`)}
                     >
                       {instance.client?.name}
                     </Chip>

@@ -36,6 +36,10 @@ interface GeneratorInstance {
     type: string;
     settings: Record<string, any>;
   };
+  client?: {
+    id: string;
+    name: string;
+  };
 }
 
 export default function ClientGeneratorScreen() {
@@ -61,6 +65,10 @@ export default function ClientGeneratorScreen() {
             name,
             type,
             settings
+          ),
+          client:clients (
+            id,
+            name
           )
         `)
         .eq('client_id', clientId)
@@ -190,6 +198,21 @@ export default function ClientGeneratorScreen() {
         <IconButton icon="arrow-left" onPress={() => router.back()} />
         <Text variant="headlineMedium">{instance.generator?.name}</Text>
       </View>
+
+      <Card style={styles.clientCard}>
+        <Card.Content>
+          <View style={styles.clientHeader}>
+            <Text variant="titleMedium">Client</Text>
+            <Button
+              mode="text"
+              onPress={() => router.push(`/clients/${instance.client?.id}`)}
+              icon="account"
+            >
+              {instance.client?.name}
+            </Button>
+          </View>
+        </Card.Content>
+      </Card>
 
       <Card style={styles.card}>
         <Card.Content>
@@ -340,5 +363,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#666',
     fontStyle: 'italic',
+  },
+  clientCard: {
+    margin: 16,
+  },
+  clientHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
   },
 }); 
