@@ -15,6 +15,8 @@ import {
 import { useLocalSearchParams } from 'expo-router';
 import { supabase } from '../../../lib/supabase';
 import { useClients } from '../../../contexts/ClientContext';
+import { generateAIResponse, MessageType } from '../../../src/services/ai';
+import { messageService } from '../../../src/services/message.service';
 
 // New file for editing individual generator
 interface GeneratorInstance {
