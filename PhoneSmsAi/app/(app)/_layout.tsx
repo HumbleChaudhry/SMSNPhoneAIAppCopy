@@ -1,15 +1,36 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Tabs } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CompanyHeader } from '../../src/components/CompanyHeader';
 import { useMessageStore } from '../../src/stores/MessageStore';
+import { usePathname, router } from 'expo-router';
 
 export default function AppLayout() {
+  const pathname = usePathname();
+  const lastClientsRoute = useRef<string>('/clients');
+
   // Initialize message subscription
   useEffect(() => {
     const unsubscribe = useMessageStore.getState().subscribeToMessages();
     return () => unsubscribe();
   }, []);
+
+  // Store the last clients route when navigating
+  useEffect(() => {
+    if (pathname.startsWith('/clients')) {
+      lastClientsRoute.current = pathname;
+    }
+  }, [pathname]);
+
+  const handleTabPress = (route: string) => {
+    if (pathname.startsWith(route)) {
+      // If already in clients tab, go to main clients screen
+      router.replace('/clients');
+    } else {
+      // If coming from another tab, go to last clients route
+      router.push(lastClientsRoute.current);
+    }
+  };
 
   return (
     <Tabs
@@ -57,6 +78,12 @@ export default function AppLayout() {
           tabBarIcon: ({ color }) => (
             <MaterialCommunityIcons name="account-group" size={24} color={color} />
           ),
+        }}
+        listeners={{
+          tabPress: (e) => {
+            e.preventDefault();
+            handleTabPress('/clients');
+          },
         }}
       />
       <Tabs.Screen
