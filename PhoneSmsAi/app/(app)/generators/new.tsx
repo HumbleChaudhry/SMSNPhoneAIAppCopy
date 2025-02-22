@@ -53,7 +53,7 @@ export default function NewGenerator() {
             }
           },
           company_id: company?.id,
-          is_active: formData.isActive,
+          is_active: formData.isActive
         })
         .select()
         .single();
