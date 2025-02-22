@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, ScrollView, StyleSheet } from 'react-native';
+import { View, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
 import {
   Text,
   Card,
@@ -11,11 +11,15 @@ import {
   Checkbox,
   Searchbar,
   Menu,
+  SegmentedButtons,
+  HelperText,
+  List
 } from 'react-native-paper';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, router } from 'expo-router';
 import { supabase } from '../../../lib/supabase';
 import { useClients } from '../../../contexts/ClientContext';
 import { generateAIResponse, MessageType } from '../../../src/services/ai';
+import { PROMPT_TEMPLATES } from '../../../src/services/ai/messageTypes';
 import { messageService } from '../../../src/services/message.service';
 
 // New file for editing individual generator
@@ -36,13 +40,19 @@ interface GeneratorInstance {
 interface Generator {
   id: string;
   name: string;
-  type: string;
+  prompt: string;
+  frequency: string;
+  clientId: string;
+  clientName: string;
   settings: {
     template: string;
   };
   company_id: string;
   isActive: boolean;
+  generator_instances?: GeneratorInstance[];
 }
+
+type PromptMode = 'predefined' | 'custom';
 
 export default function GeneratorDetails() {
   const { id } = useLocalSearchParams();
@@ -56,23 +66,33 @@ export default function GeneratorDetails() {
   const [groups, setGroups] = useState<{ label: string; value: string }[]>([]);
   const [generator, setGenerator] = useState<Generator | null>(null);
   const [showMenu, setShowMenu] = useState(false);
+  const [promptMode, setPromptMode] = useState<PromptMode>('predefined');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [formData, setFormData] = useState({
+    name: '',
+    messageType: MessageType.WASH_REMINDER,
+    customPrompt: '',
+    frequency: 'daily',
+    isActive: true
+  });
 
-  // Fetch generator details and instances
   useEffect(() => {
-    const fetchData = async () => {
-      // Fetch generator
-      const { data: generatorData, error: generatorError } = await supabase
+    fetchGenerator();
+  }, [id]);
+
+  const fetchGenerator = async () => {
+    try {
+      setLoading(true);
+      const { data, error } = await supabase
         .from('generators')
         .select('*')
         .eq('id', id)
         .single();
 
-      if (generatorError) {
-        console.error('Error fetching generator:', generatorError);
-        return;
-      }
+      if (error) throw error;
 
-      setGenerator(generatorData);
+      setGenerator(data);
 
       // Fetch instances with client details
       const { data: instancesData, error: instancesError } = await supabase
@@ -104,10 +124,24 @@ export default function GeneratorDetails() {
       }
 
       setGroups(groupsData.map(g => ({ label: g.name, value: g.id })));
-    };
 
-    fetchData();
-  }, [id]);
+      // Check if using predefined template
+      const isCustom = !Object.values(MessageType).includes(data.prompt as MessageType);
+      
+      setFormData({
+        name: data.name || '',
+        messageType: isCustom ? MessageType.WASH_REMINDER : data.prompt as MessageType,
+        customPrompt: isCustom ? data.prompt : '',
+        frequency: data.frequency || 'daily',
+        isActive: data.isActive ?? true
+      });
+    } catch (err) {
+      console.error('Error fetching generator:', err);
+      setError('Failed to load generator');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const toggleInstance = async (instanceId: string) => {
     const instance = instances.find(i => i.id === instanceId);
@@ -227,7 +261,7 @@ export default function GeneratorDetails() {
       };
 
       // Generate and send message
-      const response = await generateAIResponse('', generator.type as MessageType, context);
+      const response = await generateAIResponse('', generator.prompt as MessageType, context);
       await messageService.sendMessage({
         content: response,
         clientIds: [instance.client_id],
@@ -297,6 +331,38 @@ export default function GeneratorDetails() {
     client.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
     !instances.find(i => i.client_id === client.id)
   );
+
+  const handleSave = async () => {
+    try {
+      setLoading(true);
+      const { error } = await supabase
+        .from('generators')
+        .update({
+          name: formData.name,
+          prompt: promptMode === 'custom' ? formData.customPrompt : formData.messageType,
+          frequency: formData.frequency,
+          isActive: formData.isActive
+        })
+        .eq('id', id);
+
+      if (error) throw error;
+
+      router.back();
+    } catch (err) {
+      console.error('Error updating generator:', err);
+      setError('Failed to update generator');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" />
+      </View>
+    );
+  }
 
   return (
     <ScrollView>
@@ -415,6 +481,133 @@ export default function GeneratorDetails() {
           </View>
         </Modal>
       </Portal>
+
+      <Card style={styles.card}>
+        <Card.Content>
+          <TextInput
+            label="Generator Name"
+            value={formData.name}
+            onChangeText={(text) => setFormData(prev => ({ ...prev, name: text }))}
+            style={styles.input}
+            mode="outlined"
+          />
+
+          <Text variant="titleMedium" style={styles.sectionTitle}>Prompt Configuration</Text>
+          
+          <View style={styles.templateSection}>
+            <Text variant="titleMedium" style={styles.sectionTitle}>Prompt Type</Text>
+            <SegmentedButtons
+              value={promptMode}
+              onValueChange={(value: string) => setPromptMode(value as PromptMode)}
+              buttons={[
+                { value: 'predefined', label: 'Predefined Template' },
+                { value: 'custom', label: 'Custom Prompt' }
+              ]}
+              style={styles.segmentedButtons}
+            />
+
+            {promptMode === 'predefined' ? (
+              <View>
+                <Text variant="bodyMedium" style={styles.inputLabel}>Select Message Type:</Text>
+                <List.Accordion
+                  title={formData.messageType.split('_').map(word => 
+                    word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+                  ).join(' ')}
+                  style={styles.messageTypeSelector}
+                >
+                  {Object.values(MessageType).map(type => (
+                    <List.Item
+                      key={type}
+                      title={type.split('_').map(word => 
+                        word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
+                      ).join(' ')}
+                      onPress={() => {
+                        setFormData(prev => ({ ...prev, messageType: type }));
+                      }}
+                    />
+                  ))}
+                </List.Accordion>
+                
+                <Card style={styles.previewCard}>
+                  <Card.Content>
+                    <Text variant="bodySmall">Template Preview:</Text>
+                    <Text style={styles.previewText}>
+                      {PROMPT_TEMPLATES[formData.messageType] ? 
+                        PROMPT_TEMPLATES[formData.messageType]({
+                          clientName: 'Example Client',
+                          clientId: '123',
+                          timeOfDay: 'morning'
+                        })
+                        : 'Template preview not available'
+                      }
+                    </Text>
+                  </Card.Content>
+                </Card>
+              </View>
+            ) : (
+              <View style={styles.customSection}>
+                <TextInput
+                  label="Custom Prompt"
+                  value={formData.customPrompt || ''}
+                  onChangeText={(text) => 
+                    setFormData(prev => ({ ...prev, customPrompt: text }))
+                  }
+                  multiline
+                  numberOfLines={6}
+                  style={styles.promptInput}
+                  mode="outlined"
+                  placeholder="Enter your custom prompt template..."
+                />
+                <HelperText type="info">
+                  Use {'{clientName}'}, {'{timeOfDay}'}, etc. as variables in your template
+                </HelperText>
+              </View>
+            )}
+          </View>
+
+          <TextInput
+            label="Frequency"
+            value={formData.frequency}
+            onChangeText={(text) => setFormData(prev => ({ ...prev, frequency: text }))}
+            style={styles.input}
+            mode="outlined"
+            placeholder="daily, weekly, monthly..."
+          />
+
+          <View style={styles.switchRow}>
+            <Text>Active</Text>
+            <Switch
+              value={formData.isActive}
+              onValueChange={(value) => 
+                setFormData(prev => ({ ...prev, isActive: value }))
+              }
+            />
+          </View>
+
+          {error ? <HelperText type="error">{error}</HelperText> : null}
+
+          <View style={styles.actions}>
+            <Button 
+              mode="outlined" 
+              onPress={() => router.back()}
+              style={styles.button}
+            >
+              Cancel
+            </Button>
+            <Button
+              mode="contained"
+              onPress={handleSave}
+              loading={loading}
+              disabled={loading || 
+                !formData?.name?.trim() || 
+                (promptMode === 'custom' && !formData?.customPrompt?.trim())}
+              style={styles.button}
+            >
+              Save Changes
+            </Button>
+          </View>
+        </Card.Content>
+      </Card>
     </ScrollView>
   );
 }
@@ -453,5 +646,62 @@ const styles = StyleSheet.create({
   },
   groupButton: {
     marginBottom: 16,
+  },
+  card: {
+    margin: 16,
+  },
+  input: {
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  segmentedButtons: {
+    marginBottom: 16,
+  },
+  messageTypeSelector: {
+    backgroundColor: 'white',
+    marginBottom: 16,
+  },
+  inputLabel: {
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  templateSection: {
+    marginBottom: 16,
+  },
+  customSection: {
+    marginBottom: 16,
+  },
+  promptInput: {
+    marginTop: 8,
+  },
+  previewCard: {
+    marginTop: 8,
+    backgroundColor: '#f8f8f8',
+  },
+  previewText: {
+    marginTop: 8,
+    fontStyle: 'italic',
+  },
+  switchRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  actions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  button: {
+    minWidth: 100,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 }); 

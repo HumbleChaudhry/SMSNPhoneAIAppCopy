@@ -14,6 +14,8 @@ import {
   Searchbar,
   Checkbox,
   IconButton,
+  Menu,
+  Dialog,
 } from 'react-native-paper';
 import { useClients } from '../../../contexts/ClientContext';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -38,9 +40,10 @@ type Client = {
 interface Generator {
   id: string;
   name: string;
+  prompt: string;
+  frequency: string;
   clientId: string;
   clientName: string;
-  type: string;
   settings: {
     template: string;
   };
@@ -48,8 +51,8 @@ interface Generator {
   last_run?: Date | null;
   last_message?: string | null;
   clients?: { id: string; name: string }[];
-  isActive: boolean;
   client_ids?: string[];
+  isActive: boolean;
   generator_instances?: GeneratorInstance[];
 }
 
@@ -74,24 +77,42 @@ interface GeneratorInstance {
   };
 }
 
+interface GeneratorFormData {
+  name: string;
+  prompt: string;
+  frequency: string;
+  clientId: string;
+  clientName: string;
+  settings: {
+    template: string;
+  };
+  isActive: boolean;
+}
+
 export default function GeneratorsScreen() {
   const { clients: rawClients } = useClients();
   const clients = rawClients as unknown as Client[];
   const [showNewGenerator, setShowNewGenerator] = useState(false);
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
-  const [formData, setFormData] = useState({
+  const [formData, setFormData] = useState<GeneratorFormData>({
     name: '',
     prompt: '',
     frequency: 'daily',
+    clientId: clients[0]?.id || '',
+    clientName: clients[0]?.name || 'Test Client',
+    settings: {
+      template: 'default',
+    },
     isActive: true,
   });
   const [generators, setGenerators] = useState<Generator[]>([
     {
       id: '42e0a6c7-2b2b-4390-b18a-6bd02652a8dc',
       name: 'Car Wash Reminder',
+      prompt: 'default',
+      frequency: 'daily',
       clientId: clients[0]?.id || '',
       clientName: clients[0]?.name || 'Test Client',
-      type: 'wash_reminder',
       settings: {
         template: 'default',
       },
@@ -108,6 +129,8 @@ export default function GeneratorsScreen() {
   const [selectedClients, setSelectedClients] = useState<string[]>([]);
   const [selectedInstances, setSelectedInstances] = useState<string[]>([]);
   const [showSendModal, setShowSendModal] = useState(false);
+  const [selectedMenu, setSelectedMenu] = useState<string | null>(null);
+  const [generatorToDelete, setGeneratorToDelete] = useState<string | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -137,8 +160,40 @@ export default function GeneratorsScreen() {
   }, []);
 
   const handleCreateGenerator = async () => {
-    // TODO: Implement generator creation
-    setShowNewGenerator(false);
+    try {
+      const { data, error } = await supabase
+        .from('generators')
+        .insert({
+          name: formData.name,
+          prompt: formData.prompt,
+          frequency: formData.frequency,
+          clientId: formData.clientId,
+          clientName: formData.clientName,
+          settings: formData.settings,
+          company_id: clients[0]?.company_id || '',
+          isActive: true
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+
+      setGenerators(prev => [...prev, data]);
+      setShowNewGenerator(false);
+      setFormData({
+        name: '',
+        prompt: '',
+        frequency: 'daily',
+        clientId: clients[0]?.id || '',
+        clientName: clients[0]?.name || 'Test Client',
+        settings: {
+          template: 'default',
+        },
+        isActive: true,
+      });
+    } catch (err) {
+      console.error('Error creating generator:', err);
+    }
   };
 
   const handleSendNow = async (generator: Generator) => {
@@ -501,6 +556,24 @@ export default function GeneratorsScreen() {
     setSelectAll(false);
   };
 
+  const handleDeleteGenerator = async () => {
+    if (!generatorToDelete) return;
+
+    try {
+      const { error } = await supabase
+        .from('generators')
+        .delete()
+        .eq('id', generatorToDelete);
+
+      if (error) throw error;
+
+      setGenerators(prev => prev.filter(g => g.id !== generatorToDelete));
+      setGeneratorToDelete(null);
+    } catch (err) {
+      console.error('Error deleting generator:', err);
+    }
+  };
+
   return (
     <View style={styles.container}>
       <ScrollView style={styles.list}>
@@ -511,15 +584,45 @@ export default function GeneratorsScreen() {
                 <View>
                   <Text variant="titleLarge">{generator.name}</Text>
                   <Text variant="bodyMedium" style={styles.type}>
-                    {generator.type}
+                    Frequency: {generator.frequency}
                   </Text>
                 </View>
-                <Switch value={generator.isActive} onValueChange={() => handleToggle(generator)} />
+                <View style={styles.cardActions}>
+                  <Menu
+                    visible={selectedMenu === generator.id}
+                    onDismiss={() => setSelectedMenu(null)}
+                    anchor={
+                      <IconButton
+                        icon="dots-vertical"
+                        onPress={() => setSelectedMenu(generator.id)}
+                      />
+                    }
+                  >
+                    <Menu.Item
+                      title="Edit"
+                      onPress={() => {
+                        setSelectedMenu(null);
+                        router.push(`/generators/${generator.id}`);
+                      }}
+                    />
+                    <Menu.Item
+                      title="Delete"
+                      onPress={() => {
+                        setSelectedMenu(null);
+                        setGeneratorToDelete(generator.id);
+                      }}
+                    />
+                  </Menu>
+                  <Switch
+                    value={generator.isActive}
+                    onValueChange={() => handleToggle(generator)}
+                  />
+                </View>
               </View>
 
-              <View style={styles.details}>
-                <Text variant="bodySmall">Last run: {generator.last_run ? new Date(generator.last_run).toLocaleDateString() : 'Never'}</Text>
-              </View>
+              <Text variant="bodySmall" style={styles.promptPreview}>
+                Prompt: {generator.prompt ? generator.prompt.substring(0, 100) + '...' : 'No prompt set'}
+              </Text>
 
               <View style={styles.actions}>
                 <Button
@@ -570,7 +673,55 @@ export default function GeneratorsScreen() {
           onDismiss={() => setShowNewGenerator(false)}
           contentContainerStyle={styles.modal}
         >
-          <Text>Modal Content</Text>
+          <View style={styles.modalContent}>
+            <Text variant="titleLarge" style={styles.modalTitle}>Create New Generator</Text>
+            
+            <TextInput
+              label="Name"
+              value={formData.name}
+              onChangeText={(text) => setFormData(prev => ({ ...prev, name: text }))}
+              style={styles.input}
+              mode="outlined"
+            />
+
+            <TextInput
+              label="Prompt"
+              value={formData.prompt}
+              onChangeText={(text) => setFormData(prev => ({ ...prev, prompt: text }))}
+              style={styles.input}
+              mode="outlined"
+              multiline
+              numberOfLines={4}
+              placeholder="Enter your custom prompt for the AI..."
+            />
+
+            <TextInput
+              label="Frequency"
+              value={formData.frequency}
+              onChangeText={(text) => setFormData(prev => ({ ...prev, frequency: text }))}
+              style={styles.input}
+              mode="outlined"
+              placeholder="daily, weekly, monthly..."
+            />
+
+            <View style={styles.modalActions}>
+              <Button 
+                mode="outlined" 
+                onPress={() => setShowNewGenerator(false)}
+                style={styles.modalButton}
+              >
+                Cancel
+              </Button>
+              <Button 
+                mode="contained"
+                onPress={handleCreateGenerator}
+                style={styles.modalButton}
+                disabled={!formData.name.trim() || !formData.prompt.trim()}
+              >
+                Create
+              </Button>
+            </View>
+          </View>
         </Modal>
       </Portal>
 
@@ -680,6 +831,22 @@ export default function GeneratorsScreen() {
             </Button>
           </View>
         </Modal>
+      </Portal>
+
+      <Portal>
+        <Dialog
+          visible={!!generatorToDelete}
+          onDismiss={() => setGeneratorToDelete(null)}
+        >
+          <Dialog.Title>Delete Generator</Dialog.Title>
+          <Dialog.Content>
+            <Text>Are you sure you want to delete this generator?</Text>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setGeneratorToDelete(null)}>Cancel</Button>
+            <Button onPress={handleDeleteGenerator}>Delete</Button>
+          </Dialog.Actions>
+        </Dialog>
       </Portal>
     </View>
   );
@@ -823,5 +990,23 @@ const styles = StyleSheet.create({
   clientEmail: {
     fontSize: 14,
     color: '#666',
+  },
+  input: {
+    marginBottom: 16,
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  modalButton: {
+    minWidth: 100,
+  },
+  cardActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  promptPreview: {
+    marginBottom: 8,
   },
 });
