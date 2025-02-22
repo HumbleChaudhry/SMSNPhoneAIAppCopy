@@ -663,8 +663,8 @@ export default function GeneratorsScreen() {
 
       <FAB
         icon="plus"
+        onPress={() => router.push('/generators/new')}
         style={styles.fab}
-        onPress={() => setShowNewGenerator(true)}
       />
 
       <Portal>

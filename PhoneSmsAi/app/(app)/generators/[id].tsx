@@ -73,7 +73,10 @@ export default function GeneratorDetails() {
     name: '',
     messageType: MessageType.WASH_REMINDER,
     customPrompt: '',
-    frequency: 'daily',
+    frequency: {
+      count: 1,
+      unit: 'monthly'
+    },
     isActive: true
   });
 
@@ -132,7 +135,10 @@ export default function GeneratorDetails() {
         name: data.name || '',
         messageType: isCustom ? MessageType.WASH_REMINDER : data.prompt as MessageType,
         customPrompt: isCustom ? data.prompt : '',
-        frequency: data.frequency || 'daily',
+        frequency: {
+          count: data.frequency ? parseInt(data.frequency.split(' ')[0]) : 1,
+          unit: data.frequency ? data.frequency.split(' ')[1] : 'monthly'
+        },
         isActive: data.isActive ?? true
       });
     } catch (err) {
@@ -340,13 +346,18 @@ export default function GeneratorDetails() {
         .update({
           name: formData.name,
           prompt: promptMode === 'custom' ? formData.customPrompt : formData.messageType,
-          frequency: formData.frequency,
+          settings: { 
+            template: 'default',
+            frequency: {
+              count: formData.frequency.count,
+              unit: formData.frequency.unit
+            }
+          },
           isActive: formData.isActive
         })
         .eq('id', id);
 
       if (error) throw error;
-
       router.back();
     } catch (err) {
       console.error('Error updating generator:', err);
@@ -567,8 +578,17 @@ export default function GeneratorDetails() {
 
           <TextInput
             label="Frequency"
-            value={formData.frequency}
-            onChangeText={(text) => setFormData(prev => ({ ...prev, frequency: text }))}
+            value={formData.frequency.count.toString() + ' ' + formData.frequency.unit}
+            onChangeText={(text) => {
+              const [count, unit] = text.split(' ');
+              setFormData(prev => ({
+                ...prev,
+                frequency: {
+                  count: parseInt(count) || 1,
+                  unit: unit as 'daily' | 'weekly' | 'monthly' | 'yearly'
+                }
+              }));
+            }}
             style={styles.input}
             mode="outlined"
             placeholder="daily, weekly, monthly..."
