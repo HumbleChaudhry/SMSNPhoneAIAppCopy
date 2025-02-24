@@ -13,7 +13,7 @@ import {
   Menu,
   SegmentedButtons,
   HelperText,
-  List
+  List,
 } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { supabase } from '../../../lib/supabase';
@@ -54,6 +54,9 @@ interface Generator {
 
 type PromptMode = 'predefined' | 'custom';
 
+// Add a constant for the brand color
+const BRAND_COLOR = '#ff0000';
+
 export default function GeneratorDetails() {
   const { id } = useLocalSearchParams();
   const { clients } = useClients();
@@ -75,9 +78,9 @@ export default function GeneratorDetails() {
     customPrompt: '',
     frequency: {
       count: 1,
-      unit: 'monthly'
+      unit: 'monthly',
     },
-    isActive: true
+    isActive: true,
   });
 
   useEffect(() => {
@@ -100,13 +103,15 @@ export default function GeneratorDetails() {
       // Fetch instances with client details
       const { data: instancesData, error: instancesError } = await supabase
         .from('generator_instances')
-        .select(`
+        .select(
+          `
           *,
           client:clients (
             id,
             name
           )
-        `)
+        `
+        )
         .eq('generator_id', id);
 
       if (instancesError) {
@@ -126,20 +131,24 @@ export default function GeneratorDetails() {
         return;
       }
 
-      setGroups(groupsData.map(g => ({ label: g.name, value: g.id })));
+      setGroups(groupsData.map((g) => ({ label: g.name, value: g.id })));
 
       // Check if using predefined template
-      const isCustom = !Object.values(MessageType).includes(data.prompt as MessageType);
-      
+      const isCustom = !Object.values(MessageType).includes(
+        data.prompt as MessageType
+      );
+
       setFormData({
         name: data.name || '',
-        messageType: isCustom ? MessageType.WASH_REMINDER : data.prompt as MessageType,
+        messageType: isCustom
+          ? MessageType.WASH_REMINDER
+          : (data.prompt as MessageType),
         customPrompt: isCustom ? data.prompt : '',
         frequency: {
           count: data.frequency ? parseInt(data.frequency.split(' ')[0]) : 1,
-          unit: data.frequency ? data.frequency.split(' ')[1] : 'monthly'
+          unit: data.frequency ? data.frequency.split(' ')[1] : 'monthly',
         },
-        isActive: data.isActive ?? true
+        isActive: data.isActive ?? true,
       });
     } catch (err) {
       console.error('Error fetching generator:', err);
@@ -150,7 +159,7 @@ export default function GeneratorDetails() {
   };
 
   const toggleInstance = async (instanceId: string) => {
-    const instance = instances.find(i => i.id === instanceId);
+    const instance = instances.find((i) => i.id === instanceId);
     if (!instance) return;
 
     const { error } = await supabase
@@ -163,12 +172,17 @@ export default function GeneratorDetails() {
       return;
     }
 
-    setInstances(prev => 
-      prev.map(i => i.id === instanceId ? { ...i, is_active: !i.is_active } : i)
+    setInstances((prev) =>
+      prev.map((i) =>
+        i.id === instanceId ? { ...i, is_active: !i.is_active } : i
+      )
     );
   };
 
-  const updateInstanceFrequency = async (instanceId: string, frequency: string) => {
+  const updateInstanceFrequency = async (
+    instanceId: string,
+    frequency: string
+  ) => {
     const { error } = await supabase
       .from('generator_instances')
       .update({ frequency: `${frequency} months` })
@@ -179,8 +193,8 @@ export default function GeneratorDetails() {
       return;
     }
 
-    setInstances(prev =>
-      prev.map(i => i.id === instanceId ? { ...i, frequency } : i)
+    setInstances((prev) =>
+      prev.map((i) => (i.id === instanceId ? { ...i, frequency } : i))
     );
   };
 
@@ -188,13 +202,15 @@ export default function GeneratorDetails() {
     // Fetch clients from the selected group
     const { data, error } = await supabase
       .from('group_members')
-      .select(`
+      .select(
+        `
         client_id,
         clients (
           id,
           name
         )
-      `)
+      `
+      )
       .eq('group_id', groupId);
 
     if (error) {
@@ -204,28 +220,27 @@ export default function GeneratorDetails() {
 
     // Add clients from group to selected clients (if they're not already in the generator)
     const groupClientIds = data
-      .map(gm => gm.client_id)
-      .filter(clientId => !instances.find(i => i.client_id === clientId));
-    
-    setSelectedClients(prev => [...new Set([...prev, ...groupClientIds])]);
+      .map((gm) => gm.client_id)
+      .filter((clientId) => !instances.find((i) => i.client_id === clientId));
+
+    setSelectedClients((prev) => [...new Set([...prev, ...groupClientIds])]);
   };
 
   const handleAddClients = async () => {
     if (selectedClients.length === 0) return;
 
     // Create generator instances for selected clients
-    const newInstances = selectedClients.map(clientId => ({
+    const newInstances = selectedClients.map((clientId) => ({
       generator_id: id,
       client_id: clientId,
       is_active: true,
       frequency: '1 month',
-      settings: {}
+      settings: {},
     }));
 
     const { data, error } = await supabase
       .from('generator_instances')
-      .insert(newInstances)
-      .select(`
+      .insert(newInstances).select(`
         *,
         client:clients (
           id,
@@ -238,12 +253,12 @@ export default function GeneratorDetails() {
       return;
     }
 
-    setInstances(prev => [...prev, ...(data || [])]);
+    setInstances((prev) => [...prev, ...(data || [])]);
     hideModal();
   };
 
   const sendIndividual = async (instanceId: string) => {
-    const instance = instances.find(i => i.id === instanceId);
+    const instance = instances.find((i) => i.id === instanceId);
     if (!instance || !generator) return;
 
     try {
@@ -262,12 +277,20 @@ export default function GeneratorDetails() {
         clientName: clientData.name,
         last_run: instance.last_run ? new Date(instance.last_run) : undefined,
         carDetails: clientData.car,
-        timeOfDay: new Date().getHours() < 12 ? 'morning' : 
-                  new Date().getHours() < 17 ? 'afternoon' : 'evening',
+        timeOfDay:
+          new Date().getHours() < 12
+            ? 'morning'
+            : new Date().getHours() < 17
+            ? 'afternoon'
+            : 'evening',
       };
 
       // Generate and send message
-      const response = await generateAIResponse('', generator.prompt as MessageType, context);
+      const response = await generateAIResponse(
+        '',
+        generator.prompt as MessageType,
+        context
+      );
       await messageService.sendMessage({
         content: response,
         clientIds: [instance.client_id],
@@ -284,12 +307,16 @@ export default function GeneratorDetails() {
       if (error) throw error;
 
       // Update local state
-      setInstances(prev => prev.map(i => 
-        i.id === instanceId ? {
-          ...i,
-          last_run: new Date(),
-        } : i
-      ));
+      setInstances((prev) =>
+        prev.map((i) =>
+          i.id === instanceId
+            ? {
+                ...i,
+                last_run: new Date(),
+              }
+            : i
+        )
+      );
     } catch (error) {
       console.error('Error sending message:', error);
     }
@@ -298,8 +325,8 @@ export default function GeneratorDetails() {
   const sendToAll = async () => {
     if (!generator) return;
 
-    const activeInstances = instances.filter(i => i.is_active);
-    
+    const activeInstances = instances.filter((i) => i.is_active);
+
     for (const instance of activeInstances) {
       await sendIndividual(instance.id);
     }
@@ -319,23 +346,24 @@ export default function GeneratorDetails() {
   const toggleSelectAll = () => {
     setSelectAll(!selectAll);
     if (!selectAll) {
-      setSelectedClients(clients.map(c => c.id));
+      setSelectedClients(clients.map((c) => c.id));
     } else {
       setSelectedClients([]);
     }
   };
 
   const toggleClient = (clientId: string) => {
-    setSelectedClients(prev =>
+    setSelectedClients((prev) =>
       prev.includes(clientId)
-        ? prev.filter(id => id !== clientId)
+        ? prev.filter((id) => id !== clientId)
         : [...prev, clientId]
     );
   };
 
-  const filteredClients = clients.filter(client =>
-    client.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
-    !instances.find(i => i.client_id === client.id)
+  const filteredClients = clients.filter(
+    (client) =>
+      client.name.toLowerCase().includes(searchQuery.toLowerCase()) &&
+      !instances.find((i) => i.client_id === client.id)
   );
 
   const handleSave = async () => {
@@ -345,15 +373,18 @@ export default function GeneratorDetails() {
         .from('generators')
         .update({
           name: formData.name,
-          prompt: promptMode === 'custom' ? formData.customPrompt : formData.messageType,
-          settings: { 
+          prompt:
+            promptMode === 'custom'
+              ? formData.customPrompt
+              : formData.messageType,
+          settings: {
             template: 'default',
             frequency: {
               count: formData.frequency.count,
-              unit: formData.frequency.unit
-            }
+              unit: formData.frequency.unit,
+            },
           },
-          isActive: formData.isActive
+          isActive: formData.isActive,
         })
         .eq('id', id);
 
@@ -380,25 +411,27 @@ export default function GeneratorDetails() {
       <Card>
         <Card.Content>
           <Text variant="titleLarge">Clients</Text>
-          
+
           {/* Client List with Individual Settings */}
-          {instances.map(instance => (
+          {instances.map((instance) => (
             <Card key={instance.id} style={styles.instanceCard}>
               <View style={styles.instanceHeader}>
                 <Text>{instance.client?.name}</Text>
-                <Switch 
+                <Switch
                   value={instance.is_active}
                   onValueChange={() => toggleInstance(instance.id)}
                 />
               </View>
-              
+
               <View style={styles.instanceSettings}>
                 <TextInput
                   label="Frequency (months)"
                   value={instance.frequency}
-                  onChangeText={(value) => updateInstanceFrequency(instance.id, value)}
+                  onChangeText={(value) =>
+                    updateInstanceFrequency(instance.id, value)
+                  }
                 />
-                <Button 
+                <Button
                   mode="contained"
                   onPress={() => sendIndividual(instance.id)}
                 >
@@ -407,44 +440,46 @@ export default function GeneratorDetails() {
               </View>
             </Card>
           ))}
-          
+
           {/* Add Client Button */}
-          <Button 
-            mode="outlined"
-            onPress={showAddClientsModal}
-            icon="plus"
+          <Button
+            mode="contained"
+            onPress={() => setShowModal(true)}
+            style={[styles.addButton, { backgroundColor: BRAND_COLOR }]}
           >
-            Add Clients
+            Add Client
           </Button>
-          
+
           {/* Send to All Button */}
-          <Button 
+          <Button
             mode="contained"
             onPress={sendToAll}
-            style={styles.sendAllButton}
+            style={[styles.sendAllButton, { backgroundColor: BRAND_COLOR }]}
           >
-            Send to All Active
+            Send to All
           </Button>
         </Card.Content>
       </Card>
-      
+
       {/* Add Clients Modal */}
       <Portal>
         <Modal visible={showModal} onDismiss={hideModal}>
           <View style={styles.modalContent}>
-            <Button 
-              mode="outlined" 
+            <Button
+              mode="outlined"
               onPress={() => setShowMenu(true)}
               style={styles.groupButton}
             >
-              {selectedGroup ? groups.find(g => g.value === selectedGroup)?.label : 'Select Group'}
+              {selectedGroup
+                ? groups.find((g) => g.value === selectedGroup)?.label
+                : 'Select Group'}
             </Button>
             <Menu
               visible={showMenu}
               onDismiss={() => setShowMenu(false)}
               anchor={<View />}
             >
-              {groups.map(group => (
+              {groups.map((group) => (
                 <Menu.Item
                   key={group.value}
                   onPress={() => {
@@ -456,7 +491,7 @@ export default function GeneratorDetails() {
                 />
               ))}
             </Menu>
-            
+
             <Searchbar
               placeholder="Search clients..."
               onChangeText={setSearchQuery}
@@ -469,26 +504,40 @@ export default function GeneratorDetails() {
               status={selectAll ? 'checked' : 'unchecked'}
               onPress={toggleSelectAll}
             />
-            
+
             <ScrollView style={styles.clientList}>
-              {filteredClients.map(client => (
+              {filteredClients.map((client) => (
                 <Checkbox.Item
                   key={client.id}
                   label={client.name}
-                  status={selectedClients.includes(client.id) ? 'checked' : 'unchecked'}
+                  status={
+                    selectedClients.includes(client.id)
+                      ? 'checked'
+                      : 'unchecked'
+                  }
                   onPress={() => toggleClient(client.id)}
                 />
               ))}
             </ScrollView>
 
-            <Button 
-              mode="contained"
-              onPress={handleAddClients}
-              disabled={selectedClients.length === 0}
-              style={styles.addButton}
-            >
-              Add Selected Clients
-            </Button>
+            <View style={styles.modalActions}>
+              <Button
+                mode="outlined"
+                onPress={() => setShowModal(false)}
+                textColor={BRAND_COLOR}
+                buttonColor="transparent"
+              >
+                Cancel
+              </Button>
+              <Button
+                mode="contained"
+                onPress={handleAddClients}
+                disabled={selectedClients.length === 0}
+                style={{ backgroundColor: BRAND_COLOR }}
+              >
+                Add Selected Clients
+              </Button>
+            </View>
           </View>
         </Modal>
       </Portal>
@@ -498,59 +547,78 @@ export default function GeneratorDetails() {
           <TextInput
             label="Generator Name"
             value={formData.name}
-            onChangeText={(text) => setFormData(prev => ({ ...prev, name: text }))}
+            onChangeText={(text) =>
+              setFormData((prev) => ({ ...prev, name: text }))
+            }
             style={styles.input}
             mode="outlined"
           />
 
-          <Text variant="titleMedium" style={styles.sectionTitle}>Prompt Configuration</Text>
-          
+          <Text variant="titleMedium" style={styles.sectionTitle}>
+            Prompt Configuration
+          </Text>
+
           <View style={styles.templateSection}>
-            <Text variant="titleMedium" style={styles.sectionTitle}>Prompt Type</Text>
+            <Text variant="titleMedium" style={styles.sectionTitle}>
+              Prompt Type
+            </Text>
             <SegmentedButtons
               value={promptMode}
-              onValueChange={(value: string) => setPromptMode(value as PromptMode)}
+              onValueChange={(value: string) =>
+                setPromptMode(value as PromptMode)
+              }
               buttons={[
                 { value: 'predefined', label: 'Predefined Template' },
-                { value: 'custom', label: 'Custom Prompt' }
+                { value: 'custom', label: 'Custom Prompt' },
               ]}
               style={styles.segmentedButtons}
             />
 
             {promptMode === 'predefined' ? (
               <View>
-                <Text variant="bodyMedium" style={styles.inputLabel}>Select Message Type:</Text>
+                <Text variant="bodyMedium" style={styles.inputLabel}>
+                  Select Message Type:
+                </Text>
                 <List.Accordion
-                  title={formData.messageType.split('_').map(word => 
-                    word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
-                  ).join(' ')}
+                  title={formData.messageType
+                    .split('_')
+                    .map(
+                      (word) =>
+                        word.charAt(0).toUpperCase() +
+                        word.slice(1).toLowerCase()
+                    )
+                    .join(' ')}
                   style={styles.messageTypeSelector}
                 >
-                  {Object.values(MessageType).map(type => (
+                  {Object.values(MessageType).map((type) => (
                     <List.Item
                       key={type}
-                      title={type.split('_').map(word => 
-                        word.charAt(0).toUpperCase() + word.slice(1).toLowerCase()
-                      ).join(' ')}
+                      title={type
+                        .split('_')
+                        .map(
+                          (word) =>
+                            word.charAt(0).toUpperCase() +
+                            word.slice(1).toLowerCase()
+                        )
+                        .join(' ')}
                       onPress={() => {
-                        setFormData(prev => ({ ...prev, messageType: type }));
+                        setFormData((prev) => ({ ...prev, messageType: type }));
                       }}
                     />
                   ))}
                 </List.Accordion>
-                
+
                 <Card style={styles.previewCard}>
                   <Card.Content>
                     <Text variant="bodySmall">Template Preview:</Text>
                     <Text style={styles.previewText}>
-                      {PROMPT_TEMPLATES[formData.messageType] ? 
-                        PROMPT_TEMPLATES[formData.messageType]({
-                          clientName: 'Example Client',
-                          clientId: '123',
-                          timeOfDay: 'morning'
-                        })
-                        : 'Template preview not available'
-                      }
+                      {PROMPT_TEMPLATES[formData.messageType]
+                        ? PROMPT_TEMPLATES[formData.messageType]({
+                            clientName: 'Example Client',
+                            clientId: '123',
+                            timeOfDay: 'morning',
+                          })
+                        : 'Template preview not available'}
                     </Text>
                   </Card.Content>
                 </Card>
@@ -560,8 +628,8 @@ export default function GeneratorDetails() {
                 <TextInput
                   label="Custom Prompt"
                   value={formData.customPrompt || ''}
-                  onChangeText={(text) => 
-                    setFormData(prev => ({ ...prev, customPrompt: text }))
+                  onChangeText={(text) =>
+                    setFormData((prev) => ({ ...prev, customPrompt: text }))
                   }
                   multiline
                   numberOfLines={6}
@@ -570,7 +638,8 @@ export default function GeneratorDetails() {
                   placeholder="Enter your custom prompt template..."
                 />
                 <HelperText type="info">
-                  Use {'{clientName}'}, {'{timeOfDay}'}, etc. as variables in your template
+                  Use {'{clientName}'}, {'{timeOfDay}'}, etc. as variables in
+                  your template
                 </HelperText>
               </View>
             )}
@@ -578,15 +647,19 @@ export default function GeneratorDetails() {
 
           <TextInput
             label="Frequency"
-            value={formData.frequency.count.toString() + ' ' + formData.frequency.unit}
+            value={
+              formData.frequency.count.toString() +
+              ' ' +
+              formData.frequency.unit
+            }
             onChangeText={(text) => {
               const [count, unit] = text.split(' ');
-              setFormData(prev => ({
+              setFormData((prev) => ({
                 ...prev,
                 frequency: {
                   count: parseInt(count) || 1,
-                  unit: unit as 'daily' | 'weekly' | 'monthly' | 'yearly'
-                }
+                  unit: unit as 'daily' | 'weekly' | 'monthly' | 'yearly',
+                },
               }));
             }}
             style={styles.input}
@@ -598,8 +671,8 @@ export default function GeneratorDetails() {
             <Text>Active</Text>
             <Switch
               value={formData.isActive}
-              onValueChange={(value) => 
-                setFormData(prev => ({ ...prev, isActive: value }))
+              onValueChange={(value) =>
+                setFormData((prev) => ({ ...prev, isActive: value }))
               }
             />
           </View>
@@ -607,10 +680,12 @@ export default function GeneratorDetails() {
           {error ? <HelperText type="error">{error}</HelperText> : null}
 
           <View style={styles.actions}>
-            <Button 
-              mode="outlined" 
+            <Button
+              mode="outlined"
               onPress={() => router.back()}
               style={styles.button}
+              textColor={BRAND_COLOR}
+              buttonColor="transparent"
             >
               Cancel
             </Button>
@@ -618,10 +693,12 @@ export default function GeneratorDetails() {
               mode="contained"
               onPress={handleSave}
               loading={loading}
-              disabled={loading || 
-                !formData?.name?.trim() || 
-                (promptMode === 'custom' && !formData?.customPrompt?.trim())}
-              style={styles.button}
+              disabled={
+                loading ||
+                !formData?.name?.trim() ||
+                (promptMode === 'custom' && !formData?.customPrompt?.trim())
+              }
+              style={[styles.button, { backgroundColor: BRAND_COLOR }]}
             >
               Save Changes
             </Button>
@@ -724,4 +801,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-}); 
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+});
