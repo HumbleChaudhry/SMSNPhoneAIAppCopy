@@ -41,14 +41,14 @@ interface Generator {
   id: string;
   name: string;
   prompt: string;
-  frequency: string;
-  clientId: string;
-  clientName: string;
   settings: {
     template: string;
+    frequency: {
+      count: number;
+      unit: string;
+    }
   };
-  company_id: string;
-  isActive: boolean;
+  is_active: boolean;
   generator_instances?: GeneratorInstance[];
 }
 
@@ -148,7 +148,7 @@ export default function GeneratorDetails() {
           count: data.frequency ? parseInt(data.frequency.split(' ')[0]) : 1,
           unit: data.frequency ? data.frequency.split(' ')[1] : 'monthly',
         },
-        isActive: data.isActive ?? true,
+        isActive: data.is_active ?? true,
       });
     } catch (err) {
       console.error('Error fetching generator:', err);
@@ -373,18 +373,15 @@ export default function GeneratorDetails() {
         .from('generators')
         .update({
           name: formData.name,
-          prompt:
-            promptMode === 'custom'
-              ? formData.customPrompt
-              : formData.messageType,
+          prompt: promptMode === 'custom' ? formData.customPrompt : formData.messageType,
           settings: {
-            template: 'default',
+            ...generator?.settings,
             frequency: {
               count: formData.frequency.count,
-              unit: formData.frequency.unit,
-            },
+              unit: formData.frequency.unit
+            }
           },
-          isActive: formData.isActive,
+          is_active: formData.isActive
         })
         .eq('id', id);
 

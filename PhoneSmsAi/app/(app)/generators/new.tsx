@@ -28,7 +28,7 @@ export default function NewGenerator() {
     name: '',
     messageType: MessageType.WASH_REMINDER,
     customPrompt: '',
-    isActive: true,
+    is_active: true,
     frequency: {
       count: 1,
       unit: 'monthly' as FrequencyUnit
@@ -52,8 +52,7 @@ export default function NewGenerator() {
               unit: formData.frequency.unit
             }
           },
-          company_id: company?.id,
-          is_active: formData.isActive
+          is_active: formData.is_active
         })
         .select()
         .single();
