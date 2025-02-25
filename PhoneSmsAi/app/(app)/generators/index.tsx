@@ -63,6 +63,7 @@ interface GeneratorInstance {
   id: string;
   generator_id: string;
   client_id: string;
+  company_id: string;
   is_active: boolean;
   last_run?: Date;
   frequency: string;
@@ -137,20 +138,22 @@ export default function GeneratorsScreen() {
             is_active,
             generator_instances (
               id,
+              generator_id,
               client_id,
               is_active,
               settings,
               frequency,
+              company_id,
               client:clients (
                 id,
                 name
               )
             )
           `)
-          .order('created_at', { ascending: false });
+          .returns<Generator[]>();
 
         if (error) throw error;
-        setGenerators(data);
+        setGenerators(data || []);
       } catch (err) {
         console.error('Error fetching generators:', err);
         setError('Failed to load generators');
@@ -287,58 +290,87 @@ export default function GeneratorsScreen() {
   };
 
   const handleAddClients = async () => {
-    if (!selectedGenerator || selectedClients.length === 0) return;
-
     try {
-      // Get company_id from first client
-      const { data: client } = await supabase
+      console.log('=== START handleAddClients ===');
+      console.log('Initial params:', { selectedGenerator, selectedClients });
+
+      if (!selectedGenerator || selectedClients.length === 0) {
+        console.log('Missing required params, exiting');
+        return;
+      }
+
+      console.log('Fetching client company_id...');
+      const { data: client, error: clientError } = await supabase
         .from('clients')
-        .select('company_id')
+        .select('company_id, name')  // Also get name for local state
         .eq('id', selectedClients[0])
         .single();
 
-      // Create array of instances for all selected clients
+      console.log('Client query result:', { client, error: clientError });
+
+      // Create new instances
       const newInstances = selectedClients.map(clientId => ({
         generator_id: selectedGenerator,
         client_id: clientId,
+        company_id: client?.company_id,
         is_active: true,
         settings: {},
-        frequency: '1 month',
-        company_id: client?.company_id
+        frequency: '1 mon'
       }));
 
-      const { error } = await supabase
+      console.log('Created newInstances payload:', JSON.stringify(newInstances, null, 2));
+
+      // Try upsert instead of insert
+      console.log('Attempting upsert into generator_instances...');
+      const { data: upsertData, error: upsertError } = await supabase
         .from('generator_instances')
-        .insert(newInstances);
+        .upsert(newInstances);
 
-      if (error) throw error;
+      console.log('Upsert response:', { data: upsertData, error: upsertError });
 
-      // Fetch updated generator data
-      const { data: updatedGenerator } = await supabase
-        .from('generators')
-        .select(`
-          *,
-          generator_instances (
-            id,
-            client:clients (
-              id,
-              name
-            )
-          )
-        `)
-        .eq('id', selectedGenerator)
-        .single();
+      if (upsertError) throw upsertError;
 
-      setGenerators(prev => prev.map(g => 
-        g.id === selectedGenerator ? updatedGenerator : g
-      ));
+      // Update local state
+      setGenerators(prev => prev.map(g => {
+        if (g.id === selectedGenerator) {
+          return {
+            ...g,
+            generator_instances: [
+              ...(g.generator_instances || []),
+              ...selectedClients.map(clientId => ({
+                id: clientId,
+                generator_id: selectedGenerator,
+                client_id: clientId,
+                company_id: client?.company_id,
+                is_active: true,
+                settings: {},
+                frequency: '1 mon',
+                client: {
+                  id: clientId,
+                  name: clients.find(c => c.id === clientId)?.name || ''
+                }
+              }))
+            ]
+          };
+        }
+        return g;
+      }));
 
       setShowAddClientModal(false);
       setSelectedClients([]);
       setSelectAll(false);
 
     } catch (err) {
-      console.error('Error adding clients:', err);
+      // Better error handling
+      const error = err as Error;
+      console.error('DETAILED ERROR:', {
+        message: error.message,
+        name: error.name,
+        cause: error.cause
+      });
+      
+      // Add user-friendly error message
+      setError('Failed to add clients. Please try again.');
     }
   };
 
