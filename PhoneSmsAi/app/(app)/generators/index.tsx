@@ -47,6 +47,16 @@ interface Generator {
     id: string;
     name: string;
   }[];
+  generator_instances?: {
+    id: string;
+    client_id: string;
+    is_active: boolean;
+    last_run?: Date;
+    client: {
+      id: string;
+      name: string;
+    };
+  }[];
 }
 
 interface GeneratorClientData {
@@ -72,6 +82,22 @@ interface GeneratorInstance {
 }
 
 type FrequencyUnit = 'daily' | 'weekly' | 'monthly' | 'yearly';
+
+interface SupabaseGenerator {
+  id: string;
+  name: string;
+  prompt: string;
+  settings: any;
+  is_active: boolean;
+  generator_instances?: {
+    id: string;
+    client_id: string;
+    client: {
+      id: string;
+      name: string;
+    };
+  }[];
+}
 
 export default function GeneratorsScreen() {
   const { clients: rawClients } = useClients();
@@ -150,17 +176,25 @@ export default function GeneratorsScreen() {
                 name
               )
             )
-          `);
+          `)
+          .returns<SupabaseGenerator[]>();
 
         console.log('Fetch response:', { data, error });
 
         if (error) throw error;
         
-        // Transform the data to match the Generator interface
+        // Update the transformation to handle nested client data correctly
         const transformedData = (data || []).map(generator => ({
-          ...generator,
-          clients: generator.generator_instances?.map(instance => instance.client) || []
-        }));
+          id: generator.id,
+          name: generator.name,
+          prompt: generator.prompt,
+          settings: generator.settings,
+          is_active: generator.is_active,
+          clients: generator.generator_instances?.map(instance => ({
+            id: instance.client.id,
+            name: instance.client.name
+          })) || []
+        })) as Generator[];
 
         console.log('Transformed data:', transformedData);
         setGenerators(transformedData);
@@ -176,7 +210,6 @@ export default function GeneratorsScreen() {
   }, []);
 
   const onRefresh = useCallback(async () => {
-    console.log('=== Starting onRefresh ===');
     setRefreshing(true);
     try {
       const { data, error } = await supabase
@@ -195,22 +228,29 @@ export default function GeneratorsScreen() {
               name
             )
           )
-        `);
+        `)
+        .returns<SupabaseGenerator[]>();
 
       if (error) throw error;
       
-      // Transform data to match Generator interface
+      // Use same transformation as in fetchGenerators
       const transformedData = (data || []).map(generator => ({
-        ...generator,
-        clients: generator.generator_instances?.map(instance => instance.client) || []
-      }));
+        id: generator.id,
+        name: generator.name,
+        prompt: generator.prompt,
+        settings: generator.settings,
+        is_active: generator.is_active,
+        clients: generator.generator_instances?.map(instance => ({
+          id: instance.client.id,
+          name: instance.client.name
+        })) || []
+      })) as Generator[];
 
       setGenerators(transformedData);
     } catch (err) {
       console.error('Error refreshing:', err);
     } finally {
       setRefreshing(false);
-      console.log('=== Finished onRefresh ===');
     }
   }, []);
 

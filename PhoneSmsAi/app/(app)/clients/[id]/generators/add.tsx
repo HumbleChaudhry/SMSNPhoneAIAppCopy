@@ -4,10 +4,18 @@ import { Text, Card, ActivityIndicator, IconButton } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { supabase } from '../../../../../lib/supabase';
 
+interface GeneratorType {
+  id: string;
+  name: string;
+  prompt: string;
+  settings: any;
+  is_active: boolean;
+}
+
 export default function AddGeneratorScreen() {
   const { id: clientId } = useLocalSearchParams();
   const [loading, setLoading] = useState(true);
-  const [availableGenerators, setAvailableGenerators] = useState<Generator[]>([]);
+  const [availableGenerators, setAvailableGenerators] = useState<GeneratorType[]>([]);
 
   useEffect(() => {
     fetchAvailableGenerators();
@@ -31,10 +39,11 @@ export default function AddGeneratorScreen() {
             id,
             name,
             prompt,
-            settings
+            settings,
+            is_active
           `);
         if (error) throw error;
-        setAvailableGenerators(data || []);
+        setAvailableGenerators(data as GeneratorType[] || []);
         return;
       }
 
@@ -45,12 +54,13 @@ export default function AddGeneratorScreen() {
           id,
           name,
           prompt,
-          settings
+          settings,
+          is_active
         `)
         .not('id', 'in', `(${existingIds.join(',')})`);
 
       if (error) throw error;
-      setAvailableGenerators(data || []);
+      setAvailableGenerators(data as GeneratorType[] || []);
     } catch (err) {
       console.error('Error fetching available generators:', err);
     } finally {
