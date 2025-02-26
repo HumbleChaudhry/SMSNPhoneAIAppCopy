@@ -7,6 +7,9 @@ import {
   ActivityIndicator,
   IconButton,
   Switch,
+  FAB,
+  Portal,
+  Dialog,
 } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { supabase } from '../../../../../lib/supabase';
@@ -31,9 +34,33 @@ export default function ClientGeneratorsScreen() {
   const [instances, setInstances] = useState<GeneratorInstance[]>([]);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [generatorToDelete, setGeneratorToDelete] = useState<string | null>(null);
 
   useEffect(() => {
     fetchGeneratorInstances();
+
+    // Subscribe to changes
+    const subscription = supabase
+      .channel('generator_instances_changes')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'generator_instances',
+          filter: `client_id=eq.${clientId}`,
+        },
+        (payload) => {
+          console.log('Change received!', payload);
+          // Refresh the list when changes occur
+          fetchGeneratorInstances();
+        }
+      )
+      .subscribe();
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, [clientId]);
 
   const fetchGeneratorInstances = async () => {
@@ -113,6 +140,23 @@ export default function ClientGeneratorsScreen() {
     }
   }, [clientId]);
 
+  const handleDeleteInstance = async () => {
+    if (!generatorToDelete) return;
+    try {
+      const { error } = await supabase
+        .from('generator_instances')
+        .delete()
+        .eq('id', generatorToDelete);
+
+      if (error) throw error;
+      setInstances(prev => prev.filter(i => i.id !== generatorToDelete));
+    } catch (err) {
+      console.error('Error deleting instance:', err);
+    } finally {
+      setGeneratorToDelete(null);
+    }
+  };
+
   if (loading) {
     return (
       <View style={styles.centered}>
@@ -122,67 +166,84 @@ export default function ClientGeneratorsScreen() {
   }
 
   return (
-    <ScrollView 
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl 
-          refreshing={refreshing} 
-          onRefresh={onRefresh}
-          colors={['#ff0000']}
-          tintColor="#ff0000"
-          progressViewOffset={20}
-        />
-      }
-    >
-      <View style={styles.header}>
-        <IconButton icon="arrow-left" onPress={() => router.back()} />
-        <Text variant="headlineMedium">Generators</Text>
-      </View>
-
-      {instances.length === 0 ? (
-        <View style={styles.emptyState}>
-          <Text>No generators found</Text>
-          <Button
-            mode="contained"
-            onPress={() => router.push('/generators')}
-            style={styles.addButton}
-          >
-            Add Generator
-          </Button>
+    <View style={{ flex: 1 }}>
+      <ScrollView 
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl 
+            refreshing={refreshing} 
+            onRefresh={onRefresh}
+            colors={['#ff0000']}
+            tintColor="#ff0000"
+            progressViewOffset={20}
+          />
+        }
+      >
+        <View style={styles.header}>
+          <IconButton icon="arrow-left" onPress={() => router.back()} />
+          <Text variant="headlineMedium">Generators</Text>
         </View>
-      ) : (
-        instances.map((instance) => (
-          <Card
-            key={instance.id}
-            style={styles.card}
-            onPress={() => router.push(`/clients/${clientId}/generators/${instance.generator_id}`)}
-          >
-            <Card.Content>
-              <View style={styles.cardHeader}>
-                <View>
-                  <Text variant="titleLarge">{instance.generator.name}</Text>
-                  <Text variant="bodyMedium" style={styles.type}>
-                    {instance.generator.type}
-                  </Text>
-                </View>
-                <Switch
-                  value={instance.is_active}
-                  onValueChange={() => handleToggleActive(instance.id, instance.is_active)}
-                />
-              </View>
 
-              <View style={styles.details}>
-                <Text variant="bodySmall">
-                  Last run: {instance.last_run ? new Date(instance.last_run).toLocaleDateString() : 'Never'}
-                </Text>
-                <Text variant="bodySmall">Frequency: {instance.frequency}</Text>
-              </View>
-            </Card.Content>
-          </Card>
-        ))
-      )}
-    </ScrollView>
+        {instances.length === 0 ? (
+          <View style={styles.emptyState}>
+            <Text>No generators found</Text>
+          </View>
+        ) : (
+          instances.map((instance) => (
+            <Card
+              key={instance.id}
+              style={styles.card}
+              onPress={() => router.push(`/clients/${clientId}/generators/${instance.generator_id}`)}
+            >
+              <Card.Content>
+                <View style={styles.cardHeader}>
+                  <View>
+                    <Text variant="titleLarge">{instance.generator.name}</Text>
+                    <Text variant="bodyMedium" style={styles.type}>
+                      {instance.generator.type}
+                    </Text>
+                  </View>
+                  <Switch
+                    value={instance.is_active}
+                    onValueChange={() => handleToggleActive(instance.id, instance.is_active)}
+                  />
+                </View>
+
+                <View style={styles.details}>
+                  <Text variant="bodySmall">
+                    Last run: {instance.last_run ? new Date(instance.last_run).toLocaleDateString() : 'Never'}
+                  </Text>
+                  <Text variant="bodySmall">Frequency: {instance.frequency}</Text>
+                </View>
+              </Card.Content>
+            </Card>
+          ))
+        )}
+      </ScrollView>
+
+      <FAB
+        icon="plus"
+        style={styles.fab}
+        onPress={() => router.push(`/clients/${clientId}/generators/add`)}
+      />
+
+      <Portal>
+        <Dialog
+          visible={!!generatorToDelete}
+          onDismiss={() => setGeneratorToDelete(null)}
+        >
+          <Dialog.Title>Delete Generator</Dialog.Title>
+          <Dialog.Content>
+            <Text>Are you sure you want to remove this generator?</Text>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setGeneratorToDelete(null)}>Cancel</Button>
+            <Button onPress={handleDeleteInstance}>Delete</Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
+    </View>
   );
 }
 
@@ -228,6 +289,13 @@ const styles = StyleSheet.create({
   },
   addButton: {
     marginTop: 16,
+    backgroundColor: '#ff0000',
+  },
+  fab: {
+    position: 'absolute',
+    margin: 16,
+    right: 0,
+    bottom: 0,
     backgroundColor: '#ff0000',
   },
 }); 
