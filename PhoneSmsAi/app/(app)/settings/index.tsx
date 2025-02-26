@@ -25,18 +25,28 @@ export default function CompanySettingsScreen() {
           description="Update your company details"
           left={(props) => <List.Icon {...props} icon="domain" color="#ff0000" />}
           right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
+          onPress={() => router.push('/settings/company-info')}
+        />
+        <List.Item
+          title="AI Knowledge Base"
+          description="Train AI with company information"
+          left={(props) => <List.Icon {...props} icon="brain" color="#ff0000" />}
+          right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
+          onPress={() => router.push('/settings/ai-knowledge')}
         />
         <List.Item
           title="Business Hours"
           description="Set your operating hours"
           left={(props) => <List.Icon {...props} icon="clock" color="#ff0000" />}
           right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
+          onPress={() => router.push('/settings/business-hours')}
         />
         <List.Item
           title="Service Areas"
           description="Manage your service locations"
           left={(props) => <List.Icon {...props} icon="map-marker" color="#ff0000" />}
           right={(props) => <List.Icon {...props} icon="chevron-right" color="#ff0000" />}
+          onPress={() => router.push('/settings/service-areas')}
         />
       </List.Section>
 

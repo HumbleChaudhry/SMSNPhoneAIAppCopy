@@ -2,6 +2,7 @@ import { EXPO_PUBLIC_API_URL } from '@env';
 import { MessageType, MessageContext, PROMPT_TEMPLATES } from './messageTypes';
 import { messageService } from '../message.service';
 import { CloudAIService } from '../../../api/ai/cloudAI';
+import { supabase } from '../../../lib/supabase';
 
 const API_URL = EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app';
 
@@ -43,43 +44,51 @@ export async function generateAIResponse(prompt: string, messageType: MessageTyp
   try {
     console.log('generateAIResponse called with:', { prompt, messageType, context });
     
-    if (messageType && context) {
-      // Add uniqueness requirements to the template
-      const baseTemplate = PROMPT_TEMPLATES[messageType](context);
-      const template = `${baseTemplate}
+    // Fetch company knowledge
+    const { data: companyData } = await supabase
+      .from('companies')
+      .select('knowledge')
+      .eq('id', context.companyId)
+      .single();
+
+    // Enhance prompt with company context
+    const enhancedPrompt = `
+      Company Context:
+      ${companyData.knowledge.about}
+      Services: ${companyData.knowledge.services.join(', ')}
+      Policies: ${companyData.knowledge.policies}
       
-      Additional requirements:
-      - Use different greetings each time (mix up Hi/Hey/Hello/Good ${context.timeOfDay})
-      - Use different emoji combinations
-      - Vary the message structure
-      - Make each message completely unique
-      - Do not repeat previous messages`;
+      Message Context:
+      ${PROMPT_TEMPLATES[messageType](context)}
+      
+      Additional Requirements:
+      - Use company knowledge to personalize responses
+      - Stay consistent with company policies
+      - Use company terminology
+    `;
 
-      console.log('Generated template:', template);
+    console.log('Generated template:', enhancedPrompt);
 
-      const response = await fetch(`${API_URL}/api/ai/generate`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          prompt: template,
-          temperature: 0.9, // Increase randomness
-        }),
-      });
+    const response = await fetch(`${API_URL}/api/ai/generate`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        prompt: enhancedPrompt,
+        temperature: 0.9, // Increase randomness
+      }),
+    });
 
-      if (!response.ok) {
-        const error = await response.json();
-        throw new Error(`API error: ${error.error || response.status}`);
-      }
-
-      const data = await response.json();
-      console.log('API Response:', data);
-
-      return data.response;
+    if (!response.ok) {
+      const error = await response.json();
+      throw new Error(`API error: ${error.error || response.status}`);
     }
 
-    return prompt;
+    const data = await response.json();
+    console.log('API Response:', data);
+
+    return data.response;
   } catch (error) {
     console.error('Message Generation Error:', error);
     throw error;

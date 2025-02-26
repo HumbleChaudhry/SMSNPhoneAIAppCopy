@@ -39,7 +39,12 @@ export class CloudAIService {
     console.log('🔍 Starting AI Request...');
     
     try {
-      console.log('📤 Sending request to:', "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2");
+      // Get company knowledge from context if available
+      const companyContext = await this.getCompanyContext(prompt);
+      const enhancedPrompt = companyContext ? 
+        `Company Context: ${companyContext}\n\nUser Request: ${prompt}` : prompt;
+
+      console.log('📤 Sending request to "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2');
       
       const response = await fetch(
         "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2",
@@ -125,7 +130,7 @@ ${prompt.includes('lastMessage') ? `- Must be completely different from previous
       }
 
       return cleanText;
-
+      
     } catch (error) {
       console.error('💥 Detailed Error:', {
         name: error instanceof Error ? error.name : undefined,
@@ -135,6 +140,19 @@ ${prompt.includes('lastMessage') ? `- Must be completely different from previous
       });
       throw error;
     }
+  }
+
+  private async getCompanyContext(prompt: string): Promise<string | null> {
+    // TODO: Implement company knowledge retrieval from Supabase
+    return null;
+  }
+
+  private cleanResponse(text: string): string {
+    return text
+      .split(/[\n#]/)[0]
+      .replace(/#\w+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   async logInteraction(userId: string, prompt: string, response: string) {

@@ -11,6 +11,14 @@ import {
 import { useCompany } from '../../../../contexts/CompanyContext';
 import { Company, UpdateCompanyData } from '../../../../src/types';
 
+// Add a new section for AI knowledge
+interface CompanyKnowledge {
+  about: string;
+  services: string[];
+  faqs: Array<{question: string, answer: string}>;
+  policies: string;
+}
+
 export default function CompanySettingsScreen() {
   const { company, updateCompany, error } = useCompany();
   const [loading, setLoading] = useState(false);
@@ -21,6 +29,12 @@ export default function CompanySettingsScreen() {
     address: company?.address || '',
     business_hours: company?.business_hours || '',
     service_area: company?.service_area || '',
+    knowledge: company?.knowledge || {
+      about: '',
+      services: [],
+      faqs: [],
+      policies: ''
+    }
   });
   const [formError, setFormError] = useState('');
 
@@ -38,6 +52,7 @@ export default function CompanySettingsScreen() {
         address: formData.address,
         business_hours: formData.business_hours,
         service_area: formData.service_area,
+        knowledge: formData.knowledge
       });
       setShowSaveDialog(true);
     } catch (err: unknown) {
@@ -106,6 +121,34 @@ export default function CompanySettingsScreen() {
           placeholder="e.g., Greater Toronto Area"
         />
 
+        <Text variant="titleLarge" style={styles.sectionTitle}>AI Knowledge Base</Text>
+        
+        <TextInput
+          label="About Your Company"
+          value={formData.knowledge.about}
+          onChangeText={(text) => setFormData(prev => ({
+            ...prev,
+            knowledge: { ...prev.knowledge, about: text }
+          }))}
+          style={styles.input}
+          mode="outlined"
+          multiline
+          numberOfLines={4}
+        />
+
+        <TextInput
+          label="Company Policies"
+          value={formData.knowledge.policies}
+          onChangeText={(text) => setFormData(prev => ({
+            ...prev,
+            knowledge: { ...prev.knowledge, policies: text }
+          }))}
+          style={styles.input}
+          mode="outlined"
+          multiline
+          numberOfLines={4}
+        />
+
         {(formError || error) && (
           <HelperText type="error" visible={!!(formError || error)}>
             {formError || error}
@@ -119,7 +162,7 @@ export default function CompanySettingsScreen() {
           loading={loading}
           disabled={loading}
         >
-          Save Changes
+          Save Settings
         </Button>
       </View>
 
@@ -158,5 +201,8 @@ const styles = StyleSheet.create({
   },
   button: {
     marginTop: 10,
+  },
+  sectionTitle: {
+    marginBottom: 10,
   },
 });

@@ -9,6 +9,7 @@ export enum MessageType {
 
 export interface MessageContext {
   clientId: string;
+  companyId: string;
   clientName: string;
   lastService?: Date;
   last_run?: Date;
