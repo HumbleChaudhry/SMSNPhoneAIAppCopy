@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { View, ScrollView, StyleSheet } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, ScrollView, StyleSheet, RefreshControl } from 'react-native';
 import {
   Text,
   Card,
@@ -30,6 +30,7 @@ export default function ClientGeneratorsScreen() {
   const [loading, setLoading] = useState(true);
   const [instances, setInstances] = useState<GeneratorInstance[]>([]);
   const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
 
   useEffect(() => {
     fetchGeneratorInstances();
@@ -80,6 +81,38 @@ export default function ClientGeneratorsScreen() {
     }
   };
 
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const { data, error } = await supabase
+        .from('generator_instances')
+        .select(`
+          id,
+          generator_id,
+          client_id,
+          is_active,
+          settings,
+          frequency,
+          company_id,
+          generator:generators (
+            id,
+            name,
+            prompt,
+            settings
+          )
+        `)
+        .eq('client_id', clientId)
+        .returns<GeneratorInstance[]>();
+
+      if (error) throw error;
+      setInstances(data || []);
+    } catch (err) {
+      console.error('Error refreshing:', err);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [clientId]);
+
   if (loading) {
     return (
       <View style={styles.centered}>
@@ -89,7 +122,19 @@ export default function ClientGeneratorsScreen() {
   }
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView 
+      style={styles.container}
+      contentContainerStyle={styles.content}
+      refreshControl={
+        <RefreshControl 
+          refreshing={refreshing} 
+          onRefresh={onRefresh}
+          colors={['#ff0000']}
+          tintColor="#ff0000"
+          progressViewOffset={20}
+        />
+      }
+    >
       <View style={styles.header}>
         <IconButton icon="arrow-left" onPress={() => router.back()} />
         <Text variant="headlineMedium">Generators</Text>
@@ -145,6 +190,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#f5f5f5',
+  },
+  content: {
+    padding: 16,
   },
   centered: {
     flex: 1,

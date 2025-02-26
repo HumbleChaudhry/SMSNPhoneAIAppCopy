@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, ScrollView, StyleSheet } from 'react-native';
+import React, { useState, useCallback } from 'react';
+import { View, ScrollView, StyleSheet, RefreshControl } from 'react-native';
 import { Text, Card, Button, useTheme } from 'react-native-paper';
 import { useAuth } from '../../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -125,10 +125,21 @@ export default function DashboardScreen() {
   const metrics = (company?.metrics || defaultMetrics) as CompanyMetrics;
 
   // Enable real-time updates
-  useCompanyUpdates();
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await useCompanyUpdates();  // Use existing fetch hook
+    setRefreshing(false);
+  }, []);
 
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView 
+      style={styles.container}
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+      }
+    >
       <View style={styles.section}>
         <Text variant="titleMedium" style={styles.sectionTitle}>
           Quick Actions

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, StyleSheet, ScrollView, RefreshControl } from 'react-native';
 import {
   Text,
@@ -60,6 +60,12 @@ export default function ClientsScreen() {
     }
   };
 
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await refreshClients();
+    setRefreshing(false);
+  }, []);
+
   if (loading && !refreshing) {
     return (
       <View style={styles.centered}>
@@ -113,7 +119,7 @@ export default function ClientsScreen() {
       <ScrollView
         style={styles.list}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
       >
         {clients.length === 0 ? (

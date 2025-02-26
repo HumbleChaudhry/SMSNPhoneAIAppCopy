@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, StyleSheet, ScrollView, RefreshControl } from 'react-native';
 import {
   Text,
   FAB,
@@ -123,6 +123,36 @@ export default function GeneratorsScreen() {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const { data, error } = await supabase
+        .from('generator_instances')
+        .select(`
+          id,
+          generator_id,
+          client_id,
+          is_active,
+          settings,
+          frequency,
+          company_id,
+          client:clients (
+            id,
+            name
+          )
+        `);
+
+      if (error) throw error;
+      setInstances(data || []);
+    } catch (err) {
+      console.error('Error refreshing generator instances:', err);
+      setError('Failed to refresh instances');
+    } finally {
+      setRefreshing(false);
+    }
+  }, []);
 
   useEffect(() => {
     const fetchGenerators = async () => {
@@ -517,7 +547,19 @@ export default function GeneratorsScreen() {
 
   return (
     <View style={styles.container}>
-      <ScrollView style={styles.list}>
+      <ScrollView 
+        style={styles.list}
+        contentContainerStyle={styles.listContent}
+        refreshControl={
+          <RefreshControl 
+            refreshing={refreshing} 
+            onRefresh={onRefresh}
+            colors={['#ff0000']}
+            tintColor="#ff0000"
+            progressViewOffset={20}
+          />
+        }
+      >
         {generators.map((generator) => (
           <Card key={generator.id} style={styles.card}>
             <Card.Content>
@@ -605,8 +647,8 @@ export default function GeneratorsScreen() {
 
       <FAB
         icon="plus"
-        onPress={() => router.push('/generators/new')}
         style={styles.fab}
+        onPress={() => setShowNewGenerator(true)}
       />
 
       <Portal>
@@ -835,6 +877,9 @@ const styles = StyleSheet.create({
   },
   list: {
     flex: 1,
+  },
+  listContent: {
+    paddingTop: 10,
   },
   card: {
     margin: 16,
