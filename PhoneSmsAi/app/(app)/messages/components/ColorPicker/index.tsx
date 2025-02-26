@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, TouchableOpacity } from 'react-native';
+import { View, TouchableOpacity, StyleSheet } from 'react-native';
 import { Modal, Portal, Text } from 'react-native-paper';
 import { styles } from './styles';
 

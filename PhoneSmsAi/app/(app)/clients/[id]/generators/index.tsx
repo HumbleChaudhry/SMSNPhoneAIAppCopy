@@ -215,6 +215,7 @@ export default function ClientGeneratorsScreen() {
                   <Switch
                     value={instance.is_active}
                     onValueChange={() => handleToggleActive(instance.id, instance.is_active)}
+                    color="#ff0000"
                   />
                 </View>
 

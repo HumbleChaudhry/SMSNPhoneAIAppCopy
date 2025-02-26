@@ -618,6 +618,7 @@ export default function GeneratorsScreen() {
                   <Switch
                     value={generator.is_active}
                     onValueChange={() => handleToggle(generator)}
+                    color="#ff0000"
                   />
                 </View>
               </View>

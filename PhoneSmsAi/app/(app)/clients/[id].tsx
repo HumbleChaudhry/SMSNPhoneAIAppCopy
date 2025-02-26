@@ -66,10 +66,10 @@ export default function ClientDetailScreen() {
           <View style={styles.contactItem}>
             <Text variant="bodyMedium">Phone:</Text>
             <Button
-              mode="text"
-              icon="phone"
+              mode="contained"
               onPress={handleCall}
-              style={styles.contactButton}
+              style={[styles.contactButton, styles.phoneButton]}
+              icon="phone"
             >
               {client.phone}
             </Button>
@@ -78,10 +78,10 @@ export default function ClientDetailScreen() {
             <View style={styles.contactItem}>
               <Text variant="bodyMedium">Email:</Text>
               <Button
-                mode="text"
-                icon="email"
+                mode="contained"
                 onPress={handleEmail}
-                style={styles.contactButton}
+                style={[styles.contactButton, styles.emailButton]}
+                icon="email"
               >
                 {client.email}
               </Button>
@@ -237,8 +237,15 @@ const styles = StyleSheet.create({
   actionButton: {
     flex: 1,
     marginHorizontal: 4,
+    backgroundColor: '#ff0000',
   },
   backButton: {
     marginBottom: 8,
+  },
+  phoneButton: {
+    backgroundColor: '#ff0000',
+  },
+  emailButton: {
+    backgroundColor: '#ff0000',
   },
 });
