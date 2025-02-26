@@ -68,8 +68,8 @@ export default function ConfigureGeneratorScreen() {
       if (clientError) throw clientError;
       if (!client?.company_id) throw new Error('Client has no company ID');
 
-      // Then create the generator instance with company_id
-      const { error } = await supabase
+      // Create the generator instance
+      const { error: instanceError } = await supabase
         .from('generator_instances')
         .insert({
           generator_id: generatorId,
@@ -80,16 +80,10 @@ export default function ConfigureGeneratorScreen() {
           settings: config.settings
         });
 
-      if (error) throw error;
-      
-      // Show success notification
-      setShowSnackbar(true);
-      
-      // Wait a bit before navigating back
-      setTimeout(() => {
-        router.push(`/clients/${clientId}/generators`);
-      }, 1500);
+      if (instanceError) throw instanceError;
 
+      // Navigate back with success param
+      router.push(`/clients/${clientId}/generators?success=true`);
     } catch (err) {
       console.error('Error creating instance:', err);
       Alert.alert('Error', 'Failed to add generator. Please try again.');

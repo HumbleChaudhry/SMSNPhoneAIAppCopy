@@ -10,6 +10,7 @@ import {
   FAB,
   Portal,
   Dialog,
+  Snackbar,
 } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { supabase } from '../../../../../lib/supabase';
@@ -29,12 +30,20 @@ interface GeneratorInstance {
 }
 
 export default function ClientGeneratorsScreen() {
-  const { id: clientId } = useLocalSearchParams();
+  const { id: clientId, success } = useLocalSearchParams();
   const [loading, setLoading] = useState(true);
   const [instances, setInstances] = useState<GeneratorInstance[]>([]);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [generatorToDelete, setGeneratorToDelete] = useState<string | null>(null);
+  const [showSnackbar, setShowSnackbar] = useState(false);
+
+  // Show snackbar if success param exists
+  useEffect(() => {
+    if (success === 'true') {
+      setShowSnackbar(true);
+    }
+  }, [success]);
 
   useEffect(() => {
     fetchGeneratorInstances();
@@ -52,7 +61,6 @@ export default function ClientGeneratorsScreen() {
         },
         (payload) => {
           console.log('Change received!', payload);
-          // Refresh the list when changes occur
           fetchGeneratorInstances();
         }
       )
@@ -243,6 +251,19 @@ export default function ClientGeneratorsScreen() {
           </Dialog.Actions>
         </Dialog>
       </Portal>
+
+      <Snackbar
+        visible={showSnackbar}
+        onDismiss={() => setShowSnackbar(false)}
+        duration={1500}
+        style={styles.snackbar}
+        action={{
+          label: 'Dismiss',
+          onPress: () => setShowSnackbar(false),
+        }}
+      >
+        Generator added successfully!
+      </Snackbar>
     </View>
   );
 }
@@ -297,5 +318,11 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     backgroundColor: '#ff0000',
+  },
+  snackbar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
 }); 

@@ -41,15 +41,12 @@ interface Generator {
   id: string;
   name: string;
   prompt: string;
-  settings: {
-    template: string;
-    frequency: {
-      count: number;
-      unit: string;
-    }
-  };
+  settings: any;
   is_active: boolean;
-  generator_instances?: GeneratorInstance[];
+  clients: {
+    id: string;
+    name: string;
+  }[];
 }
 
 interface GeneratorClientData {
@@ -106,7 +103,7 @@ export default function GeneratorsScreen() {
         }
       },
       is_active: true,
-      generator_instances: []
+      clients: []
     },
   ]);
   const [showAddClientModal, setShowAddClientModal] = useState(false);
@@ -125,65 +122,48 @@ export default function GeneratorsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      const { data, error } = await supabase
-        .from('generator_instances')
-        .select(`
-          id,
-          generator_id,
-          client_id,
-          is_active,
-          settings,
-          frequency,
-          company_id,
-          client:clients (
-            id,
-            name
-          )
-        `);
-
-      if (error) throw error;
-      setInstances(data || []);
-    } catch (err) {
-      console.error('Error refreshing generator instances:', err);
-      setError('Failed to refresh instances');
-    } finally {
-      setRefreshing(false);
-    }
+  // Add console log for initial render
+  useEffect(() => {
+    console.log('=== GeneratorsScreen mounted ===');
+    return () => {
+      console.log('=== GeneratorsScreen unmounted ===');
+    };
   }, []);
 
   useEffect(() => {
     const fetchGenerators = async () => {
+      console.log('=== Starting fetchGenerators ===');
       try {
-        setLoading(true);
         const { data, error } = await supabase
           .from('generators')
           .select(`
-            id,
-            name,
-            prompt,
-            settings,
+            id, 
+            name, 
+            prompt, 
+            settings, 
             is_active,
             generator_instances (
               id,
-              generator_id,
               client_id,
-              is_active,
-              settings,
-              frequency,
-              company_id,
               client:clients (
                 id,
                 name
               )
             )
-          `)
-          .returns<Generator[]>();
+          `);
+
+        console.log('Fetch response:', { data, error });
 
         if (error) throw error;
-        setGenerators(data || []);
+        
+        // Transform the data to match the Generator interface
+        const transformedData = (data || []).map(generator => ({
+          ...generator,
+          clients: generator.generator_instances?.map(instance => instance.client) || []
+        }));
+
+        console.log('Transformed data:', transformedData);
+        setGenerators(transformedData);
       } catch (err) {
         console.error('Error fetching generators:', err);
         setError('Failed to load generators');
@@ -193,6 +173,45 @@ export default function GeneratorsScreen() {
     };
 
     fetchGenerators();
+  }, []);
+
+  const onRefresh = useCallback(async () => {
+    console.log('=== Starting onRefresh ===');
+    setRefreshing(true);
+    try {
+      const { data, error } = await supabase
+        .from('generators')
+        .select(`
+          id, 
+          name, 
+          prompt, 
+          settings, 
+          is_active,
+          generator_instances (
+            id,
+            client_id,
+            client:clients (
+              id,
+              name
+            )
+          )
+        `);
+
+      if (error) throw error;
+      
+      // Transform data to match Generator interface
+      const transformedData = (data || []).map(generator => ({
+        ...generator,
+        clients: generator.generator_instances?.map(instance => instance.client) || []
+      }));
+
+      setGenerators(transformedData);
+    } catch (err) {
+      console.error('Error refreshing:', err);
+    } finally {
+      setRefreshing(false);
+      console.log('=== Finished onRefresh ===');
+    }
   }, []);
 
   const handleCreateGenerator = async () => {
