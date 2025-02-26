@@ -20,6 +20,10 @@ export interface Message {
   retry_count?: number;
 }
 
+interface ErrorWithMessage {
+  message: string;
+}
+
 interface MessageStore {
   messages: any[];
   loading: boolean;
@@ -64,7 +68,8 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       });
     } catch (error) {
       console.error('Error fetching messages:', error);
-      set({ error: error.message, loading: false });
+      const message = error instanceof Error ? error.message : 'An unknown error occurred';
+      set({ error: message, loading: false });
     }
   },
 
@@ -219,7 +224,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           msg.id === messageId ? { 
             ...msg, 
             status: 'failed', 
-            error: error.message,
+            error: error instanceof Error ? error.message : 'An unknown error occurred',
             retry_count: (msg.retry_count || 0) + 1 
           } : msg
         )
