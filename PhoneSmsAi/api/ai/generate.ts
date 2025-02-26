@@ -42,7 +42,8 @@ export default async function handler(req: Request) {
   } catch (error) {
     console.error('❌ AI Error:', error);
     return new Response(JSON.stringify({ 
-      error: error instanceof Error ? error.message : 'Failed to generate response'
+      error: error instanceof Error ? error.message : 'Failed to generate response',
+      needsHuman: true 
     }), {
       status: 500,
       headers: { 'Content-Type': 'application/json' },
