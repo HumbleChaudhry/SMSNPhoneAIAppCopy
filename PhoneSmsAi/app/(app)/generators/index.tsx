@@ -43,15 +43,9 @@ interface Generator {
   prompt: string;
   settings: any;
   is_active: boolean;
-  clients: {
-    id: string;
-    name: string;
-  }[];
-  generator_instances?: {
+  generator_instances: {
     id: string;
     client_id: string;
-    is_active: boolean;
-    last_run?: Date;
     client: {
       id: string;
       name: string;
@@ -129,7 +123,7 @@ export default function GeneratorsScreen() {
         }
       },
       is_active: true,
-      clients: []
+      generator_instances: []
     },
   ]);
   const [showAddClientModal, setShowAddClientModal] = useState(false);
@@ -176,25 +170,21 @@ export default function GeneratorsScreen() {
                 name
               )
             )
-          `)
-          .returns<SupabaseGenerator[]>();
+          `);
 
         console.log('Fetch response:', { data, error });
 
         if (error) throw error;
         
-        // Update the transformation to handle nested client data correctly
+        // Transform the data to properly include generator_instances
         const transformedData = (data || []).map(generator => ({
           id: generator.id,
           name: generator.name,
           prompt: generator.prompt,
           settings: generator.settings,
           is_active: generator.is_active,
-          clients: generator.generator_instances?.map(instance => ({
-            id: instance.client.id,
-            name: instance.client.name
-          })) || []
-        })) as Generator[];
+          generator_instances: generator.generator_instances || []
+        }));
 
         console.log('Transformed data:', transformedData);
         setGenerators(transformedData);
@@ -212,14 +202,10 @@ export default function GeneratorsScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const { data, error } = await supabase
+      const { data: generators, error } = await supabase
         .from('generators')
         .select(`
-          id, 
-          name, 
-          prompt, 
-          settings, 
-          is_active,
+          *,
           generator_instances (
             id,
             client_id,
@@ -229,21 +215,18 @@ export default function GeneratorsScreen() {
             )
           )
         `)
-        .returns<SupabaseGenerator[]>();
+        .order('created_at', { ascending: false });
 
       if (error) throw error;
       
       // Use same transformation as in fetchGenerators
-      const transformedData = (data || []).map(generator => ({
+      const transformedData = (generators || []).map(generator => ({
         id: generator.id,
         name: generator.name,
         prompt: generator.prompt,
         settings: generator.settings,
         is_active: generator.is_active,
-        clients: generator.generator_instances?.map(instance => ({
-          id: instance.client.id,
-          name: instance.client.name
-        })) || []
+        generator_instances: generator.generator_instances || []
       })) as Generator[];
 
       setGenerators(transformedData);
@@ -683,12 +666,12 @@ export default function GeneratorsScreen() {
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
                   {generator.generator_instances?.map(instance => (
                     <Chip
-                      key={`${generator.id}-${instance.client?.id}`}
-                      onPress={() => router.push(`/clients/${instance.client?.id}/generators/${generator.id}`)}
-                      onClose={() => handleRemoveClient(generator.id, instance.client?.id || '')}
+                      key={`${generator.id}-${instance.client.id}`}
+                      onPress={() => router.push(`/clients/${instance.client.id}/generators/${generator.id}`)}
+                      onClose={() => handleRemoveClient(generator.id, instance.client.id)}
                       style={styles.clientChip}
                     >
-                      {instance.client?.name}
+                      {instance.client.name}
                     </Chip>
                   ))}
                   
