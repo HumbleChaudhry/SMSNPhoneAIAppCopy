@@ -1,13 +1,16 @@
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Button, Menu, IconButton, useTheme } from 'react-native-paper';
-import { useRouter } from 'expo-router';
+import { useRouter, usePathname } from 'expo-router';
 import { useCompanyStore } from '../stores/CompanyStore';
 
 export function CompanyHeader() {
   const [visible, setVisible] = useState(false);
   const router = useRouter();
+  const pathname = usePathname();
   const { company, companies, setCompany } = useCompanyStore();
+
+  const isInSettings = pathname.includes('/settings');
 
   const handleCompanyChange = (companyId: string) => {
     const newCompany = companies.find((c) => c.id === companyId);
@@ -74,7 +77,8 @@ export function CompanyHeader() {
 
       <IconButton 
         icon="cog" 
-        iconColor="#ff0000"
+        iconColor={isInSettings ? '#ffffff' : '#ff0000'}
+        style={isInSettings ? styles.activeIcon : undefined}
         onPress={handleSettingsPress}
       />
     </View>
@@ -105,5 +109,9 @@ const styles = StyleSheet.create({
   },
   menuItemText: {
     color: '#ff0000',
+  },
+  activeIcon: {
+    backgroundColor: '#ff0000',
+    borderRadius: 20,
   },
 });
