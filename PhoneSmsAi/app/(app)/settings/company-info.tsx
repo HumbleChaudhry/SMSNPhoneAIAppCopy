@@ -4,6 +4,7 @@ import { Text, TextInput, Button, IconButton, Portal, Dialog } from 'react-nativ
 import { useRouter } from 'expo-router';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { supabase } from '../../../lib/supabase';
+import { appColors } from '../../../src/theme';
 
 export default function CompanyInfoScreen() {
   const router = useRouter();
@@ -13,8 +14,6 @@ export default function CompanyInfoScreen() {
     phone: company?.phone || '',
     email: company?.email || '',
     address: company?.address || '',
-    business_hours: company?.business_hours || '',
-    service_areas: company?.service_areas || [],
   });
   const [loading, setLoading] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
@@ -84,24 +83,6 @@ export default function CompanyInfoScreen() {
           numberOfLines={3}
         />
 
-        <TextInput
-          label="Business Hours"
-          value={formData.business_hours}
-          onChangeText={(text) => setFormData(prev => ({ ...prev, business_hours: text }))}
-          style={styles.input}
-          mode="outlined"
-        />
-
-        <TextInput
-          label="Service Areas"
-          value={formData.service_areas.join(', ')}
-          onChangeText={(text) => setFormData(prev => ({ ...prev, service_areas: text.split(',').map(area => area.trim()) }))}
-          style={styles.input}
-          mode="outlined"
-          multiline
-          numberOfLines={3}
-        />
-
         <Button
           mode="contained"
           onPress={handleSave}
@@ -148,6 +129,6 @@ const styles = StyleSheet.create({
   },
   saveButton: {
     marginTop: 24,
-    backgroundColor: '#ff0000',
+    backgroundColor: appColors.primary,
   },
 }); 
