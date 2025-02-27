@@ -273,7 +273,7 @@ export default function GeneratorDetails() {
 
       // Prepare message context
       const context = {
-        clientId: clientData.id,
+        clientId: instance.client_id,
         clientName: clientData.name,
         last_run: instance.last_run ? new Date(instance.last_run) : undefined,
         carDetails: clientData.car,
@@ -283,6 +283,7 @@ export default function GeneratorDetails() {
             : new Date().getHours() < 17
             ? 'afternoon'
             : 'evening',
+        companyId: clientData.companyId,
       };
 
       // Generate and send message
@@ -614,6 +615,7 @@ export default function GeneratorDetails() {
                             clientName: 'Example Client',
                             clientId: '123',
                             timeOfDay: 'morning',
+                            companyId: generator?.companyId || 'preview'
                           })
                         : 'Template preview not available'}
                     </Text>

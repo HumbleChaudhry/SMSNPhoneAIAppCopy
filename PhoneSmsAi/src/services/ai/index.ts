@@ -51,12 +51,12 @@ export async function generateAIResponse(prompt: string, messageType: MessageTyp
       .eq('id', context.companyId)
       .single();
 
-    // Enhance prompt with company context
+    // Add null check
     const enhancedPrompt = `
       Company Context:
-      ${companyData.knowledge.about}
-      Services: ${companyData.knowledge.services.join(', ')}
-      Policies: ${companyData.knowledge.policies}
+      ${companyData?.knowledge?.about || 'No company info available'}
+      Services: ${companyData?.knowledge?.services?.join(', ') || 'No services listed'}
+      Policies: ${companyData?.knowledge?.policies || 'No policies set'}
       
       Message Context:
       ${PROMPT_TEMPLATES[messageType](context)}

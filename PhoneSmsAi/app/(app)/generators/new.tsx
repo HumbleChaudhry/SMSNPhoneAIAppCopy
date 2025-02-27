@@ -161,7 +161,8 @@ export default function NewGenerator() {
                     {PROMPT_TEMPLATES[formData.messageType]({
                       clientName: 'Example Client',
                       clientId: '123',
-                      timeOfDay: 'morning'
+                      timeOfDay: 'morning',
+                      companyId: company?.id || 'preview'
                     })}
                   </Text>
                 </Card.Content>
