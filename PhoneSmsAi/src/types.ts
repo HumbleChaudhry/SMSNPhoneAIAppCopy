@@ -8,18 +8,32 @@ export type CompanyMetrics = {
 export interface Company {
   id: string;
   name: string;
-  phone: string;
-  address: string;
-  business_hours: string;
-  service_area: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  business_hours?: string;
+  service_area?: string;
   status: 'active' | 'inactive';
   metrics?: CompanyMetrics;
+  knowledge?: {
+    about: string;
+    services: string[];
+    faqs: Array<{question: string, answer: string}>;
+    policies: string;
+  };
 }
 
 export interface UpdateCompanyData {
-  name: string;
-  phone: string;
-  address: string;
-  business_hours: string;
-  service_area: string;
+  name?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  business_hours?: string;
+  service_area?: string;
+  knowledge?: {
+    about: string;
+    services: string[];
+    faqs: Array<{question: string, answer: string}>;
+    policies: string;
+  };
 } 
