@@ -30,6 +30,7 @@ interface CompanyState {
   loading: boolean;
   error: string | null;
   setCompany: (company: Company | null) => void;
+  setCompanies: (companies: Company[]) => void;
   fetchCompanies: () => Promise<void>;
   archiveCompany: (id: string, reason: string) => Promise<void>;
   createCompany: (data: Partial<Company>) => Promise<void>;
@@ -45,7 +46,11 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   error: null,
 
   setCompany: (company) => {
-    set({ company, loading: false, error: null });
+    set({ company });
+  },
+
+  setCompanies: (companies) => {
+    set({ companies });
   },
 
   fetchCompanies: async () => {
@@ -138,12 +143,25 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
         .eq('id', id);
 
       if (error) throw error;
-      await get().fetchCompanies();
+
+      // Update local state
+      const { company, companies } = get();
+      if (company?.id === id) {
+        set({ company: { ...company, ...data } });
+      }
+      set({
+        companies: companies.map(c => 
+          c.id === id ? { ...c, ...data } : c
+        )
+      });
+      
+      set({ loading: false });
     } catch (error) {
       set({ 
         error: error instanceof Error ? error.message : 'Failed to update company',
         loading: false 
       });
+      throw error;
     }
   },
 

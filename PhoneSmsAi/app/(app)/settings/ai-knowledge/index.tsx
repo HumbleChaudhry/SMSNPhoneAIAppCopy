@@ -146,7 +146,7 @@ function KnowledgeEditor({ knowledge, onChange, onSave }: {
 // Main screen component
 export default function AIKnowledgeScreen() {
   const router = useRouter();
-  const { company, setCompany } = useCompanyStore();
+  const { company, setCompany, updateCompany } = useCompanyStore();
   const [knowledge, setKnowledge] = useState<CompanyKnowledge>(
     company?.knowledge || {
       about: '',
@@ -165,19 +165,7 @@ export default function AIKnowledgeScreen() {
     
     setLoading(true);
     try {
-      const { error } = await supabase
-        .from('companies')
-        .update({ knowledge })
-        .eq('id', company.id);
-
-      if (error) throw error;
-
-      // Update local state
-      setCompany({
-        ...company!,
-        knowledge
-      });
-      
+      await updateCompany(company.id, { knowledge });
       setShowSuccess(true);
     } catch (err) {
       console.error('Error saving knowledge:', err);

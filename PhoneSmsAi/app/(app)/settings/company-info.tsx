@@ -7,7 +7,7 @@ import { supabase } from '../../../lib/supabase';
 
 export default function CompanyInfoScreen() {
   const router = useRouter();
-  const company = useCompanyStore((state) => state.company);
+  const { company, updateCompany } = useCompanyStore();
   const [formData, setFormData] = useState({
     name: company?.name || '',
     phone: company?.phone || '',
@@ -21,32 +21,15 @@ export default function CompanyInfoScreen() {
   const [error, setError] = useState('');
 
   const handleSave = async () => {
+    if (!company) return;
+    
     setLoading(true);
     try {
-      const { error } = await supabase
-        .from('companies')
-        .update({
-          name: formData.name,
-          phone: formData.phone,
-          email: formData.email,
-          address: formData.address,
-          business_hours: formData.business_hours,
-          service_areas: formData.service_areas
-        })
-        .eq('id', company?.id);
-
-      if (error) throw error;
-
-      // Update local state
-      setCompany({
-        ...company!,
-        ...formData
-      });
-
+      await updateCompany(company.id, formData);
       setShowSuccess(true);
-    } catch (err) {
-      console.error('Error updating company:', err);
-      setError('Failed to update company info');
+    } catch (error) {
+      console.error('Error updating company:', error);
+      setError('Failed to update company');
     } finally {
       setLoading(false);
     }
