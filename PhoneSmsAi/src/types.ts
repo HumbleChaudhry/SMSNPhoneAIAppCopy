@@ -5,6 +5,22 @@ export type CompanyMetrics = {
   successRate: number;
 };
 
+export interface CompanyKnowledge {
+  about: string;
+  services: string[];
+  faqs: Array<{
+    question: string;
+    answer: string;
+  }>;
+  policies: string;
+  customInstructions?: string;
+  tone?: 'professional' | 'friendly' | 'casual';
+  handoff?: {
+    triggerPhrases: string[];
+    response: string;
+  };
+}
+
 export interface Company {
   id: string;
   name: string;
@@ -15,12 +31,7 @@ export interface Company {
   service_area?: string;
   status: 'active' | 'inactive';
   metrics?: CompanyMetrics;
-  knowledge?: {
-    about: string;
-    services: string[];
-    faqs: Array<{question: string, answer: string}>;
-    policies: string;
-  };
+  knowledge?: CompanyKnowledge;
 }
 
 export interface UpdateCompanyData {

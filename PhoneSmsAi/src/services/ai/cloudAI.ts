@@ -1,35 +1,63 @@
-export class CloudAIService {
-  private huggingfaceApiKey: string;
+import { CompanyKnowledge } from '../../types';
+import { MessageContext } from './messageTypes';
 
-  constructor() {
-    this.huggingfaceApiKey = process.env.HUGGINGFACE_API_KEY!;
+export class CloudAIService {
+  private readonly API_URL = process.env.EXPO_PUBLIC_API_URL;
+
+  async generateResponse(prompt: string, context: MessageContext) {
+    try {
+      const response = await fetch(`${this.API_URL}/api/ai/generate`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          prompt,
+          context,
+          companyKnowledge: context.companyKnowledge
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`API error: ${response.status}`);
+      }
+
+      const data = await response.json();
+      return data.response;
+    } catch (error) {
+      console.error('AI Service Error:', error);
+      throw error;
+    }
   }
 
-  async generateResponse(prompt: string) {
-    const response = await fetch(
-      "https://api-inference.huggingface.co/models/gpt2",
-      {
-        headers: { 
-          Authorization: `Bearer ${this.huggingfaceApiKey}`,
-          "Content-Type": "application/json"
+  async analyzeIntent(message: string, context: MessageContext) {
+    try {
+      const response = await fetch(`${this.API_URL}/api/ai/analyze`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
         },
-        method: "POST",
         body: JSON.stringify({
-          inputs: prompt,
-          parameters: {
-            max_length: 100,
-            temperature: 0.7,
-            top_p: 0.9,
-          }
+          message,
+          context,
+          companyKnowledge: context.companyKnowledge
         }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`API error: ${response.status}`);
       }
-    );
 
-    if (!response.ok) {
-      throw new Error('Failed to generate response from Hugging Face API');
+      const data = await response.json();
+      return {
+        intent: data.intent,
+        confidence: data.confidence,
+        needsHuman: data.needsHuman,
+        response: data.response
+      };
+    } catch (error) {
+      console.error('AI Analysis Error:', error);
+      throw error;
     }
-
-    const result = await response.json();
-    return result[0]?.generated_text || '';
   }
 } 

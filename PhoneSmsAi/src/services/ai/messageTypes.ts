@@ -1,3 +1,5 @@
+import { CompanyKnowledge } from '../../types';
+
 export enum MessageType {
   FOLLOW_UP = 'follow_up',
   SCHEDULING = 'scheduling',
@@ -9,21 +11,17 @@ export enum MessageType {
 
 export interface MessageContext {
   clientId: string;
-  companyId: string;
   clientName: string;
-  lastService?: Date;
+  companyId: string;
+  companyKnowledge?: CompanyKnowledge;
   last_run?: Date;
-  lastMessage?: string;
-  serviceType?: string;
-  previousInteractions?: string[];
   carDetails?: {
     make?: string;
     model?: string;
     color?: string;
   };
-  preferredTime?: string;
-  timeOfDay?: string;
-  daysSinceLastWash?: number;
+  timeOfDay: string;
+  lastMessage?: string;
 }
 
 export const PROMPT_TEMPLATES = {
