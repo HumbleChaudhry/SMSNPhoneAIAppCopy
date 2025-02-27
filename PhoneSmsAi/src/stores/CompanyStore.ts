@@ -54,14 +54,23 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
 
+      // Get companies where user is either owner or member
       const { data: companies, error } = await supabase
         .from('companies')
-        .select('*')
+        .select(`
+          *,
+          company_members!inner (
+            user_id,
+            role
+          )
+        `)
+        .eq('company_members.user_id', user.id)
         .order('created_at', { ascending: false });
 
       if (error) throw error;
       set({ companies: companies || [], loading: false });
     } catch (error) {
+      console.error('Error fetching companies:', error);
       set({ 
         error: error instanceof Error ? error.message : 'Failed to fetch companies',
         loading: false 

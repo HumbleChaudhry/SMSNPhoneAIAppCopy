@@ -17,21 +17,21 @@ function KnowledgeEditor({ knowledge, onChange, onSave }: {
   const addFAQ = () => {
     onChange({
       ...knowledge,
-      faqs: [...knowledge.faqs, { question: '', answer: '' }]
+      faqs: [...(knowledge.faqs || []), { question: '', answer: '' }]
     });
   };
 
   const removeFAQ = (index: number) => {
     onChange({
       ...knowledge,
-      faqs: knowledge.faqs.filter((_, i) => i !== index)
+      faqs: (knowledge.faqs || []).filter((_, i) => i !== index)
     });
   };
 
   const updateFAQ = (index: number, field: 'question' | 'answer', value: string) => {
     onChange({
       ...knowledge,
-      faqs: knowledge.faqs.map((faq, i) => 
+      faqs: (knowledge.faqs || []).map((faq, i) => 
         i === index ? { ...faq, [field]: value } : faq
       )
     });
@@ -41,89 +41,69 @@ function KnowledgeEditor({ knowledge, onChange, onSave }: {
     <ScrollView style={styles.container}>
       <List.AccordionGroup
         expandedId={expandedSection}
-        onAccordionPress={setExpandedSection}
+        onAccordionPress={(id) => setExpandedSection(id === expandedSection ? false : id)}
       >
-        <List.Accordion 
-          title="About Company" 
-          id="about"
-          left={props => <List.Icon {...props} icon="information" />}
-        >
+        <List.Accordion title="About Company" id="about">
           <TextInput
-            label="Company Description"
-            value={knowledge.about}
+            label="About"
+            value={knowledge.about || ''}
             onChangeText={(text) => onChange({ ...knowledge, about: text })}
             multiline
             numberOfLines={4}
             style={styles.input}
+            mode="outlined"
           />
         </List.Accordion>
 
-        <List.Accordion 
-          title="Services" 
-          id="services"
-          left={props => <List.Icon {...props} icon="tools" />}
-        >
-          {knowledge.services.map((service, index) => (
-            <View key={index} style={styles.serviceRow}>
-              <TextInput
-                value={service}
-                onChangeText={(text) => {
-                  const newServices = [...knowledge.services];
-                  newServices[index] = text;
-                  onChange({ ...knowledge, services: newServices });
-                }}
-                style={styles.serviceInput}
-              />
-              <IconButton 
-                icon="delete" 
-                onPress={() => {
-                  onChange({
-                    ...knowledge,
-                    services: knowledge.services.filter((_, i) => i !== index)
-                  });
-                }}
-              />
-            </View>
-          ))}
-          <Button 
-            icon="plus" 
-            onPress={() => onChange({ 
-              ...knowledge, 
-              services: [...knowledge.services, ''] 
-            })}
-          >
-            Add Service
-          </Button>
+        <List.Accordion title="Services" id="services">
+          <TextInput
+            label="Services"
+            value={(knowledge.services || []).join('\n')}
+            onChangeText={(text) => onChange({ ...knowledge, services: text.split('\n').filter(s => s.trim()) })}
+            multiline
+            numberOfLines={4}
+            style={styles.input}
+            mode="outlined"
+          />
         </List.Accordion>
 
-        <List.Accordion 
-          title="FAQs" 
-          id="faqs"
-          left={props => <List.Icon {...props} icon="frequently-asked-questions" />}
-        >
-          {knowledge.faqs.map((faq, index) => (
+        <List.Accordion title="FAQs" id="faqs">
+          {(knowledge.faqs || []).map((faq, index) => (
             <View key={index} style={styles.faqContainer}>
-              <TextInput
-                label="Question"
-                value={faq.question}
-                onChangeText={(text) => updateFAQ(index, 'question', text)}
-                style={styles.input}
-              />
-              <TextInput
-                label="Answer"
-                value={faq.answer}
-                onChangeText={(text) => updateFAQ(index, 'answer', text)}
-                multiline
-                numberOfLines={3}
-                style={styles.input}
-              />
-              <IconButton 
-                icon="delete" 
+              <View style={{ flex: 1 }}>
+                <TextInput
+                  label="Question"
+                  value={faq.question}
+                  onChangeText={(text) => {
+                    const newFaqs = [...(knowledge.faqs || [])];
+                    newFaqs[index] = { ...faq, question: text };
+                    onChange({ ...knowledge, faqs: newFaqs });
+                  }}
+                  style={styles.input}
+                  mode="outlined"
+                />
+                <TextInput
+                  label="Answer"
+                  value={faq.answer}
+                  onChangeText={(text) => {
+                    const newFaqs = [...(knowledge.faqs || [])];
+                    newFaqs[index] = { ...faq, answer: text };
+                    onChange({ ...knowledge, faqs: newFaqs });
+                  }}
+                  style={styles.input}
+                  mode="outlined"
+                  multiline
+                />
+              </View>
+              <IconButton
+                icon="delete"
                 onPress={() => removeFAQ(index)}
               />
             </View>
           ))}
-          <Button icon="plus" onPress={addFAQ}>Add FAQ</Button>
+          <Button onPress={addFAQ} mode="outlined" style={styles.button}>
+            Add FAQ
+          </Button>
         </List.Accordion>
 
         <List.Accordion 
@@ -156,12 +136,8 @@ function KnowledgeEditor({ knowledge, onChange, onSave }: {
         </List.Accordion>
       </List.AccordionGroup>
 
-      <Button 
-        mode="contained" 
-        onPress={onSave}
-        style={styles.saveButton}
-      >
-        Save Knowledge Base
+      <Button mode="contained" onPress={onSave} style={styles.saveButton}>
+        Save Changes
       </Button>
     </ScrollView>
   );
@@ -182,16 +158,17 @@ export default function AIKnowledgeScreen() {
   );
   const [loading, setLoading] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSave = async () => {
+    if (!company) return;
+    
     setLoading(true);
     try {
       const { error } = await supabase
         .from('companies')
-        .update({
-          knowledge
-        })
-        .eq('id', company?.id);
+        .update({ knowledge })
+        .eq('id', company.id);
 
       if (error) throw error;
 
@@ -204,6 +181,7 @@ export default function AIKnowledgeScreen() {
       setShowSuccess(true);
     } catch (err) {
       console.error('Error saving knowledge:', err);
+      setError('Failed to save AI knowledge');
     } finally {
       setLoading(false);
     }
@@ -254,18 +232,15 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   input: {
-    margin: 16,
+    margin: 8,
   },
-  serviceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  serviceInput: {
-    flex: 1,
+  button: {
+    margin: 8,
   },
   faqContainer: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginHorizontal: 8,
   },
   saveButton: {
     margin: 16,

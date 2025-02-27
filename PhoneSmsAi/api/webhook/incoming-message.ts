@@ -3,6 +3,8 @@ import twilio from 'twilio';
 import getRawBody from 'raw-body';
 import querystring from 'querystring';
 import { supabase } from '../../lib/supabase-server';
+import { CloudAIService } from '../ai/cloudAI';
+import { MessageContext } from '../../src/services/ai/messageTypes';
 
 // Disable Vercel's automatic body parsing
 export const config = {
@@ -103,7 +105,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    // Destructure with type safety
     const { From, Body, MessageSid } = parsedBody;
     
     if (!From || !Body || !MessageSid) {
@@ -217,13 +218,78 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Don't throw, continue to send response
     }
 
-    // Send a TwiML response
+    // After storing the message, process with AI
+    const aiService = new CloudAIService();
+
+    // Get company knowledge and info
+    const { data: company } = await supabase
+      .from('companies')
+      .select(`
+        *,
+        knowledge,
+        business_hours,
+        service_areas
+      `)
+      .eq('id', client.company_id)
+      .single();
+
+    // Create context with all company information
+    const context: MessageContext = {
+      clientId: client.id,
+      clientName: client.name,
+      companyId: client.company_id,
+      companyKnowledge: {
+        ...company.knowledge,
+        about: `${company.knowledge?.about || ''}\nBusiness Hours: ${company.business_hours || 'Not specified'}\nService Areas: ${company.service_areas?.join(', ') || 'Not specified'}`,
+      },
+      timeOfDay: new Date().getHours() < 12 ? 'morning' : 
+                new Date().getHours() < 17 ? 'afternoon' : 'evening',
+      lastMessage: Body
+    };
+
+    // Analyze if AI can handle it
+    const analysis = await aiService.analyzeIntent(Body, context);
+
+    if (!analysis.needsHuman) {
+      // AI can handle it - generate and send response
+      const response = await aiService.generateResponse(Body, context);
+      
+      // Store and send AI response
+      await supabase
+        .from('messages')
+        .insert({
+          body: response,
+          from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+          to_number: From,
+          direction: 'outbound',
+          status: 'pending',
+          client_id: client.id,
+          company_id: client.company_id,
+          is_ai_response: true
+        });
+
+      // Send response via Twilio
+      const twilioClient = twilio(
+        process.env.TWILIO_ACCOUNT_SID,
+        process.env.TWILIO_AUTH_TOKEN
+      );
+
+      await twilioClient.messages.create({
+        body: response,
+        from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+        to: From
+      });
+    } else {
+      // Mark message as needing human attention
+      await supabase
+        .from('messages')
+        .update({ needs_human: true })
+        .eq('id', message.id);
+    }
+
+    // Send acknowledgment response
     res.setHeader('Content-Type', 'text/xml');
-    res.send(`
-      <Response>
-        <Message>Message received, thank you!</Message>
-      </Response>
-    `);
+    res.send('<Response></Response>');
   } catch (error) {
     console.error('Webhook Error:', error);
     res.status(500).json({ error: 'Internal server error' });

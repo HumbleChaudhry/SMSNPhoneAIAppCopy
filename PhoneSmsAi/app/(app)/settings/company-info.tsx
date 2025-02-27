@@ -13,22 +13,40 @@ export default function CompanyInfoScreen() {
     phone: company?.phone || '',
     email: company?.email || '',
     address: company?.address || '',
+    business_hours: company?.business_hours || '',
+    service_areas: company?.service_areas || [],
   });
   const [loading, setLoading] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
+  const [error, setError] = useState('');
 
   const handleSave = async () => {
     setLoading(true);
     try {
       const { error } = await supabase
         .from('companies')
-        .update(formData)
+        .update({
+          name: formData.name,
+          phone: formData.phone,
+          email: formData.email,
+          address: formData.address,
+          business_hours: formData.business_hours,
+          service_areas: formData.service_areas
+        })
         .eq('id', company?.id);
 
       if (error) throw error;
+
+      // Update local state
+      setCompany({
+        ...company!,
+        ...formData
+      });
+
       setShowSuccess(true);
     } catch (err) {
       console.error('Error updating company:', err);
+      setError('Failed to update company info');
     } finally {
       setLoading(false);
     }
@@ -77,6 +95,24 @@ export default function CompanyInfoScreen() {
           label="Address"
           value={formData.address}
           onChangeText={(text) => setFormData(prev => ({ ...prev, address: text }))}
+          style={styles.input}
+          mode="outlined"
+          multiline
+          numberOfLines={3}
+        />
+
+        <TextInput
+          label="Business Hours"
+          value={formData.business_hours}
+          onChangeText={(text) => setFormData(prev => ({ ...prev, business_hours: text }))}
+          style={styles.input}
+          mode="outlined"
+        />
+
+        <TextInput
+          label="Service Areas"
+          value={formData.service_areas.join(', ')}
+          onChangeText={(text) => setFormData(prev => ({ ...prev, service_areas: text.split(',').map(area => area.trim()) }))}
           style={styles.input}
           mode="outlined"
           multiline
