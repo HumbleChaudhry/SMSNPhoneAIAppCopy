@@ -3,6 +3,8 @@ import { supabase } from '../../lib/supabase';
 import { messageService } from '../services/message.service';
 import { useToastStore } from '../components/Toast';
 import { Platform, Vibration } from 'react-native';
+import { useCompanyStore } from '../stores/CompanyStore';
+import { MessageContext } from '../ai/messageTypes';
 
 export interface Message {
   id: string;
@@ -74,92 +76,43 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   },
 
   subscribeToMessages: () => {
-    console.log('Setting up message subscription');
-    
-    // Create a more specific channel name
     const channel = supabase
       .channel('message-updates')
       .on(
         'postgres_changes',
         {
-          event: 'INSERT', // Specifically listen for new messages
+          event: 'INSERT',
           schema: 'public',
           table: 'messages',
-          filter: `direction=eq.inbound` // Only listen for incoming messages
+          filter: `direction=eq.inbound`
         },
         async (payload) => {
-          console.log('Received new message:', payload);
+          const { company } = useCompanyStore.getState();
           
-          const currentMessages = get().messages;
-          const newMessage = payload.new;
+          if (payload.new.direction === 'inbound') {
+            // Try to handle with AI
+            const context: MessageContext = {
+              clientId: payload.new.client_id,
+              clientName: payload.new.client?.name || '',
+              companyId: company?.id || '',
+              companyKnowledge: company?.knowledge,
+              timeOfDay: new Date().getHours() < 12 ? 'morning' : 
+                        new Date().getHours() < 17 ? 'afternoon' : 'evening'
+            };
 
-          // Immediately add message to state
-          set({ 
-            messages: [...currentMessages, newMessage]
-          });
-
-          // Show notification
-          if (Platform.OS !== 'web') {
-            Vibration.vibrate(200);
+            await messageService.handleIncomingMessage(payload.new.body, context);
           }
-          
-          useToastStore.getState().showToast(
-            `New message: ${newMessage.body.substring(0, 30)}${newMessage.body.length > 30 ? '...' : ''}`,
-            'info'
-          );
 
-          // Fetch associated client info
-          const { data: client } = await supabase
-            .from('clients')
-            .select('*')
-            .eq('id', newMessage.client_id)
-            .single();
-
-          if (client) {
-            // Update message with client info
-            set(state => ({
-              messages: state.messages.map(msg =>
-                msg.id === newMessage.id 
-                  ? { ...msg, client }
-                  : msg
-              )
-            }));
-          }
+          // Update messages state as normal
+          set(state => ({
+            messages: [...state.messages, payload.new]
+          }));
         }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'messages'
-        },
-        (payload) => {
-          console.log('Message updated:', payload);
-          const currentMessages = get().messages;
-          
-          set({
-            messages: currentMessages.map(msg =>
-              msg.id === payload.new.id ? payload.new : msg
-            )
-          });
+      );
 
-          if (payload.new.status === 'delivered') {
-            useToastStore.getState().showToast(
-              'Message delivered',
-              'success'
-            );
-          }
-        }
-      )
-      .subscribe((status) => {
-        console.log('Subscription status:', status);
-      });
-
-    // Return cleanup function
+    channel.subscribe();
     return () => {
-      console.log('Cleaning up message subscription');
-      supabase.removeChannel(channel);
+      channel.unsubscribe();
     };
   },
 

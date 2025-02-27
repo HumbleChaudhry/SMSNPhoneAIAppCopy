@@ -1,5 +1,8 @@
 import { supabase } from '../../lib/supabase';
 import { EXPO_PUBLIC_API_URL } from '@env';
+import { CloudAIService } from '../../api/ai/cloudAI';
+import { MessageContext } from './ai/messageTypes';
+import { useCompanyStore } from '../stores/CompanyStore';
 
 const API_URL = EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app';
 
@@ -8,7 +11,44 @@ interface SendMessageParams {
   clientIds: string[];
 }
 
-export const messageService = {
+class MessageService {
+  private aiService: CloudAIService;
+
+  constructor() {
+    this.aiService = new CloudAIService();
+  }
+
+  async handleIncomingMessage(message: string, context: MessageContext) {
+    try {
+      // First analyze if AI can handle it
+      const analysis = await this.aiService.analyzeIntent(message, context);
+
+      if (!analysis.needsHuman) {
+        // AI can handle it - generate and send response
+        const response = await this.aiService.generateResponse(message, context);
+        
+        await this.sendMessage({
+          content: response,
+          clientIds: [context.clientId]
+        });
+        
+        return { handled: true, response };
+      }
+
+      // Mark message as needing human attention
+      await supabase
+        .from('messages')
+        .update({ needs_human: true })
+        .eq('client_id', context.clientId)
+        .eq('body', message);
+
+      return { handled: false, reason: 'Needs human attention' };
+    } catch (error) {
+      console.error('Error handling message:', error);
+      return { handled: false, reason: 'Error processing message' };
+    }
+  }
+
   async sendMessage({ content, clientIds }: SendMessageParams) {
     try {
       console.log('Sending message:', { content, clientIds });
@@ -116,5 +156,7 @@ export const messageService = {
       alert(errorMessage); // Show to user
       throw error;
     }
-  },
-}; 
+  }
+}
+
+export const messageService = new MessageService(); 
