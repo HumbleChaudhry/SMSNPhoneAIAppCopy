@@ -14,6 +14,7 @@ export interface MessageContext {
   clientName: string;
   companyId: string;
   companyKnowledge?: CompanyKnowledge;
+  messageType?: MessageType;
   last_run?: Date;
   carDetails?: {
     make?: string;
