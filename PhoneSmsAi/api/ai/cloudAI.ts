@@ -1,3 +1,6 @@
+import { CompanyKnowledge } from '../../src/types';
+import { MessageContext } from '../../src/services/ai/messageTypes';
+
 export class CloudAIService {
   private huggingfaceApiKey: string;
   private supabaseUrl: string;
@@ -35,109 +38,112 @@ export class CloudAIService {
     return true;
   }
 
-  async generateResponse(prompt: string, retries = 3): Promise<string> {
-    console.log('🔍 Starting AI Request...');
-    
+  async generateResponse(prompt: string, context: MessageContext) {
     try {
-      // Get company knowledge from context if available
-      const companyContext = await this.getCompanyContext(prompt);
-      const enhancedPrompt = companyContext ? 
-        `Company Context: ${companyContext}\n\nUser Request: ${prompt}` : prompt;
-
-      console.log('📤 Sending request to "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2');
-      
-      const response = await fetch(
-        "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2",
+      const messages = [
         {
-          headers: { 
-            Authorization: `Bearer ${this.huggingfaceApiKey}`,
-            "Content-Type": "application/json"
-          },
-          method: "POST",
-          body: JSON.stringify({
-            inputs: `<system>Generate a short car wash SMS reminder (ID: ${Date.now()}). Requirements:
-- Must be under 120 characters
-- Must start with "Hi" or "Hello"
-- Must include "${prompt.includes('clientName') ? prompt.split('clientName: ')[1].split('\n')[0] : 'there'}"
-- Must mention "10% off"
-- Must include EXACTLY 2 emojis from this list: 🚗 💦 ✨
-- Must be direct and friendly
-- Do NOT include any additional emojis
-${prompt.includes('lastMessage') ? `- Must be completely different from previous message: "${prompt.split('lastMessage: ')[1].split('\n')[0]}"` : ''}</system>
+          role: 'system',
+          content: this.buildSystemPrompt(context.companyKnowledge)
+        },
+        { role: 'user', content: prompt }
+      ];
 
-<assistant>`,
-            parameters: {
-              max_new_tokens: 100,
-              temperature: 0.9,
-              top_p: 0.9,
-              do_sample: true,
-              stop: ["\n", "</assistant>", "#"]
-            }
-          }),
-        }
-      ).catch(error => {
-        console.error('🚨 Fetch Error:', error);
-        throw error;
+      const response = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': process.env.ANTHROPIC_API_KEY!,
+          'anthropic-version': '2023-06-01'
+        },
+        body: JSON.stringify({
+          messages,
+          model: 'claude-3-opus-20240229',
+          max_tokens: 1000,
+          temperature: 0.7,
+        })
       });
-
-      console.log('📥 Got response, status:', response.status);
-      
-      const responseText = await response.text().catch(error => {
-        console.error('🚨 Text Read Error:', error);
-        throw error;
-      });
-      
-      console.log('📄 Response text received, length:', responseText.length);
-
-      if (response.status === 503 && retries > 0) {
-        console.log('🔄 Model loading, retrying in 5 seconds...');
-        await new Promise(resolve => setTimeout(resolve, 5000));
-        return this.generateResponse(prompt, retries - 1);
-      }
 
       if (!response.ok) {
-        throw new Error(`Hugging Face API error: Status ${response.status} - ${responseText}`);
+        throw new Error(`API error: ${response.status}`);
       }
 
-      let result;
-      try {
-        result = JSON.parse(responseText);
-        console.log('Raw AI response:', result);
-      } catch (e) {
-        console.error('🚨 JSON Parse Error:', e, 'Text:', responseText);
-        throw e;
-      }
-
-      const text = result[0]?.generated_text;
-      if (!text) {
-        throw new Error('Empty response from AI');
-      }
-
-      // Extract only the assistant's response after <assistant>
-      const assistantResponse = text.split('<assistant>')[1]?.trim();
-      if (!assistantResponse) {
-        throw new Error('No assistant response found');
-      }
-
-      const cleanText = assistantResponse
-        .split(/[\n#]/)[0]           // Take first line, remove hashtags
-        .replace(/#\w+/g, '')        // Remove any remaining hashtags
-        .replace(/\s+/g, ' ')        // Normalize spaces
-        .trim();
-
-      if (!cleanText || cleanText.length < 20) {
-        throw new Error('Generated text too short or empty');
-      }
-
-      return cleanText;
-      
+      const data = await response.json();
+      return data.content[0].text;
     } catch (error) {
-      console.error('💥 Detailed Error:', {
-        name: error instanceof Error ? error.name : undefined,
-        message: error instanceof Error ? error.message : String(error),
-        stack: error instanceof Error ? error.stack : undefined,
-        cause: error instanceof Error ? error.cause : undefined
+      console.error('AI Service Error:', error);
+      throw error;
+    }
+  }
+
+  private buildSystemPrompt(knowledge?: CompanyKnowledge): string {
+    if (!knowledge) {
+      return 'You are a helpful car detailing assistant.';
+    }
+
+    return `
+You are an AI assistant for ${knowledge.about}. 
+
+Company Context:
+${knowledge.about}
+
+Services Offered:
+${knowledge.services.join('\n')}
+
+Company Policies:
+${knowledge.policies}
+
+Frequently Asked Questions:
+${knowledge.faqs.map(faq => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n')}
+
+Instructions:
+- Use the company knowledge to provide accurate responses
+- Maintain a ${knowledge.tone || 'professional'} tone
+- If user asks about something not in knowledge base, offer to connect them with a human agent
+- For service inquiries, provide specific details from the company's service list
+${knowledge.customInstructions || ''}
+`;
+  }
+
+  async analyzeIntent(message: string, context: MessageContext) {
+    try {
+      const systemPrompt = this.buildSystemPrompt(context.companyKnowledge);
+      const response = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': process.env.ANTHROPIC_API_KEY!,
+          'anthropic-version': '2023-06-01'
+        },
+        body: JSON.stringify({
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: `Analyze this message and determine if it needs human attention: ${message}` }
+          ],
+          model: 'claude-3-opus-20240229',
+          max_tokens: 500,
+          temperature: 0.3,
+        })
       });
+
+      if (!response.ok) {
+        throw new Error(`API error: ${response.status}`);
+      }
+
+      const data = await response.json();
+      const analysis = data.content[0].text;
+
+      // Parse the analysis to determine intent and confidence
+      const needsHuman = analysis.toLowerCase().includes('needs human') || 
+                        analysis.toLowerCase().includes('human attention');
+
+      return {
+        intent: needsHuman ? 'needs_human' : 'can_handle',
+        confidence: needsHuman ? 0.8 : 0.9,
+        needsHuman,
+        response: needsHuman ? undefined : analysis
+      };
+    } catch (error) {
+      console.error('AI Analysis Error:', error);
       throw error;
     }
   }
