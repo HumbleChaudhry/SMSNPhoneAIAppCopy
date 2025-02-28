@@ -3,8 +3,6 @@ import { supabase } from '../../lib/supabase';
 import { messageService } from '../services/message.service';
 import { useToastStore } from '../components/Toast';
 import { Platform, Vibration } from 'react-native';
-import { useCompanyStore } from '../stores/CompanyStore';
-import { MessageContext } from '../ai/messageTypes';
 
 export interface Message {
   id: string;
@@ -22,16 +20,12 @@ export interface Message {
   retry_count?: number;
 }
 
-interface ErrorWithMessage {
-  message: string;
-}
-
 interface MessageStore {
   messages: any[];
   loading: boolean;
   error: string | null;
   fetchMessages: () => Promise<void>;
-  sendMessage: (content: string, recipients: string[]) => Promise<void>;
+  sendMessage: (content: string, clientId: string) => Promise<void>;
   subscribeToMessages: () => () => void;
   retryMessage: (messageId: string) => Promise<void>;
   updateMessageStatus: (messageId: string, status: Message['status']) => Promise<void>;
@@ -46,89 +40,155 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   fetchMessages: async () => {
     set({ loading: true });
     try {
-      // Fetch messages with client data in a single query
+      // First, get all messages
       const { data: messages, error } = await supabase
         .from('messages')
-        .select(`
-          *,
-          clients (
-            id,
-            name,
-            phone,
-            chat_theme,
-            last_read_at
-          )
-        `)
+        .select('*')
         .order('created_at', { ascending: true });
 
       if (error) throw error;
 
-      // Process messages and update state once
-      set({ 
-        messages: messages || [],
-        loading: false 
-      });
+      // Get all unique phone numbers (filter out null values)
+      const phoneNumbers = new Set(
+        messages
+          .map(m => m.from_number)
+          .filter(Boolean)
+          .map(normalizePhoneNumber)
+          .filter(Boolean)
+      );
+
+      // For each phone number, get the correct client
+      for (const phone of phoneNumbers) {
+        const { data: client } = await supabase
+          .from('clients')
+          .select('id')
+          .eq('normalized_phone', phone)
+          .single();
+
+        if (client) {
+          // Update all messages from this number to use this client_id
+          await supabase
+            .from('messages')
+            .update({ client_id: client.id })
+            .eq('from_number', phone);
+        }
+      }
+
+      // Fetch messages again after consolidation
+      const { data: updatedMessages, error: fetchError } = await supabase
+        .from('messages')
+        .select('*')
+        .order('created_at', { ascending: true });
+
+      if (fetchError) throw fetchError;
+      set({ messages: updatedMessages || [], loading: false });
     } catch (error) {
       console.error('Error fetching messages:', error);
-      const message = error instanceof Error ? error.message : 'An unknown error occurred';
-      set({ error: message, loading: false });
+      set({ error: error.message, loading: false });
     }
   },
 
   subscribeToMessages: () => {
+    console.log('Setting up message subscription');
+    
+    // Create a more specific channel name
     const channel = supabase
       .channel('message-updates')
       .on(
         'postgres_changes',
         {
-          event: 'INSERT',
+          event: 'INSERT', // Specifically listen for new messages
           schema: 'public',
           table: 'messages',
-          filter: `direction=eq.inbound`
+          filter: `direction=eq.inbound` // Only listen for incoming messages
         },
         async (payload) => {
-          const { company } = useCompanyStore.getState();
+          console.log('Received new message:', payload);
           
-          if (payload.new.direction === 'inbound') {
-            // Try to handle with AI
-            const context: MessageContext = {
-              clientId: payload.new.client_id,
-              clientName: payload.new.client?.name || '',
-              companyId: company?.id || '',
-              companyKnowledge: company?.knowledge,
-              timeOfDay: new Date().getHours() < 12 ? 'morning' : 
-                        new Date().getHours() < 17 ? 'afternoon' : 'evening'
-            };
+          const currentMessages = get().messages;
+          const newMessage = payload.new;
 
-            await messageService.handleIncomingMessage(payload.new.body, context);
+          // Immediately add message to state
+          set({ 
+            messages: [...currentMessages, newMessage]
+          });
+
+          // Show notification
+          if (Platform.OS !== 'web') {
+            Vibration.vibrate(200);
           }
+          
+          useToastStore.getState().showToast(
+            `New message: ${newMessage.body.substring(0, 30)}${newMessage.body.length > 30 ? '...' : ''}`,
+            'info'
+          );
 
-          // Update messages state as normal
-          set(state => ({
-            messages: [...state.messages, payload.new]
-          }));
+          // Fetch associated client info
+          const { data: client } = await supabase
+            .from('clients')
+            .select('*')
+            .eq('id', newMessage.client_id)
+            .single();
+
+          if (client) {
+            // Update message with client info
+            set(state => ({
+              messages: state.messages.map(msg =>
+                msg.id === newMessage.id 
+                  ? { ...msg, client }
+                  : msg
+              )
+            }));
+          }
         }
-      );
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'messages'
+        },
+        (payload) => {
+          console.log('Message updated:', payload);
+          const currentMessages = get().messages;
+          
+          set({
+            messages: currentMessages.map(msg =>
+              msg.id === payload.new.id ? payload.new : msg
+            )
+          });
 
-    channel.subscribe();
+          if (payload.new.status === 'delivered') {
+            useToastStore.getState().showToast(
+              'Message delivered',
+              'success'
+            );
+          }
+        }
+      )
+      .subscribe((status) => {
+        console.log('Subscription status:', status);
+      });
+
+    // Return cleanup function
     return () => {
-      channel.unsubscribe();
+      console.log('Cleaning up message subscription');
+      supabase.removeChannel(channel);
     };
   },
 
-  sendMessage: async (content: string, clientIds: string[]) => {
+  sendMessage: async (content: string, clientId: string) => {
     try {
-      console.log('Sending message:', { content, clientIds });
+      console.log('Sending message:', { content, clientId });
 
-      const response = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/messages`, {
+      const response = await fetch('/api/messages', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
           body: content,
-          client_ids: clientIds,
-        }),
+          client_id: clientId // Single ID
+        })
       });
 
       const responseText = await response.text();
@@ -177,7 +237,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           msg.id === messageId ? { 
             ...msg, 
             status: 'failed', 
-            error: error instanceof Error ? error.message : 'An unknown error occurred',
+            error: error.message,
             retry_count: (msg.retry_count || 0) + 1 
           } : msg
         )

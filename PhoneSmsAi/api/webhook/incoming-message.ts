@@ -2,7 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 import getRawBody from 'raw-body';
 import querystring from 'querystring';
-import { supabase } from '../../lib/supabase-server';
+import { supabase } from '../../lib/supabase';
 import { CloudAIService } from '../ai/cloudAI';
 import { MessageContext } from '../../src/services/ai/messageTypes';
 
@@ -105,117 +105,82 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const { From, Body, MessageSid } = parsedBody;
+    const { From: from, Body: body, MessageSid: messageId } = parsedBody;
     
-    if (!From || !Body || !MessageSid) {
+    if (!from || !body || !messageId) {
       throw new Error('Missing required fields from Twilio webhook');
     }
 
-    console.log('Received message:', {
-      from: From,
-      body: Body,
-      messageId: MessageSid,
-    });
+    console.log('Received message:', { from, body, messageId });
 
-    // Update the client lookup section
-    const normalizedPhone = normalizePhoneNumber(From);
-
-    // First try to find any existing client with this number
-    let { data: client, error: clientError } = await supabase
+    // First find the client by phone number
+    const { data: client, error: clientError } = await supabase
       .from('clients')
-      .select('*')
-      .eq('normalized_phone', normalizedPhone)
+      .select('id, company_id')
+      .eq('phone', from)
       .single();
 
-    if (!client) {
-      // If no client exists, check for any "Unknown" client with matching messages
-      const { data: messages } = await supabase
-        .from('messages')
-        .select('client_id')
-        .eq('from_number', normalizedPhone)
+    if (clientError) {
+      console.error('Error finding client:', clientError);
+      // If client doesn't exist, create a new one
+      // First find a company to assign this to (maybe default or round-robin)
+      const { data: company } = await supabase
+        .from('companies')
+        .select('id')
+        .eq('status', 'active')
+        .limit(1)
         .single();
 
-      if (messages) {
-        // Get the unknown client
-        const { data: unknownClient } = await supabase
-          .from('clients')
-          .select('*')
-          .eq('id', messages.client_id)
-          .single();
-
-        if (unknownClient && unknownClient.name.startsWith('Unknown')) {
-          client = unknownClient;
-        }
+      if (!company) {
+        throw new Error('No active company found to handle this message');
       }
 
-      // If still no client, create a new one
-      if (!client) {
-        // Get default company
-        const { data: company } = await supabase
-          .from('companies')
-          .select('id')
-          .limit(1)
-          .single();
-
-        if (!company) {
-          console.error('No company found in database');
-          throw new Error('No company found');
-        }
-
-        // Create new client with normalized phone
-        const newClient: NewClient = {
-          id: normalizePhoneNumber(From), // Use normalized phone as ID
-          phone: From,
-          normalized_phone: normalizePhoneNumber(From),
-          name: `Unknown (${From})`,
-          status: 'unverified',
+      // Create new client
+      const { data: newClient, error: createError } = await supabase
+        .from('clients')
+        .insert({
+          phone: from,
           company_id: company.id,
-          chat_theme: {
-            headerBackground: '#007AFF',
-            bubbleOutgoing: '#007AFF',
-            bubbleIncoming: '#E9E9EB',
-            textOutgoing: '#FFFFFF',
-            textIncoming: '#000000',
-            background: '#FFFFFF'
-          }
-        };
+          status: 'active',
+          name: 'New Client', // Default name
+        })
+        .select()
+        .single();
 
-        const { data: createdClient, error: createError } = await supabase
-          .from('clients')
-          .insert(newClient)
-          .select('id, name, company_id, phone, normalized_phone')
-          .single();
-
-        if (createError) {
-          console.error('Error creating client:', createError);
-          throw createError;
-        }
-        client = createdClient;
+      if (createError) {
+        console.error('Error creating client:', createError);
+        throw createError;
       }
-    }
 
-    // Now store the message with proper client_id and company_id
-    const { data: message, error: messageError } = await supabase
-      .from('messages')
-      .insert({
-        body: Body,
-        from_number: From,
-        to_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-        message_id: MessageSid,
-        direction: 'inbound',
-        status: 'delivered',
-        client_id: client.id,
-        company_id: client.company_id,
-        created_at: new Date().toISOString(),
-        twilio_sid: MessageSid,
-        twilio_status: parsedBody.SmsStatus,
-      })
-      .select()
-      .single();
+      // Use the new client
+      const { data: message, error: messageError } = await supabase
+        .from('messages')
+        .insert({
+          body,
+          client_id: newClient.id,
+          company_id: company.id,
+          direction: 'inbound',
+          message_id: messageId,
+          status: 'received',
+          from_number: from,
+        });
 
-    if (messageError) {
-      console.error('Error storing message:', messageError);
-      // Don't throw, continue to send response
+      if (messageError) throw messageError;
+    } else {
+      // Client exists, just create the message
+      const { error: messageError } = await supabase
+        .from('messages')
+        .insert({
+          body,
+          client_id: client.id,
+          company_id: client.company_id,
+          direction: 'inbound',
+          message_id: messageId,
+          status: 'received',
+          from_number: from,
+        });
+
+      if (messageError) throw messageError;
     }
 
     // After storing the message, process with AI
@@ -244,15 +209,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       },
       timeOfDay: new Date().getHours() < 12 ? 'morning' : 
                 new Date().getHours() < 17 ? 'afternoon' : 'evening',
-      lastMessage: Body
+      lastMessage: body
     };
 
     // Analyze if AI can handle it
-    const analysis = await aiService.analyzeIntent(Body, context);
+    const analysis = await aiService.analyzeIntent(body, context);
 
     if (!analysis.needsHuman) {
       // AI can handle it - generate and send response
-      const response = await aiService.generateResponse(Body, context);
+      const response = await aiService.generateResponse(body, context);
       
       // Store and send AI response
       await supabase
@@ -260,7 +225,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .insert({
           body: response,
           from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-          to_number: From,
+          to_number: from,
           direction: 'outbound',
           status: 'pending',
           client_id: client.id,
@@ -277,7 +242,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await twilioClient.messages.create({
         body: response,
         from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-        to: From
+        to: from
       });
     } else {
       // Mark message as needing human attention
@@ -292,6 +257,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     res.send('<Response></Response>');
   } catch (error) {
     console.error('Webhook Error:', error);
-    res.status(500).json({ error: 'Internal server error' });
+    res.status(500).json({ error: error.message });
   }
 }

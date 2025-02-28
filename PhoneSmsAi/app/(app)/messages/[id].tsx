@@ -103,6 +103,9 @@ export default function ChatDetailScreen() {
   const [selectedAttachmentType, setSelectedAttachmentType] = useState<'image' | 'file' | null>(null);
   const [showImageViewer, setShowImageViewer] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [hasMoreMessages, setHasMoreMessages] = useState(true);
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -129,7 +132,17 @@ export default function ChatDetailScreen() {
     };
   }, [clients, id]);
 
-  const clientMessages = messages.filter((m) => m.client_id === id);
+  const clientMessages = useMemo(() => {
+    // Create a Map to deduplicate messages by ID
+    const uniqueMessages = new Map();
+    messages
+      .filter(m => m.client_id === id)
+      .forEach(msg => uniqueMessages.set(msg.id, msg));
+
+    return Array.from(uniqueMessages.values())
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+      .slice(-pageSize);
+  }, [messages, id, pageSize]);
 
   // Remove this line
   // const [sortedMessages, setSortedMessages] = useState([]);
@@ -175,15 +188,6 @@ export default function ChatDetailScreen() {
     };
   }, []);
 
-  // Scroll to bottom on load and new messages
-  useEffect(() => {
-    if (flatListRef.current && clientMessages.length > 0) {
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd?.({ animated: false });
-      }, 100);
-    }
-  }, [clientMessages.length]);
-
   // Update the realtime subscription useEffect
   useEffect(() => {
     console.log('Setting up message subscription for chat');
@@ -199,19 +203,6 @@ export default function ChatDetailScreen() {
   }, []);
 
   // Update the scroll effect
-  useEffect(() => {
-    if (!initialScrollDone.current && sortedMessages.length > 0) {
-      // Initial scroll
-      requestAnimationFrame(() => {
-        flatListRef.current?.scrollToEnd({ animated: false });
-        initialScrollDone.current = true;
-      });
-    } else if (sortedMessages.length > 0) {
-      // Subsequent scrolls
-      flatListRef.current?.scrollToEnd({ animated: true });
-    }
-  }, [sortedMessages.length]);
-
   useEffect(() => {
     if (client) {
       // Mark conversation as read when opening chat
@@ -526,17 +517,30 @@ export default function ChatDetailScreen() {
   useEffect(() => {
     const initializeChat = async () => {
       try {
-        await Promise.all([
-          useMessageStore.getState().fetchMessages(),
-          useClientStore.getState().fetchClients()
-        ]);
+        const { data: initialMessages, error } = await supabase
+          .from('messages')
+          .select('*')
+          .eq('client_id', id)
+          .order('created_at', { ascending: false })
+          .limit(20);
+
+        if (error) throw error;
+
+        if (initialMessages.length < 20) {
+          setHasMoreMessages(false);
+        }
+
+        // Set messages in store
+        useMessageStore.setState({ messages: initialMessages });
+        
+        await useClientStore.getState().fetchClients();
       } finally {
         setIsInitializing(false);
       }
     };
 
     initializeChat();
-  }, []);
+  }, [id]);
 
   // Add this function to handle scrolling to a specific message
   const scrollToMessage = (messageId: string) => {
@@ -588,6 +592,75 @@ export default function ChatDetailScreen() {
     }
   };
 
+  // Update the handleLoadOlder function
+  const handleLoadOlder = async () => {
+    if (isLoadingMore || !hasMoreMessages) return;
+    
+    setIsLoadingMore(true);
+    try {
+      const oldestMessageDate = clientMessages[0]?.created_at;
+      
+      const { data: olderMessages, error } = await supabase
+        .from('messages')
+        .select('*')
+        .eq('client_id', id)
+        .lt('created_at', oldestMessageDate)
+        .order('created_at', { ascending: false })
+        .limit(20);
+
+      if (error) throw error;
+
+      if (!olderMessages?.length) {
+        setHasMoreMessages(false);
+        return;
+      }
+
+      // Update messages and pageSize in a single state update
+      useMessageStore.setState(state => {
+        const existingIds = new Set(state.messages.map(m => m.id));
+        const newMessages = olderMessages.filter(m => !existingIds.has(m.id));
+        
+        return {
+          messages: [...state.messages, ...newMessages]
+        };
+      });
+
+      // Update pageSize after messages are added
+      setPageSize(prev => prev + olderMessages.length);
+    } catch (error) {
+      console.error('Error loading more messages:', error);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  // Add this effect to handle initial scroll
+  useEffect(() => {
+    if (!isInitializing && clientMessages.length > 0) {
+      // Small delay to ensure render is complete
+      setTimeout(() => {
+        flatListRef.current?.scrollToOffset({
+          offset: 999999,
+          animated: false
+        });
+      }, 100);
+    }
+  }, [isInitializing]);
+
+  // Add this for new messages
+  useEffect(() => {
+    if (!isInitializing && clientMessages.length > 0) {
+      // Only scroll if the new message is from us
+      const lastMessage = clientMessages[clientMessages.length - 1];
+      if (lastMessage.direction === 'outbound') {
+        flatListRef.current?.scrollToOffset({
+          offset: 999999,
+          animated: true
+        });
+      }
+    }
+  }, [clientMessages.length]);
+
   // Update the loading check
   if (isInitializing || !client) {
     return <ActivityIndicator style={styles.loading} />;
@@ -604,26 +677,29 @@ export default function ChatDetailScreen() {
       <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
       <FlatList
           ref={flatListRef}
-          data={sortedMessages}
-        keyExtractor={(item) => item.id}
+          data={clientMessages}
+          keyExtractor={(item) => `${item.id}-${item.created_at}`}
           renderItem={renderMessage}
-          style={styles.messageList}
+          onScroll={(e) => {
+            const { contentOffset } = e.nativeEvent;
+            if (contentOffset.y < 100 && hasMoreMessages) {
+              handleLoadOlder();
+            }
+          }}
+          scrollEventThrottle={16}
+          ListHeaderComponent={isLoadingMore ? <ActivityIndicator /> : null}
+          inverted={false}
           contentContainerStyle={styles.messageListContent}
-          onContentSizeChange={() => {
-            // This ensures we scroll to bottom when content size changes (like when keyboard opens)
-            flatListRef.current?.scrollToEnd({ animated: true });
-          }}
-          onLayout={() => {
-            // This ensures we scroll to bottom after initial layout
-            flatListRef.current?.scrollToEnd({ animated: false });
-          }}
-          maintainVisibleContentPosition={{
-            minIndexForVisible: 0,
-            autoscrollToTopThreshold: 10,
-          }}
-          initialNumToRender={20}
+          removeClippedSubviews={false}
           maxToRenderPerBatch={10}
-          windowSize={10}
+          updateCellsBatchingPeriod={50}
+          initialNumToRender={10}
+          windowSize={21}
+          getItemLayout={(data, index) => ({
+            length: 100, // Approximate height of each message
+            offset: 100 * index,
+            index,
+          })}
         />
       </View>
       
@@ -694,8 +770,9 @@ const styles = StyleSheet.create({
   },
   messageListContent: {
     flexGrow: 1,
+    justifyContent: 'flex-end',
     padding: 16,
-    paddingBottom: 40,
+    paddingBottom: 40
   },
   inputWrapper: {
     backgroundColor: '#F5F5F5',
