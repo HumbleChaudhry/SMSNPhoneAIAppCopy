@@ -1,48 +1,60 @@
-import 'react-native-url-polyfill/auto';
 import { createClient } from '@supabase/supabase-js';
-import { Platform } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
 
-// Simplified storage adapter
-const ExpoSecureStoreAdapter = {
-  getItem: async (key: string) => {
-    try {
-      return await SecureStore.getItemAsync(key);
-    } catch (error) {
-      console.warn('SecureStore getItem error:', error);
-      return null;
-    }
-  },
-  setItem: async (key: string, value: string) => {
-    try {
-      // For large values, only store a subset
-      if (value.length > 2000) {
-        const shortened = value.substring(0, 2000);
-        await SecureStore.setItemAsync(key, shortened);
-      } else {
-        await SecureStore.setItemAsync(key, value);
+// Only import React Native dependencies if we're in React Native
+const isReactNative = typeof navigator !== 'undefined' && navigator.product === 'ReactNative';
+
+let storage = undefined;
+
+if (isReactNative) {
+  // Dynamically import React Native dependencies
+  require('react-native-url-polyfill/auto');
+  const { Platform } = require('react-native');
+  const SecureStore = require('expo-secure-store');
+
+  storage = Platform.OS === 'web' ? localStorage : {
+    getItem: async (key: string) => {
+      try {
+        return await SecureStore.getItemAsync(key);
+      } catch (error) {
+        console.warn('SecureStore getItem error:', error);
+        return null;
       }
-    } catch (error) {
-      console.warn('SecureStore setItem error:', error);
-    }
-  },
-  removeItem: async (key: string) => {
-    try {
-      await SecureStore.deleteItemAsync(key);
-    } catch (error) {
-      console.warn('SecureStore removeItem error:', error);
-    }
-  },
-};
+    },
+    setItem: async (key: string, value: string) => {
+      try {
+        if (value.length > 2000) {
+          await SecureStore.setItemAsync(key, value.substring(0, 2000));
+        } else {
+          await SecureStore.setItemAsync(key, value);
+        }
+      } catch (error) {
+        console.warn('SecureStore setItem error:', error);
+      }
+    },
+    removeItem: async (key: string) => {
+      try {
+        await SecureStore.deleteItemAsync(key);
+      } catch (error) {
+        console.warn('SecureStore removeItem error:', error);
+      }
+    },
+  };
+}
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL!;
-const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!;
-
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    storage: Platform.OS === 'web' ? localStorage : ExpoSecureStoreAdapter,
-    autoRefreshToken: true,
-    persistSession: false, // Changed to false to avoid storage issues
-    detectSessionInUrl: false,
-  },
-});
+// Create client with appropriate credentials based on environment
+export const supabase = createClient(
+  isReactNative 
+    ? process.env.EXPO_PUBLIC_SUPABASE_URL!
+    : process.env.SUPABASE_URL!,
+  isReactNative
+    ? process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!
+    : process.env.SUPABASE_SERVICE_ROLE_KEY!,
+  {
+    auth: storage ? {
+      storage,
+      autoRefreshToken: true,
+      persistSession: false,
+      detectSessionInUrl: false,
+    } : undefined
+  }
+);

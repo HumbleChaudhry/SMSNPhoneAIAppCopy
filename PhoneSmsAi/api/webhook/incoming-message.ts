@@ -2,7 +2,7 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 import getRawBody from 'raw-body';
 import querystring from 'querystring';
-import { supabase } from '../../lib/supabase';
+import { supabase } from '../../lib/supabase-api';
 import { CloudAIService } from '../ai/cloudAI';
 import { MessageContext } from '../../src/services/ai/messageTypes';
 
@@ -113,6 +113,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     console.log('Received message:', { from, body, messageId });
 
+    // At the start of the handler, check for duplicate message
+    const { data: existingMessage } = await supabase
+      .from('messages')
+      .select('id')
+      .eq('message_id', messageId)
+      .single();
+
+    if (existingMessage) {
+      console.log('Duplicate message received, skipping');
+      return res.status(200).send('<Response></Response>');
+    }
+
     // First find the client by phone number
     const { data: client, error: clientError } = await supabase
       .from('clients')
@@ -183,10 +195,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (messageError) throw messageError;
     }
 
-    // After storing the message, process with AI
-    const aiService = new CloudAIService();
+    // After finding/creating client, check if client exists
+    if (!client) {
+      throw new Error('Client not found and could not be created');
+    }
 
-    // Get company knowledge and info
+    // Get company knowledge and info with null checks
     const { data: company } = await supabase
       .from('companies')
       .select(`
@@ -198,21 +212,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .eq('id', client.company_id)
       .single();
 
-    // Create context with all company information
+    if (!company) {
+      throw new Error('Company not found');
+    }
+
+    // Create context with safe access
     const context: MessageContext = {
       clientId: client.id,
-      clientName: client.name,
+      clientName: client.name || 'Unknown',
       companyId: client.company_id,
       companyKnowledge: {
         ...company.knowledge,
-        about: `${company.knowledge?.about || ''}\nBusiness Hours: ${company.business_hours || 'Not specified'}\nService Areas: ${company.service_areas?.join(', ') || 'Not specified'}`,
+        about: `${company.knowledge?.about || ''}\nBusiness Hours: ${
+          company.business_hours || 'Not specified'
+        }\nService Areas: ${
+          Array.isArray(company.service_areas) 
+            ? company.service_areas.join(', ') 
+            : 'Not specified'
+        }`,
       },
       timeOfDay: new Date().getHours() < 12 ? 'morning' : 
-                new Date().getHours() < 17 ? 'afternoon' : 'evening',
+                 new Date().getHours() < 17 ? 'afternoon' : 'evening',
       lastMessage: body
     };
 
     // Analyze if AI can handle it
+    const aiService = new CloudAIService();
     const analysis = await aiService.analyzeIntent(body, context);
 
     if (!analysis.needsHuman) {
