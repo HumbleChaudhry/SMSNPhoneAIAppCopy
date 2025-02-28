@@ -22,27 +22,60 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
 
-    // First check if client exists at all
-    const { data: checkClient, error: checkError } = await supabase
-      .from('clients')
-      .select('*')  // Just get everything
-      .eq('id', client_id);
-
-    // Add more logging
-    console.log('Basic client check:', {
-      checkClient,
-      checkError,
-      supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
-      serviceRole: process.env.SUPABASE_SERVICE_ROLE_KEY?.slice(-4)
+    // At the very start of the handler function
+    console.log('Environment check:', {
+      SUPABASE_URL: process.env.SUPABASE_URL ? 'set' : 'missing',
+      SERVICE_ROLE: process.env.SUPABASE_SERVICE_ROLE_KEY ? 'set' : 'missing',
+      FULL_URL: process.env.SUPABASE_URL // Show full URL to verify it's correct
     });
 
-    if (!checkClient) {
-      return res.status(404).json({ error: `Client not found with ID: ${client_id}` });
-    }
+    // Also modify the supabase client creation to log any issues
+    const testQuery = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('clients')
+          .select('count');
+        
+        console.log('Connection test:', {
+          success: !!data,
+          error,
+          supabaseClient: !!supabase
+        });
+      } catch (e) {
+        console.error('Supabase connection failed:', e);
+      }
+    };
 
-    if (checkError) {
-      console.error('Client check error:', checkError);
-      return res.status(500).json({ error: 'Failed to check client' });
+    await testQuery();
+
+    // At the start of the handler, test the query directly
+    try {
+      console.log('Testing direct query...');
+      const { data, error } = await supabase
+        .from('clients')
+        .select('*');  // Get all clients first
+      
+      console.log('All clients:', {
+        count: data?.length,
+        firstClient: data?.[0],
+        error,
+        url: process.env.SUPABASE_URL,
+        key: process.env.SUPABASE_SERVICE_ROLE_KEY?.slice(-4)
+      });
+
+      // Then try the specific query
+      const { data: specificClient, error: specificError } = await supabase
+        .from('clients')
+        .select('id, phone, company_id')
+        .eq('id', client_id);
+
+      console.log('Specific client query:', {
+        client: specificClient,
+        error: specificError,
+        queriedId: client_id
+      });
+    } catch (e) {
+      console.error('Query test failed:', e);
     }
 
     // Get client details for phone number
@@ -52,21 +85,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .eq('id', client_id)
       .single();
 
-    // Add more logging to debug
-    console.log('Supabase query result:', {
-      clientData,
-      clientError,
-      queriedId: client_id
-    });
+    console.log('Client data:', clientData, 'Error:', clientError);
 
-    if (!clientData) {
-      return res.status(404).json({ error: `Client not found with ID: ${client_id}` });
-    }
-
-    if (clientError) {
-      console.error('Client fetch error:', clientError);
-      return res.status(500).json({ error: 'Failed to fetch client data' });
-    }
+    if (clientError) throw clientError;
 
     // Log Twilio credentials
     console.log('Twilio setup:', { 
@@ -75,18 +96,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       phone: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER
     });
 
-    // Create message in Supabase first
+    // Create message in Supabase with all required fields
     const { data: message, error: messageError } = await supabase
       .from('messages')
       .insert({
-        body,
-        direction: 'outbound',
-        status: 'pending',
+        body: body,
         client_id: clientData.id,
-        company_id: clientData.company_id,
+        company_id: clientData.company_id,  // Required field
+        direction: 'outbound',              // Required field
+        status: 'pending',                  // Has default but let's be explicit
         from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
         to_number: clientData.phone,
-        created_at: new Date().toISOString(),
+        created_at: new Date().toISOString()
       })
       .select()
       .single();

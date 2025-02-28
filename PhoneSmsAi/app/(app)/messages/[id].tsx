@@ -281,7 +281,7 @@ export default function ChatDetailScreen() {
     }).start();
 
     try {
-      await sendMessage(content, [id]);
+      await sendMessage(content, id);
     } catch (err) {
       const error = err as ApiError;
       console.error('Error sending message:', error);
@@ -356,7 +356,7 @@ export default function ChatDetailScreen() {
   // Add retry handler
   const handleRetry = async (failedMessage: ChatMessage) => {
     try {
-      await sendMessage(failedMessage.body, [id]);
+      await sendMessage(failedMessage.body, id);
     } catch (error) {
       console.error('Error retrying message:', error);
     }

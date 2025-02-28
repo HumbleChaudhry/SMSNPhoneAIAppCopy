@@ -182,12 +182,16 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     try {
       console.log('Sending message:', { content, clientId });
 
-      const response = await fetch('/api/messages', {
+      // Use the full URL from environment variable
+      const apiUrl = `${process.env.EXPO_PUBLIC_API_URL}/api/messages`;
+      console.log('Using API URL:', apiUrl); // Debug log
+
+      const response = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
           body: content,
-          client_id: clientId // Single ID
+          client_id: clientId
         })
       });
 
@@ -221,7 +225,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     try {
       const result = await messageService.sendMessage({
         content: message.body,
-        clientIds: [message.client_id],
+        clientId: message.client_id,
       });
 
       // Update message with success status
