@@ -115,7 +115,7 @@ export default function ClientGeneratorScreen() {
       setShowSendDialog(true);
       const { data: clientData } = await supabase
         .from('clients')
-        .select('*')
+        .select('*, companies(*)')
         .eq('id', clientId)
         .single();
 
@@ -124,6 +124,8 @@ export default function ClientGeneratorScreen() {
       const context = {
         clientId: clientData.id,
         clientName: clientData.name,
+        companyId: clientData.company_id,
+        companyKnowledge: clientData.companies,
         last_run: instance.last_run ? new Date(instance.last_run) : undefined,
         carDetails: clientData.car,
         timeOfDay: new Date().getHours() < 12 ? 'morning' : 

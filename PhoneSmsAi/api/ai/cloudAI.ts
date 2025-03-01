@@ -38,37 +38,91 @@ export class CloudAIService {
     return true;
   }
 
-  async generateResponse(prompt: string, context: MessageContext) {
+  async generateResponse(prompt: string, companyKnowledge?: any, retries = 3): Promise<string> {
+    console.log('🔍 Starting AI Request...');
+    
     try {
-      const messages = [
-        {
-          role: 'system',
-          content: this.buildSystemPrompt(context.companyKnowledge)
-        },
-        { role: 'user', content: prompt }
-      ];
+      const companyContext = companyKnowledge ? 
+        `Company: ${companyKnowledge.name || 'Unknown'}
+         About: ${companyKnowledge.about || 'N/A'}
+         Services: ${companyKnowledge.services?.join(', ') || 'N/A'}` 
+        : '';
 
-      const response = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': process.env.ANTHROPIC_API_KEY!,
-          'anthropic-version': '2023-06-01'
-        },
-        body: JSON.stringify({
-          messages,
-          model: 'claude-3-opus-20240229',
-          max_tokens: 1000,
-          temperature: 0.7,
-        })
-      });
+      console.log('📤 Sending request to Hugging Face');
+      
+      const response = await fetch(
+        "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2",
+        {
+          headers: { 
+            Authorization: `Bearer ${this.huggingfaceApiKey}`,
+            "Content-Type": "application/json"
+          },
+          method: "POST",
+          body: JSON.stringify({
+            inputs: `<system>Generate a short car wash SMS reminder (ID: ${Date.now()}). Requirements:
+- Must be under 120 characters
+- Must start with "Hi" or "Hello"
+- Must include "${prompt.includes('clientName') ? prompt.split('clientName: ')[1].split('\n')[0] : 'there'}"
+- Must mention "10% off"
+- Must include EXACTLY 2 emojis from this list: 🚗 💦 ✨
+- Must be direct and friendly
+- Do NOT include any additional emojis
+${prompt.includes('lastMessage') ? `- Must be completely different from previous message: "${prompt.split('lastMessage: ')[1].split('\n')[0]}"` : ''}
+${companyContext ? `\nCompany Context:\n${companyContext}` : ''}</system>
+
+<assistant>`,
+            parameters: {
+              max_new_tokens: 100,
+              temperature: 0.9,
+              top_p: 0.9,
+              do_sample: true,
+              stop: ["\n", "</assistant>", "#"]
+            }
+          }),
+        }
+      );
 
       if (!response.ok) {
+        if (response.status === 503 && retries > 0) {
+          console.log('🔄 Model loading, retrying in 5 seconds...');
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          return this.generateResponse(prompt, companyKnowledge, retries - 1);
+        }
         throw new Error(`API error: ${response.status}`);
       }
 
-      const data = await response.json();
-      return data.content[0].text;
+      const responseText = await response.text();
+      console.log('📥 Raw response:', responseText);
+
+      let result;
+      try {
+        result = JSON.parse(responseText);
+      } catch (e) {
+        console.error('🚨 JSON Parse Error:', e);
+        throw new Error('Invalid response format');
+      }
+
+      if (!result || !result[0]?.generated_text) {
+        throw new Error('Empty response from AI');
+      }
+
+      // Extract only the assistant's response
+      const assistantResponse = result[0].generated_text.split('<assistant>')[1]?.trim();
+      if (!assistantResponse) {
+        throw new Error('No assistant response found');
+      }
+
+      const cleanText = this.cleanResponse(assistantResponse);
+      
+      if (!this.isValidMessage(cleanText)) {
+        if (retries > 0) {
+          console.log('🔄 Invalid message format, retrying...');
+          return this.generateResponse(prompt, companyKnowledge, retries - 1);
+        }
+        throw new Error('Failed to generate valid message format');
+      }
+
+      return cleanText;
     } catch (error) {
       console.error('AI Service Error:', error);
       throw error;
@@ -81,19 +135,19 @@ export class CloudAIService {
     }
 
     return `
-You are an AI assistant for ${knowledge.about}. 
+You are an AI assistant for ${knowledge.about || 'a business'}. 
 
 Company Context:
-${knowledge.about}
+${knowledge.about || 'No company information provided.'}
 
-Services Offered:
-${knowledge.services.join('\n')}
+${knowledge.services?.length ? `Services Offered:
+${knowledge.services.join('\n')}` : ''}
 
-Company Policies:
-${knowledge.policies}
+${knowledge.policies ? `Company Policies:
+${knowledge.policies}` : ''}
 
-Frequently Asked Questions:
-${knowledge.faqs.map(faq => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n')}
+${knowledge.faqs?.length ? `Frequently Asked Questions:
+${knowledge.faqs.map(faq => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n')}` : ''}
 
 Instructions:
 - Use the company knowledge to provide accurate responses

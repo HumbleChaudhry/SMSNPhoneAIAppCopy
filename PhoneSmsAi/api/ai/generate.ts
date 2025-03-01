@@ -1,4 +1,5 @@
-import { CompanyKnowledge } from '../../src/types';
+import { CloudAIService } from './cloudAI';
+import { MessageType, PROMPT_TEMPLATES } from '../../src/services/ai/messageTypes';
 
 export const config = {
   runtime: 'edge',
@@ -9,59 +10,43 @@ export default async function handler(req: Request) {
     return new Response('Method not allowed', { status: 405 });
   }
 
-  const { prompt, context, companyKnowledge } = await req.json();
+  const aiService = new CloudAIService();
   
-  const systemPrompt = `
-You are an AI assistant for ${companyKnowledge.about}. 
-
-Company Context:
-${companyKnowledge.about}
-
-Services Offered:
-${companyKnowledge.services.join('\n')}
-
-Company Policies:
-${companyKnowledge.policies}
-
-Frequently Asked Questions:
-${companyKnowledge.faqs.map(faq => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n')}
-
-Instructions:
-- Use the company knowledge to provide accurate responses
-- Maintain a ${companyKnowledge.tone || 'professional'} tone
-- If user asks about something not in knowledge base, offer to connect them with a human agent
-- For service inquiries, provide specific details from the company's service list
-${companyKnowledge.customInstructions || ''}
-
-Current Context:
-${context}
-`;
-
-  const messages = [
-    { role: 'system', content: systemPrompt },
-    { role: 'user', content: prompt }
-  ];
-
   try {
-    const response = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY!,
-        'anthropic-version': '2023-06-01'
-      },
-      body: JSON.stringify({
-        messages,
-        model: 'claude-3-opus-20240229',
-        max_tokens: 1000,
-        temperature: 0.7,
-      })
+    const { prompt, messageType, context, companyKnowledge } = await req.json();
+    
+    // If messageType is provided, use template, otherwise use raw prompt
+    let finalPrompt = prompt;
+    if (messageType && context) {
+      const template = PROMPT_TEMPLATES[messageType as MessageType];
+      if (!template) {
+        throw new Error(`Invalid message type: ${messageType}`);
+      }
+      finalPrompt = template(context);
+    }
+
+    console.log('🤖 AI Request:', { 
+      messageType, 
+      context,
+      finalPrompt: finalPrompt.substring(0, 100) + '...'
     });
 
-    const data = await response.json();
-    return new Response(JSON.stringify({ response: data.content[0].text }));
+    const response = await aiService.generateResponse(finalPrompt, companyKnowledge);
+    console.log('✅ AI Response:', { 
+      response: response.substring(0, 100) + '...' 
+    });
+
+    return new Response(JSON.stringify({ response }), {
+      headers: { 'Content-Type': 'application/json' },
+    });
   } catch (error) {
-    console.error('AI Generation Error:', error);
-    return new Response(JSON.stringify({ error: 'Failed to generate response' }), { status: 500 });
+    console.error('❌ AI Error:', error);
+    return new Response(JSON.stringify({ 
+      error: error instanceof Error ? error.message : 'Failed to generate response',
+      needsHuman: true 
+    }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 } 

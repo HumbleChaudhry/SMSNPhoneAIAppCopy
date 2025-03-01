@@ -41,6 +41,13 @@ interface TwilioWebhookBody {
   [key: string]: string | undefined;  // Allow other Twilio fields
 }
 
+// Add interface for client data
+interface ClientData {
+  id: string;
+  name?: string;
+  company_id: string;
+}
+
 // Add helper function at the top
 function normalizePhoneNumber(phone: string): string {
   // Remove all non-digits
@@ -111,9 +118,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new Error('Missing required fields from Twilio webhook');
     }
 
-    console.log('Received message:', { from, body, messageId });
-
-    // At the start of the handler, check for duplicate message
+    // Check for duplicate first
     const { data: existingMessage } = await supabase
       .from('messages')
       .select('id')
@@ -125,17 +130,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(200).send('<Response></Response>');
     }
 
-    // First find the client by phone number
-    const { data: client, error: clientError } = await supabase
+    // Get or create client
+    let clientData: ClientData;
+    
+    const { data: existingClient } = await supabase
       .from('clients')
-      .select('id, company_id')
+      .select('id, name, company_id')
       .eq('phone', from)
       .single();
 
-    if (clientError) {
-      console.error('Error finding client:', clientError);
-      // If client doesn't exist, create a new one
-      // First find a company to assign this to (maybe default or round-robin)
+    if (existingClient) {
+      clientData = existingClient;
+    } else {
+      // Create new client
       const { data: company } = await supabase
         .from('companies')
         .select('id')
@@ -144,83 +151,62 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .single();
 
       if (!company) {
-        throw new Error('No active company found to handle this message');
+        throw new Error('No active company found');
       }
 
-      // Create new client
       const { data: newClient, error: createError } = await supabase
         .from('clients')
         .insert({
           phone: from,
           company_id: company.id,
           status: 'active',
-          name: 'New Client', // Default name
+          name: 'New Client',
         })
-        .select()
+        .select('id, name, company_id')
         .single();
 
-      if (createError) {
-        console.error('Error creating client:', createError);
-        throw createError;
+      if (createError || !newClient) {
+        throw new Error('Failed to create client');
       }
 
-      // Use the new client
-      const { data: message, error: messageError } = await supabase
-        .from('messages')
-        .insert({
-          body,
-          client_id: newClient.id,
-          company_id: company.id,
-          direction: 'inbound',
-          message_id: messageId,
-          status: 'received',
-          from_number: from,
-        });
-
-      if (messageError) throw messageError;
-    } else {
-      // Client exists, just create the message
-      const { error: messageError } = await supabase
-        .from('messages')
-        .insert({
-          body,
-          client_id: client.id,
-          company_id: client.company_id,
-          direction: 'inbound',
-          message_id: messageId,
-          status: 'received',
-          from_number: from,
-        });
-
-      if (messageError) throw messageError;
+      clientData = newClient;
     }
 
-    // After finding/creating client, check if client exists
-    if (!client) {
-      throw new Error('Client not found and could not be created');
+    // Create message
+    const { data: newMessage, error: messageError } = await supabase
+      .from('messages')
+      .insert({
+        body,
+        client_id: clientData.id,
+        company_id: clientData.company_id,
+        direction: 'inbound',
+        message_id: messageId,
+        status: 'received',
+        from_number: from,
+      })
+      .select('id')
+      .single();
+
+    if (messageError || !newMessage) {
+      throw new Error('Failed to create message');
     }
 
-    // Get company knowledge and info with null checks
+    // Get company data
     const { data: company } = await supabase
       .from('companies')
-      .select(`
-        *,
-        knowledge,
-        business_hours,
-        service_areas
-      `)
-      .eq('id', client.company_id)
+      .select('knowledge, business_hours, service_areas')
+      .eq('id', clientData.company_id)
       .single();
 
     if (!company) {
       throw new Error('Company not found');
     }
 
-    // Create context with safe access
+    // Create context with null checks
     const context: MessageContext = {
-      clientId: client.id,
-      clientName: client.name || 'Unknown',
-      companyId: client.company_id,
+      clientId: clientData.id,
+      clientName: clientData.name || 'Unknown',
+      companyId: clientData.company_id,
       companyKnowledge: {
         ...company.knowledge,
         about: `${company.knowledge?.about || ''}\nBusiness Hours: ${
@@ -253,8 +239,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           to_number: from,
           direction: 'outbound',
           status: 'pending',
-          client_id: client.id,
-          company_id: client.company_id,
+          client_id: clientData.id,
+          company_id: clientData.company_id,
           is_ai_response: true
         });
 
@@ -274,7 +260,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await supabase
         .from('messages')
         .update({ needs_human: true })
-        .eq('id', message.id);
+        .eq('id', newMessage.id);
     }
 
     // Send acknowledgment response
