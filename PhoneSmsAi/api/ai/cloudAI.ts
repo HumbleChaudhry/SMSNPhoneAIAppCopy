@@ -41,61 +41,40 @@ export class CloudAIService {
 
   async generateResponse(prompt: string, context: any, retries = 3): Promise<string> {
     try {
-      // Check if the question is about location/address
-      const locationKeywords = ['where', 'located', 'location', 'address', 'where is'];
-      const isLocationQuestion = locationKeywords.some(keyword => 
-        prompt.toLowerCase().includes(keyword)
-      );
+      const companyInfo = context.companyKnowledge;
+      const hours = companyInfo.business_hours ? JSON.parse(companyInfo.business_hours) : null;
+      
+      // Format business hours nicely
+      const formattedHours = hours ? `
+Monday-Friday: ${hours.monday.open} - ${hours.monday.close}
+Saturday: ${hours.saturday.open} - ${hours.saturday.close}
+Sunday: ${hours.sunday.closed ? 'Closed' : `${hours.sunday.open} - ${hours.sunday.close}`}
+` : 'Not specified';
 
-      // If it's a location question and we have company knowledge
-      if (isLocationQuestion && context.companyKnowledge) {
-        const address = context.companyKnowledge.address || 
-                       context.companyKnowledge.about?.match(/located at ([^.]+)/i)?.[1];
-        
-        if (address) {
-          return `Hi! We're located at ${address}. Looking forward to seeing you! 🏢 ✨`;
-        }
-      }
+      const systemPrompt = `<system>You are a helpful assistant for ${companyInfo.name || 'our company'}. Here's what you know:
 
-      // For non-location questions or if location not found
-      const relevantKnowledge = context.companyKnowledge?.relevantChunks || [];
-      const confidenceThreshold = 0.7;
+LOCATION: ${companyInfo.address || 'Not specified'}
+BUSINESS HOURS:
+${formattedHours}
+ABOUT US:
+${companyInfo.about || 'Not specified'}
+SERVICES:
+${companyInfo.services?.join('\n') || 'Not specified'}
+SERVICE AREAS:
+${companyInfo.service_areas?.map((area: any) => area.name).join(', ') || 'Not specified'}
+FAQS:
+${companyInfo.faqs?.map((faq: any) => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n') || 'Not specified'}
 
-      if (relevantKnowledge.length === 0 || 
-          relevantKnowledge[0].similarity < confidenceThreshold) {
-        // Mark message for human attention
-        await supabase
-          .from('messages')
-          .update({ needs_human: true })
-          .eq('client_id', context.clientId)
-          .eq('body', prompt);
+Question: ${prompt}
 
-        throw new Error('needs_human');
-      }
-
-      const enhancedPrompt = `
-Context from company knowledge:
-${relevantKnowledge.map(k => k.chunk_text).join('\n')}
-
-User message: ${prompt}
-
-Requirements for response:
-- Use the context above to provide accurate information
+Requirements:
 - Be friendly and professional
-- If information is missing, politely say you'll connect to a human
-- Keep responses concise and clear
-`;
+- Keep responses concise
+- Use the company information above to provide accurate answers
+- If information is missing, politely say you'll connect to a human</system>
 
-      console.log('🔍 Starting AI Request...');
-      
-      const companyContext = context.companyKnowledge ? 
-        `Company: ${context.companyKnowledge.name || 'Unknown'}
-         About: ${context.companyKnowledge.about || 'N/A'}
-         Services: ${context.companyKnowledge.services?.join(', ') || 'N/A'}` 
-        : '';
+<assistant>`;
 
-      console.log('📤 Sending request to Hugging Face');
-      
       const response = await fetch(
         "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2",
         {
@@ -105,50 +84,23 @@ Requirements for response:
           },
           method: "POST",
           body: JSON.stringify({
-            inputs: `<system>You are a helpful assistant. Use this context to answer:
-${relevantKnowledge.map(k => k.chunk_text).join('\n')}
-
-Question: ${prompt}
-
-Requirements:
-- Be friendly and professional
-- Keep it concise
-- Include 2 relevant emojis</system>
-
-<assistant>`,
+            inputs: systemPrompt,
             parameters: {
-              max_new_tokens: 100,
+              max_new_tokens: 150,
               temperature: 0.7,
               do_sample: true,
-              stop: ["\n", "</assistant>"]
+              stop: ["</assistant>"]
             }
           })
         }
       );
 
       if (!response.ok) {
-        if (response.status === 503 && retries > 0) {
-          console.log('🔄 Model loading, retrying in 5 seconds...');
-          await new Promise(resolve => setTimeout(resolve, 5000));
-          return this.generateResponse(prompt, context, retries - 1);
-        }
         throw new Error(`API error: ${response.status}`);
       }
 
       const responseText = await response.text();
-      console.log('📥 Raw response:', responseText);
-
-      let result;
-      try {
-        result = JSON.parse(responseText);
-      } catch (e) {
-        console.error('🚨 JSON Parse Error:', e);
-        throw new Error('Invalid response format');
-      }
-
-      if (!result || !result[0]?.generated_text) {
-        throw new Error('Empty response from AI');
-      }
+      let result = JSON.parse(responseText);
 
       // Extract only the assistant's response
       const assistantResponse = result[0].generated_text.split('<assistant>')[1]?.trim();
@@ -156,17 +108,7 @@ Requirements:
         throw new Error('No assistant response found');
       }
 
-      const cleanText = this.cleanResponse(assistantResponse);
-      
-      if (!this.isValidMessage(cleanText)) {
-        if (retries > 0) {
-          console.log('🔄 Invalid message format, retrying...');
-          return this.generateResponse(prompt, context, retries - 1);
-        }
-        throw new Error('Failed to generate valid message format');
-      }
-
-      return cleanText;
+      return assistantResponse;
     } catch (error) {
       console.error('AI Service Error:', error);
       throw error;

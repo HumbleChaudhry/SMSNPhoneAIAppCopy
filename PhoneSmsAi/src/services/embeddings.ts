@@ -21,10 +21,9 @@ export class EmbeddingService {
             "Content-Type": "application/json"
           },
           body: JSON.stringify({
-            inputs: [text], // Send as array
-            options: { 
-              wait_for_model: true,
-              use_cache: true
+            inputs: [text],
+            parameters: {
+              wait_for_model: true
             }
           })
         }
@@ -40,11 +39,7 @@ export class EmbeddingService {
       }
 
       const embeddings = await response.json();
-      if (!Array.isArray(embeddings) || !embeddings[0]) {
-        throw new Error('Invalid embedding response format');
-      }
-
-      return embeddings[0];
+      return Array.isArray(embeddings) ? embeddings[0] : embeddings;
     } catch (error) {
       console.error('Embedding error:', error);
       // Return null vector if embedding fails - allows conversation to continue

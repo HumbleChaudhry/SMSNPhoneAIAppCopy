@@ -221,7 +221,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ...company.knowledge,
         about: company.about || '',
         services: company.services || [],
-        address: company.address, // This should come from the company data
+        address: company.address,
+        business_hours: company.business_hours,
         relevantChunks: relevantKnowledge
       },
       timeOfDay: new Date().getHours() < 12 ? 'morning' : 
