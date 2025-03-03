@@ -5,6 +5,7 @@ import querystring from 'querystring';
 import { supabase } from '../../lib/supabase-api';
 import { CloudAIService } from '../ai/cloudAI';
 import { MessageContext } from '../../src/services/ai/messageTypes';
+import { EmbeddingService } from '../../src/services/embeddings';
 
 // Disable Vercel's automatic body parsing
 export const config = {
@@ -202,6 +203,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new Error('Company not found');
     }
 
+    // Create embedding service
+    const embeddingService = new EmbeddingService();
+    const relevantKnowledge = await embeddingService.similaritySearch(body, clientData.company_id);
+
     // Create context with null checks
     const context: MessageContext = {
       clientId: clientData.id,
@@ -216,6 +221,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ? company.service_areas.join(', ') 
             : 'Not specified'
         }`,
+        relevantChunks: relevantKnowledge
       },
       timeOfDay: new Date().getHours() < 12 ? 'morning' : 
                  new Date().getHours() < 17 ? 'afternoon' : 'evening',

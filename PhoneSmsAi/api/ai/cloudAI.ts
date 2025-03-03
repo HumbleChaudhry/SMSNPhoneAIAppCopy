@@ -38,14 +38,35 @@ export class CloudAIService {
     return true;
   }
 
-  async generateResponse(prompt: string, companyKnowledge?: any, retries = 3): Promise<string> {
-    console.log('🔍 Starting AI Request...');
-    
+  async generateResponse(prompt: string, context: any, retries = 3): Promise<string> {
     try {
-      const companyContext = companyKnowledge ? 
-        `Company: ${companyKnowledge.name || 'Unknown'}
-         About: ${companyKnowledge.about || 'N/A'}
-         Services: ${companyKnowledge.services?.join(', ') || 'N/A'}` 
+      const relevantKnowledge = context.companyKnowledge?.relevantChunks || [];
+      const confidenceThreshold = 0.7;
+
+      if (relevantKnowledge.length === 0 || 
+          relevantKnowledge[0].similarity < confidenceThreshold) {
+        throw new Error('Insufficient knowledge to answer');
+      }
+
+      const enhancedPrompt = `
+Context from company knowledge:
+${relevantKnowledge.map(k => k.chunk_text).join('\n')}
+
+User message: ${prompt}
+
+Requirements for response:
+- Use the context above to provide accurate information
+- Be friendly and professional
+- If information is missing, politely say you'll connect to a human
+- Keep responses concise and clear
+`;
+
+      console.log('🔍 Starting AI Request...');
+      
+      const companyContext = context.companyKnowledge ? 
+        `Company: ${context.companyKnowledge.name || 'Unknown'}
+         About: ${context.companyKnowledge.about || 'N/A'}
+         Services: ${context.companyKnowledge.services?.join(', ') || 'N/A'}` 
         : '';
 
       console.log('📤 Sending request to Hugging Face');
@@ -86,7 +107,7 @@ ${companyContext ? `\nCompany Context:\n${companyContext}` : ''}</system>
         if (response.status === 503 && retries > 0) {
           console.log('🔄 Model loading, retrying in 5 seconds...');
           await new Promise(resolve => setTimeout(resolve, 5000));
-          return this.generateResponse(prompt, companyKnowledge, retries - 1);
+          return this.generateResponse(prompt, context, retries - 1);
         }
         throw new Error(`API error: ${response.status}`);
       }
@@ -117,7 +138,7 @@ ${companyContext ? `\nCompany Context:\n${companyContext}` : ''}</system>
       if (!this.isValidMessage(cleanText)) {
         if (retries > 0) {
           console.log('🔄 Invalid message format, retrying...');
-          return this.generateResponse(prompt, companyKnowledge, retries - 1);
+          return this.generateResponse(prompt, context, retries - 1);
         }
         throw new Error('Failed to generate valid message format');
       }
