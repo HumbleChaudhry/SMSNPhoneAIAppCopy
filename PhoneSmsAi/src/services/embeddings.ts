@@ -17,7 +17,7 @@ export class EmbeddingService {
         {
           method: "POST",
           headers: { 
-            Authorization: `Bearer ${this.huggingfaceApiKey}`,
+            "Authorization": `Bearer ${this.huggingfaceApiKey}`,
             "Content-Type": "application/json"
           },
           body: JSON.stringify({

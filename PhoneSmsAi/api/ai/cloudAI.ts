@@ -75,7 +75,7 @@ Requirements for response:
         "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2",
         {
           headers: { 
-            Authorization: `Bearer ${this.huggingfaceApiKey}`,
+            "Authorization": `Bearer ${this.huggingfaceApiKey}`,
             "Content-Type": "application/json"
           },
           method: "POST",
