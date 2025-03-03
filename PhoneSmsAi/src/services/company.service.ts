@@ -31,8 +31,19 @@ export class CompanyService {
     }
   }
 
-  private chunkKnowledge(knowledge: any) {
-    // Implementation of knowledge chunking
-    // Return array of { text, metadata }
+  private chunkKnowledge(knowledge: any): Array<{ text: string; metadata: any }> {
+    const chunks = [];
+    
+    if (knowledge.about) {
+      chunks.push({ text: knowledge.about, metadata: { type: 'about' } });
+    }
+    
+    if (knowledge.services?.length) {
+      knowledge.services.forEach((service: string) => {
+        chunks.push({ text: service, metadata: { type: 'service' } });
+      });
+    }
+    
+    return chunks;
   }
 } 
