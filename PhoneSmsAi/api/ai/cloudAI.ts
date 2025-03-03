@@ -1,5 +1,6 @@
 import { CompanyKnowledge } from '../../src/types';
 import { MessageContext } from '../../src/services/ai/messageTypes';
+import { supabase } from '../../lib/supabase-api';
 
 export class CloudAIService {
   private huggingfaceApiKey: string;
@@ -40,12 +41,36 @@ export class CloudAIService {
 
   async generateResponse(prompt: string, context: any, retries = 3): Promise<string> {
     try {
+      // Check if the question is about location/address
+      const locationKeywords = ['where', 'located', 'location', 'address', 'where is'];
+      const isLocationQuestion = locationKeywords.some(keyword => 
+        prompt.toLowerCase().includes(keyword)
+      );
+
+      // If it's a location question and we have company knowledge
+      if (isLocationQuestion && context.companyKnowledge) {
+        const address = context.companyKnowledge.address || 
+                       context.companyKnowledge.about?.match(/located at ([^.]+)/i)?.[1];
+        
+        if (address) {
+          return `Hi! We're located at ${address}. Looking forward to seeing you! 🏢 ✨`;
+        }
+      }
+
+      // For non-location questions or if location not found
       const relevantKnowledge = context.companyKnowledge?.relevantChunks || [];
       const confidenceThreshold = 0.7;
 
       if (relevantKnowledge.length === 0 || 
           relevantKnowledge[0].similarity < confidenceThreshold) {
-        throw new Error('Insufficient knowledge to answer');
+        // Mark message for human attention
+        await supabase
+          .from('messages')
+          .update({ needs_human: true })
+          .eq('client_id', context.clientId)
+          .eq('body', prompt);
+
+        throw new Error('needs_human');
       }
 
       const enhancedPrompt = `
@@ -80,26 +105,24 @@ Requirements for response:
           },
           method: "POST",
           body: JSON.stringify({
-            inputs: `<system>Generate a short car wash SMS reminder (ID: ${Date.now()}). Requirements:
-- Must be under 120 characters
-- Must start with "Hi" or "Hello"
-- Must include "${prompt.includes('clientName') ? prompt.split('clientName: ')[1].split('\n')[0] : 'there'}"
-- Must mention "10% off"
-- Must include EXACTLY 2 emojis from this list: 🚗 💦 ✨
-- Must be direct and friendly
-- Do NOT include any additional emojis
-${prompt.includes('lastMessage') ? `- Must be completely different from previous message: "${prompt.split('lastMessage: ')[1].split('\n')[0]}"` : ''}
-${companyContext ? `\nCompany Context:\n${companyContext}` : ''}</system>
+            inputs: `<system>You are a helpful assistant. Use this context to answer:
+${relevantKnowledge.map(k => k.chunk_text).join('\n')}
+
+Question: ${prompt}
+
+Requirements:
+- Be friendly and professional
+- Keep it concise
+- Include 2 relevant emojis</system>
 
 <assistant>`,
             parameters: {
               max_new_tokens: 100,
-              temperature: 0.9,
-              top_p: 0.9,
+              temperature: 0.7,
               do_sample: true,
-              stop: ["\n", "</assistant>", "#"]
+              stop: ["\n", "</assistant>"]
             }
-          }),
+          })
         }
       );
 

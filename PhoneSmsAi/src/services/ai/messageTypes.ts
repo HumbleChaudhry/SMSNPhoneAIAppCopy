@@ -29,6 +29,15 @@ export interface MessageContext {
   daysSinceLastWash?: number;
 }
 
+export interface CompanyKnowledge {
+  about?: string;
+  services?: string[];
+  address?: string;
+  policies?: string;
+  faqs?: Array<{ question: string; answer: string }>;
+  relevantChunks?: any[];
+}
+
 export const PROMPT_TEMPLATES = {
   [MessageType.FOLLOW_UP]: (context: MessageContext) => `
 Generate a friendly follow-up message for ${context.clientName} about car detailing services.
