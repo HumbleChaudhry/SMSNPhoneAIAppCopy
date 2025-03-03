@@ -23,6 +23,10 @@ export interface MessageContext {
   };
   timeOfDay: string;
   lastMessage?: string;
+  lastService?: Date;
+  previousInteractions?: string[];
+  preferredTime?: string;
+  daysSinceLastWash?: number;
 }
 
 export const PROMPT_TEMPLATES = {
