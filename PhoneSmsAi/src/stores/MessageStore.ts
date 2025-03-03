@@ -84,7 +84,10 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       set({ messages: updatedMessages || [], loading: false });
     } catch (error) {
       console.error('Error fetching messages:', error);
-      set({ error: error.message, loading: false });
+      set({ 
+        error: error instanceof Error ? error.message : 'An unknown error occurred',
+        loading: false 
+      });
     }
   },
 
@@ -241,7 +244,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           msg.id === messageId ? { 
             ...msg, 
             status: 'failed', 
-            error: error.message,
+            error: error instanceof Error ? error.message : 'Unknown error occurred',
             retry_count: (msg.retry_count || 0) + 1 
           } : msg
         )
