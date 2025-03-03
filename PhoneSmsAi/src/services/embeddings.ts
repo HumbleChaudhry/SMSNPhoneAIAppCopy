@@ -1,19 +1,34 @@
-import { createClient } from '@supabase/supabase-js';
-import { OpenAIEmbeddings } from 'langchain/embeddings/openai';
+import { supabase } from '../../lib/supabase';
 
 export class EmbeddingService {
-  private embeddings: OpenAIEmbeddings;
-  
+  private huggingfaceApiKey: string;
+
   constructor() {
-    this.embeddings = new OpenAIEmbeddings({
-      openAIApiKey: process.env.OPENAI_API_KEY,
-      modelName: 'text-embedding-ada-002'
-    });
+    this.huggingfaceApiKey = process.env.HUGGINGFACE_API_KEY!;
+    if (!this.huggingfaceApiKey) {
+      throw new Error('HUGGINGFACE_API_KEY is not set');
+    }
   }
 
   async embedText(text: string): Promise<number[]> {
-    const embedding = await this.embeddings.embedQuery(text);
-    return embedding;
+    const response = await fetch(
+      "https://api-inference.huggingface.co/models/sentence-transformers/all-MiniLM-L6-v2",
+      {
+        method: "POST",
+        headers: { 
+          Authorization: `Bearer ${this.huggingfaceApiKey}`,
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ inputs: text })
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Embedding API error: ${response.status}`);
+    }
+
+    const embeddings = await response.json();
+    return embeddings[0]; // Returns the first embedding vector
   }
 
   async similaritySearch(text: string, companyId: string, limit = 5) {
