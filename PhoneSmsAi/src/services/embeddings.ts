@@ -1,33 +1,51 @@
 import { supabase } from '../../lib/supabase';
-import OpenAI from 'openai';
+import { CompanyKnowledge, KnowledgeChunk } from '../../types';
 
 export class EmbeddingService {
-  private openai: OpenAI;
+  private cohereApiKey: string;
 
   constructor() {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      throw new Error('OPENAI_API_KEY is not set');
+    this.cohereApiKey = process.env.COHERE_API_KEY!;
+    if (!this.cohereApiKey) {
+      throw new Error('COHERE_API_KEY is not set');
     }
-    this.openai = new OpenAI({ apiKey });
   }
 
   async embedText(text: string): Promise<number[]> {
     try {
-      const response = await this.openai.embeddings.create({
-        model: "text-embedding-3-small",
-        input: text,
-        encoding_format: "float"
-      });
+      const response = await fetch(
+        'https://api.cohere.ai/v1/embed',
+        {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${this.cohereApiKey}`,
+            'Content-Type': 'application/json',
+            'Cohere-Version': '2024-02-01'
+          },
+          body: JSON.stringify({
+            texts: [text],
+            model: 'embed-multilingual-v3.0',
+            input_type: "search_document"
+          })
+        }
+      );
 
-      if (!response.data?.[0]?.embedding) {
-        console.log('OpenAI embedding failed, using fallback');
+      if (!response.ok) {
+        const error = await response.text();
+        console.log('Cohere API Error:', error);
+        console.log('Request:', {
+          texts: [text],
+          model: 'embed-multilingual-v3.0',
+          input_type: "search_document"
+        });
         return new Array(384).fill(0);
       }
 
-      return response.data[0].embedding;
+      const result = await response.json();
+      console.log('Embedding successful!');
+      return result.embeddings[0];
     } catch (error) {
-      console.error('OpenAI embedding error:', error);
+      console.error('Cohere embedding error:', error);
       return new Array(384).fill(0);
     }
   }
@@ -39,18 +57,80 @@ export class EmbeddingService {
       const { data: matches } = await supabase.rpc('match_company_knowledge', {
         query_embedding: queryEmbedding,
         company_id: companyId,
-        match_threshold: 0.5, // Lower threshold for better matches
-        match_count: 5
+        match_threshold: 0.3,
+        match_count: 10
       });
 
-      if (matches) {
-        console.log('Found relevant matches:', matches.length);
+      console.log('Found relevant matches:', matches?.length || 0);
+      if (matches?.length) {
+        console.log('Top match similarity:', matches[0].similarity);
       }
-
       return matches || [];
     } catch (error) {
       console.error('Similarity search error:', error);
       return [];
+    }
+  }
+
+  async storeCompanyKnowledge(companyId: string, company: CompanyKnowledge) {
+    try {
+      // Delete old embeddings
+      await supabase
+        .from('company_knowledge')
+        .delete()
+        .eq('company_id', companyId);
+
+      const chunks: KnowledgeChunk[] = [
+        {
+          text: `About: ${company.about}\nTone: ${company.tone}\nExample responses: {
+            "Do you sell used cars?": [
+              "We specialize exclusively in pre-owned vehicles.",
+              "We're all about quality used cars - that's our specialty!",
+              "Yep, we're strictly a used car dealership!"
+            ]
+          }`,
+          type: 'basic_info'
+        },
+        // Business hours
+        {
+          text: `Business Hours: ${company.business_hours}`,
+          type: 'hours'
+        },
+        // Service areas
+        {
+          text: `Service Areas: ${company.service_areas?.map(area => area.name).join(', ')}`,
+          type: 'service_areas'
+        },
+        // FAQs
+        ...(company.knowledge?.faqs?.map(faq => ({
+          text: `Q: ${faq.question}\nA: ${faq.answer}`,
+          type: 'faq'
+        })) || [])
+      ];
+
+      // Store embeddings for each chunk
+      for (const chunk of chunks) {
+        const embedding = await this.embedText(chunk.text);
+        
+        const { error } = await supabase
+          .from('company_knowledge')
+          .insert({
+            company_id: companyId,
+            chunk_text: chunk.text,
+            embedding: embedding,
+            metadata: { 
+              type: chunk.type,
+              tone: company.knowledge?.tone || 'professional'
+            }
+          });
+
+        if (error) {
+          console.error('Error storing embedding:', error);
+        }
+      }
+      console.log('Successfully stored company knowledge embeddings');
+    } catch (error) {
+      console.error('Error in storeCompanyKnowledge:', error);
     }
   }
 } 

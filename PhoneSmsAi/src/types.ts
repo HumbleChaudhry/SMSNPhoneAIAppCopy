@@ -5,20 +5,31 @@ export type CompanyMetrics = {
   successRate: number;
 };
 
+export interface ServiceArea {
+  name: string;
+}
+
+export interface FAQ {
+  question: string;
+  answer: string;
+}
+
 export interface CompanyKnowledge {
   about: string;
   services: string[];
-  faqs: Array<{
-    question: string;
-    answer: string;
-  }>;
+  faqs: FAQ[];
   policies: string;
   customInstructions?: string;
-  tone?: 'professional' | 'friendly' | 'casual';
+  tone: 'professional' | 'friendly' | 'casual';
   handoff?: {
     triggerPhrases: string[];
     response: string;
   };
+}
+
+export interface KnowledgeChunk {
+  text: string;
+  type: 'basic_info' | 'hours' | 'service_areas' | 'faq';
 }
 
 export interface Company {

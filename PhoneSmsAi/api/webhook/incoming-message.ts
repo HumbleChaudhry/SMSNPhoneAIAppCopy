@@ -274,7 +274,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         to: from
       });
 
-      console.log('Twilio message sent:', twilioResponse.sid);
+      console.log(`Twilio message sent: ${twilioResponse.body}, ${twilioResponse.sid}`);
 
       // Update message status after successful send
       await supabase

@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { supabase } from '../../../../lib/supabase';
 import { useCompanyStore } from '../../../../src/stores/CompanyStore';
 import { CompanyKnowledge } from '../../../../src/types';
+import { EmbeddingService } from '../../../../src/services/embeddings';
 
 // KnowledgeEditor component
 function KnowledgeEditor({ knowledge, onChange, onSave }: {
@@ -158,21 +159,26 @@ export default function AIKnowledgeScreen() {
   );
   const [loading, setLoading] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [showError, setShowError] = useState(false);
 
-  const handleSave = async () => {
-    if (!company) return;
-    
+  const saveKnowledge = async () => {
     setLoading(true);
     try {
       await updateCompany(company.id, { knowledge });
+      
+      // Store all company knowledge
+      const embeddingService = new EmbeddingService();
+      await embeddingService.storeCompanyKnowledge(company.id, {
+        ...company,
+        knowledge
+      });
+      
       setShowSuccess(true);
     } catch (err) {
       console.error('Error saving knowledge:', err);
-      setError('Failed to save AI knowledge');
-    } finally {
-      setLoading(false);
+      setShowError(true);
     }
+    setLoading(false);
   };
 
   return (
@@ -189,7 +195,7 @@ export default function AIKnowledgeScreen() {
       <KnowledgeEditor 
         knowledge={knowledge}
         onChange={setKnowledge}
-        onSave={handleSave}
+        onSave={saveKnowledge}
       />
 
       <Portal>
