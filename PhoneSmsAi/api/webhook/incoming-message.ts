@@ -212,71 +212,76 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const embeddingService = new EmbeddingService();
     const relevantKnowledge = await embeddingService.similaritySearch(body, clientData.company_id);
 
-    // Create context with address
+    // Create context with ALL company info
     const context: MessageContext = {
       clientId: clientData.id,
       clientName: clientData.name || 'Unknown',
       companyId: clientData.company_id,
       companyKnowledge: {
-        ...company.knowledge,
-        about: company.about || '',
-        services: company.services || [],
+        // Company basics
+        name: company.name,
+        phone: company.phone,
+        email: company.email,
         address: company.address,
+        
+        // Business details
+        about: company.about || '',
         business_hours: company.business_hours,
-        relevantChunks: relevantKnowledge
+        
+        // Services and areas
+        services: company.services || [],
+        service_areas: company.service_areas || [],
+        
+        // Knowledge base
+        faqs: company.knowledge?.faqs || [],
+        
+        // Dynamic knowledge from embeddings
+        relevantChunks: relevantKnowledge || []
       },
       timeOfDay: new Date().getHours() < 12 ? 'morning' : 
                  new Date().getHours() < 17 ? 'afternoon' : 'evening',
       lastMessage: body
     };
 
-    // Create AI service
+    // Create AI service and generate response
     const aiService = new CloudAIService();
-    
-    // Generate response
-    try {
-      const response = await aiService.generateResponse(body, context);
-      
-      if (response) {
-        // Store and send AI response
-        await supabase
-          .from('messages')
-          .insert({
-            body: response,
-            from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-            to_number: from,
-            direction: 'outbound',
-            status: 'pending',
-            client_id: clientData.id,
-            company_id: clientData.company_id,
-            is_ai_response: true
-          });
+    const response = await aiService.generateResponse(body, context);
 
-        // Send via Twilio
-        const twilioClient = twilio(
-          process.env.TWILIO_ACCOUNT_SID,
-          process.env.TWILIO_AUTH_TOKEN
-        );
-
-        await twilioClient.messages.create({
+    if (response) {
+      // Store and send AI response
+      await supabase
+        .from('messages')
+        .insert({
           body: response,
-          from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-          to: from
+          from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+          to_number: from,
+          direction: 'outbound',
+          status: 'pending',
+          client_id: clientData.id,
+          company_id: clientData.company_id,
+          is_ai_response: true
         });
-      }
-    } catch (error) {
-      if (error.message === 'needs_human') {
-        // Mark message as needing human attention
-        await supabase
-          .from('messages')
-          .update({ needs_human: true })
-          .eq('id', newMessage.id);
 
-        // Send notification (you can implement this based on your notification system)
-        console.log('🚨 Message needs human attention:', body);
-      } else {
-        throw error; // Re-throw other errors
-      }
+      // Send via Twilio
+      const twilioClient = twilio(
+        process.env.TWILIO_ACCOUNT_SID,
+        process.env.TWILIO_AUTH_TOKEN
+      );
+
+      const twilioResponse = await twilioClient.messages.create({
+        body: response,
+        from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+        to: from
+      });
+
+      console.log('Twilio message sent:', twilioResponse.sid);
+
+      // Update message status after successful send
+      await supabase
+        .from('messages')
+        .update({ status: 'sent' })
+        .eq('id', newMessage.id);
+
     }
 
     // Send acknowledgment

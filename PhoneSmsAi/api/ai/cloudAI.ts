@@ -51,27 +51,21 @@ Saturday: ${hours.saturday.open} - ${hours.saturday.close}
 Sunday: ${hours.sunday.closed ? 'Closed' : `${hours.sunday.open} - ${hours.sunday.close}`}
 ` : 'Not specified';
 
-      const systemPrompt = `<system>You are a helpful assistant for ${companyInfo.name || 'our company'}. Here's what you know:
+      const systemPrompt = `<system>You are a helpful assistant for ${companyInfo.name || 'our company'}. 
 
-LOCATION: ${companyInfo.address || 'Not specified'}
-BUSINESS HOURS:
-${formattedHours}
-ABOUT US:
+IMPORTANT RULES:
+- Keep responses under 160 characters
+- Be direct and to the point
+- Only include relevant information for the specific question
+- No need to mention hours/location unless specifically asked
+- Don't list all services unless asked
+- Don't offer to connect to human unless necessary
+
+COMPANY INFO:
 ${companyInfo.about || 'Not specified'}
-SERVICES:
-${companyInfo.services?.join('\n') || 'Not specified'}
-SERVICE AREAS:
-${companyInfo.service_areas?.map((area: any) => area.name).join(', ') || 'Not specified'}
-FAQS:
-${companyInfo.faqs?.map((faq: any) => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n') || 'Not specified'}
+${companyInfo.faqs?.map(faq => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n') || ''}
 
-Question: ${prompt}
-
-Requirements:
-- Be friendly and professional
-- Keep responses concise
-- Use the company information above to provide accurate answers
-- If information is missing, politely say you'll connect to a human</system>
+Question: ${prompt}</system>
 
 <assistant>`;
 

@@ -1,62 +1,56 @@
 import { supabase } from '../../lib/supabase';
+import OpenAI from 'openai';
 
 export class EmbeddingService {
-  private huggingfaceApiKey: string;
+  private openai: OpenAI;
 
   constructor() {
-    this.huggingfaceApiKey = process.env.HUGGINGFACE_API_KEY!;
-    if (!this.huggingfaceApiKey) {
-      throw new Error('HUGGINGFACE_API_KEY is not set');
+    const apiKey = process.env.OPENAI_API_KEY;
+    if (!apiKey) {
+      throw new Error('OPENAI_API_KEY is not set');
     }
+    this.openai = new OpenAI({ apiKey });
   }
 
   async embedText(text: string): Promise<number[]> {
     try {
-      const response = await fetch(
-        "https://api-inference.huggingface.co/models/sentence-transformers/all-MiniLM-L6-v2",
-        {
-          method: "POST",
-          headers: { 
-            "Authorization": `Bearer ${this.huggingfaceApiKey}`,
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify({
-            inputs: [text],
-            parameters: {
-              wait_for_model: true
-            }
-          })
-        }
-      );
+      const response = await this.openai.embeddings.create({
+        model: "text-embedding-3-small",
+        input: text,
+        encoding_format: "float"
+      });
 
-      if (!response.ok) {
-        if (response.status === 503) {
-          // Model is loading, wait and retry
-          await new Promise(resolve => setTimeout(resolve, 5000));
-          return this.embedText(text);
-        }
-        throw new Error(`Embedding API error: ${response.status}`);
+      if (!response.data?.[0]?.embedding) {
+        console.log('OpenAI embedding failed, using fallback');
+        return new Array(384).fill(0);
       }
 
-      const embeddings = await response.json();
-      return Array.isArray(embeddings) ? embeddings[0] : embeddings;
+      return response.data[0].embedding;
     } catch (error) {
-      console.error('Embedding error:', error);
-      // Return null vector if embedding fails - allows conversation to continue
-      return new Array(384).fill(0); // MiniLM produces 384-dim vectors
+      console.error('OpenAI embedding error:', error);
+      return new Array(384).fill(0);
     }
   }
 
-  async similaritySearch(text: string, companyId: string, limit = 5) {
-    const embedding = await this.embedText(text);
-    
-    const { data } = await supabase.rpc('match_company_knowledge', {
-      query_embedding: embedding,
-      company_id: companyId,
-      match_threshold: 0.7,
-      match_count: limit
-    });
+  async similaritySearch(query: string, companyId: string): Promise<any[]> {
+    try {
+      const queryEmbedding = await this.embedText(query);
+      
+      const { data: matches } = await supabase.rpc('match_company_knowledge', {
+        query_embedding: queryEmbedding,
+        company_id: companyId,
+        match_threshold: 0.5, // Lower threshold for better matches
+        match_count: 5
+      });
 
-    return data;
+      if (matches) {
+        console.log('Found relevant matches:', matches.length);
+      }
+
+      return matches || [];
+    } catch (error) {
+      console.error('Similarity search error:', error);
+      return [];
+    }
   }
 } 
