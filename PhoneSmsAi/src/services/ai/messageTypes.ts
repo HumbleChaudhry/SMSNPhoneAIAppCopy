@@ -1,3 +1,5 @@
+import { CompanyKnowledge } from '../../types';
+
 export enum MessageType {
   FOLLOW_UP = 'follow_up',
   SCHEDULING = 'scheduling',
