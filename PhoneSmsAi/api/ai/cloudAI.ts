@@ -1,6 +1,11 @@
 import { CompanyKnowledge } from '../../src/types';
 import { MessageContext } from '../../src/services/ai/messageTypes';
-import { supabase } from '../../lib/supabase-api';
+
+// Add interface for return type
+interface AIResponse {
+  response: string;
+  newTone?: string;
+}
 
 export class CloudAIService {
   private huggingfaceApiKey: string;
@@ -39,7 +44,7 @@ export class CloudAIService {
     return true;
   }
 
-  async generateResponse(prompt: string, context: any, retries = 3): Promise<string> {
+  async generateResponse(prompt: string, context: any, retries = 3): Promise<AIResponse> {
     try {
       const companyInfo = context.companyKnowledge;
       const hours = companyInfo.business_hours ? JSON.parse(companyInfo.business_hours) : null;
@@ -51,30 +56,120 @@ Saturday: ${hours.saturday.open} - ${hours.saturday.close}
 Sunday: ${hours.sunday.closed ? 'Closed' : `${hours.sunday.open} - ${hours.sunday.close}`}
 ` : 'Not specified';
 
-      const systemPrompt = `<system>You are a helpful assistant for ${companyInfo.name}. 
-
-IMPORTANT RULES:
-- NEVER prefix responses with tone labels like "Professional:" or "Casual:"
+      const systemPrompt = `<system>You are texting like a human employee for ${companyInfo.name}. IMPORTANT: Act like you're texting from your phone, not a business AI.
+Here is the current tone we have selected: ${context.clientTone}. Change it if needed. 
+CRITICAL RULES:
+- NEVER prefix responses with tone labels like "Professional:" or "Casual:" or "Friendly:"
+- NO "Sent from" or taglines
+- NO marketing hashtags
 - Match the client's energy and speaking style
-- If client uses slang, use casual language back
-- If client is excited, show enthusiasm
-- Keep responses under 160 characters
+- Keep responses under 160 chars
 - Be direct and to the point
-- Use ONLY the information provided
+- If client is excited, show enthusiasm
+- Only use info when asked, if you don't know the answer, flag it for human attention
+- Match their tone exactly, if they are not okay with your tone, change it to friendly or professional
+- 1-2 emojis max for casual tone or friendly tone
+- NO emojis for professional tone
+- Create unique responses each time
+- NO marketing speak or sales pitches
+- NO "let's find you the perfect ride" type phrases
+- Just respond like a normal person texting from work
+- If someone asks "how's it going", just answer naturally
+- Don't try to sell unless they specifically ask
+- Don't mention the business unless they ask
+${context.clientTone === 'professional' ? '- Keep responses formal and direct' : '- Text like you normally would with friends'}
+- MOST IMPORTANT: Reply exactly like a human would in a text message
+- NO automated/AI-like responses
+- NEVER give business info unless specifically asked
+- When someone asks "what's good" or "how's it going", ONLY reply casually about yourself
+- Keep it short like real texts
+- Don't try to be helpful unless asked
+- Text like you're using your phone at work
 
-TONE MATCHING EXAMPLES:
-Client: "Let's put a smile on that face cuh! You gon put me in a whip?!?!"
-Assistant: "Yo, we got some sweet used rides that'll definitely put a smile on your face!"
+UNIQUENESS RULES (HIGHEST PRIORITY):
+- NEVER repeat any part of your previous messages
+- Each response must be 100% unique
+- DO NOT reuse greetings like "Hey there!"
+- DO NOT copy-paste parts of old responses
+- If asked for info, just give the info directly
+- Treat each message as a fresh conversation
+- NO "wrapping up work" or similar phrases more than once
+- NO "looking forward to" phrases
+- When giving location/hours, be direct and brief
 
-Client: "Do you sell used vehicles?"
-Assistant: "We specialize exclusively in quality pre-owned vehicles."
+MORE EXAMPLES:
+Client: "Where are you located?"
+Assistant: "40 Hopewell Way NE 📍"
+
+Client: "What's your address?"
+Assistant: "We're at 40 Hopewell Way NE"
+
+Client: "Where you at?"
+Assistant: "On Hopewell Way NE, building 40"
+
+EXAMPLES (DO NOT COPY THESE EXACTLY, MAKE YOUR OWN UNIQUE RESPONSES):
+Client: "What's good? How's it going?"
+Assistant: "Pretty good, just chillin at work! You?"
+
+Client: "Hey what's up"
+Assistant: "nm just working, hbu?"
+
+Client: "How are you?"
+Assistant: "Doing good thanks! How about you?"
+
+TONE GUIDE:
+If client uses casual/slang:
+- Use natural texting style
+- Match their energy level
+- Keep it friendly and relaxed
+- Example: "Bet! Pull up to 40 Hopewell Way NE and let's find you something clean 🔥"
+-Do not copy the example exactly, make it your own and unique each time
+
+If client requests professional:
+- Use proper business language
+- Be courteous and formal
+- Maintain professional tone
+- Example: "We're located at 40 Hopewell Way NE. Our business hours are Monday-Friday 9am-6pm."
 
 CONVERSATION HISTORY:
 ${context.messageHistory.map(m => 
   `${m.direction === 'inbound' ? 'Client' : 'Assistant'}: ${m.body}`
 ).join('\n')}
 
-Question: ${prompt}</system>`;
+Use all of the information below as the knowledge base for the company:
+
+COMPANY INFO:
+${companyInfo.about || 'Not specified'}
+Email: ${companyInfo.email || 'Not specified'}
+Phone: ${companyInfo.phone || 'Not specified'}
+
+SERVICES:
+${companyInfo.services?.join('\n') || 'Not specified'}
+
+CUSTOM INSTRUCTIONS:
+${companyInfo.customInstructions || 'Not specified'}
+
+BUSINESS DETAILS:
+Hours: ${formattedHours}
+Service Areas: ${companyInfo.service_areas?.map(area => area.name).join(', ') || 'Not specified'}
+
+FAQS:
+${companyInfo.faqs?.map(faq => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n') || ''}
+
+RELEVANT MATCHES FROM KNOWLEDGE BASE:
+${companyInfo.relevantChunks?.map(chunk => chunk.chunk_text).join('\n') || 'No relevant matches found'}
+
+Here is either what the client said, based on what was mentioned above, and in the message history, or it is 
+a template to write to the client. Respond or start a convo accordingly: ${prompt}</system>
+
+<assistant>`;
+
+      // For the chunks issue, let's add debug logging:
+      console.log('Relevant chunks search:', {
+        query: prompt,
+        companyId: context.companyId,
+        chunks: companyInfo.relevantChunks
+      });
 
       const response = await fetch(
         "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2",
@@ -87,10 +182,17 @@ Question: ${prompt}</system>`;
           body: JSON.stringify({
             inputs: systemPrompt,
             parameters: {
-              max_new_tokens: 150,
-              temperature: 0.7,
+              max_new_tokens: 50,        // Shorter responses
+              temperature: 0.7,          // More focused
+              top_p: 0.9,
+              top_k: 40,
               do_sample: true,
-              stop: ["</assistant>"]
+              return_full_text: false,
+              stop: ["</assistant>", "<system>", "<|im_sep|", "<|endoftext|"],  // Stop weird tokens
+              presence_penalty: 0.6,      // Less aggressive penalties
+              frequency_penalty: 0.6,
+              repetition_penalty: 1.2,
+              seed: Date.now()
             }
           })
         }
@@ -102,23 +204,97 @@ Question: ${prompt}</system>`;
 
       const responseText = await response.text();
       let result = JSON.parse(responseText);
+      
+      // Simpler response extraction
+      const aiResponse = result[0].generated_text
+        .split('<assistant>').pop()
+        ?.split('</assistant>')[0]
+        ?.trim();
 
-      // Extract only the assistant's response
-      const assistantResponse = result[0].generated_text.split('<assistant>')[1]?.trim();
-      if (!assistantResponse) {
-        throw new Error('No assistant response found');
+      if (!aiResponse) {
+        throw new Error('No response generated');
       }
 
-      return assistantResponse;
+      // Instead of updating in Supabase directly, return tone info
+      const newTone = aiResponse.toLowerCase().includes('professional') ? 'professional' : 
+                     aiResponse.toLowerCase().includes('casual') ? 'casual' : 'friendly';
+      
+      const cleanResponse = aiResponse
+        .replace(/^(Casual|Professional|Friendly):\s*/i, '')
+        .replace(/#\w+/g, '')
+        .trim();
+
+      // Check ALL previous messages for similarity
+      if (context.messageHistory?.length) {
+        const allPreviousMessages = context.messageHistory.map(m => m.body);
+        for (const prevMsg of allPreviousMessages) {
+          if (this.isTooSimilar(cleanResponse, prevMsg)) {
+            console.log('Rejected Response:', {
+              new: cleanResponse,
+              previous: prevMsg,
+              similarity: this.calculateSimilarity(
+                this.clean(cleanResponse),
+                this.clean(prevMsg)
+              )
+            });
+            throw new Error('Response too similar to message history');
+          }
+        }
+      }
+
+      // Add length check
+      if (cleanResponse.length > 160) {
+        console.log('Response too long, retrying:', cleanResponse);
+        throw new Error('Response too long');
+      }
+
+      // Add sanity check
+      if (cleanResponse.includes('<|') || cleanResponse.includes('endoftext')) {
+        console.log('Invalid response format:', cleanResponse);
+        throw new Error('Invalid response format');
+      }
+
+      return {
+        response: cleanResponse,
+        newTone: newTone !== context.clientTone ? newTone : undefined
+      };
+
     } catch (error) {
       console.error('AI Service Error:', error);
+      if (retries > 0) {
+        console.log(`Retrying... (${retries} attempts left)`);
+        return this.generateResponse(prompt, context, retries - 1);
+      }
       throw error;
     }
   }
 
+  private isTooSimilar(newResponse: string, lastResponse: string): boolean {
+    // Remove common phrases and normalize text
+    const clean = (text: string) => text
+      .toLowerCase()
+      .replace(/hey there|how about you|looking forward|wrapping up|just|here at|good|thanks|doing|working|chillin|nm|hbu|whats up|how's it going/g, '')
+      .replace(/[^\w\s]/g, '') // Remove punctuation
+      .replace(/\s+/g, ' ')    // Normalize spaces
+      .trim();
+
+    const similarity = this.calculateSimilarity(clean(newResponse), clean(lastResponse));
+    return similarity > 0.3; // Lower threshold - require more uniqueness
+  }
+
+  private calculateSimilarity(str1: string, str2: string): number {
+    const words1 = new Set(str1.split(' '));
+    const words2 = new Set(str2.split(' '));
+    const intersection = new Set([...words1].filter(x => words2.has(x)));
+    const union = new Set([...words1, ...words2]);
+    
+    // Jaccard similarity for better uniqueness detection
+    return intersection.size / union.size;
+  }
+
   private buildSystemPrompt(knowledge?: CompanyKnowledge): string {
     if (!knowledge) {
-      return 'You are a helpful car detailing assistant.';
+      return `You are a helpful human employee texter for a business.`;
     }
 
     return `
@@ -194,10 +370,11 @@ ${knowledge.customInstructions || ''}
     return null;
   }
 
-  private cleanResponse(text: string): string {
+  private clean(text: string): string {
     return text
-      .split(/[\n#]/)[0]
-      .replace(/#\w+/g, '')
+      .toLowerCase()
+      .replace(/hey there|how about you|looking forward|wrapping up|just|here at|good|thanks|doing|working|chillin|nm|hbu|whats up|how's it going/g, '')
+      .replace(/[^\w\s]/g, '')
       .replace(/\s+/g, ' ')
       .trim();
   }

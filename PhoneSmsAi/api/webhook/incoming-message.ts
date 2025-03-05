@@ -273,14 +273,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Create AI service and generate response
     const aiService = new CloudAIService();
-    const response = await aiService.generateResponse(body, context);
+    const aiResult = await aiService.generateResponse(body, context);
 
-    if (response) {
+    if (aiResult) {
       // Store and send AI response
       await supabase
         .from('messages')
         .insert({
-          body: response,
+          body: aiResult.response,
           from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
           to_number: from,
           direction: 'outbound',
@@ -296,8 +296,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         process.env.TWILIO_AUTH_TOKEN
       );
 
+      // Update tone if it changed
+      if (aiResult.newTone) {
+        await supabase
+          .from('companies')
+          .update({ 
+            knowledge: {
+              ...company,
+              tone: aiResult.newTone
+            }
+          })
+          .eq('id', context.companyId);
+      }
+
+      // Send the response
       const twilioResponse = await twilioClient.messages.create({
-        body: response,
+        body: aiResult.response,
         from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
         to: from
       });
