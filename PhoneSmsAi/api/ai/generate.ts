@@ -33,7 +33,7 @@ export default async function handler(req: Request) {
 
     const response = await aiService.generateResponse(finalPrompt, companyKnowledge);
     console.log('✅ AI Response:', { 
-      response: response.substring(0, 100) + '...' 
+      response: response.response.substring(0, 100) + '...' 
     });
 
     return new Response(JSON.stringify({ response }), {
