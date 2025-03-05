@@ -72,6 +72,16 @@ function normalizePhoneNumber(phone: string): string {
   return `+${digits}`; // Add + prefix if not present
 }
 
+function analyzeClientTone(messages: string): 'professional' | 'friendly' | 'casual' {
+  const casualMarkers = /hey|yo|sup|yeah|nah|gonna|cuh|bro|man|whip|gon|let's|!+/i;
+  const formalMarkers = /hello|please|kindly|would you|could you|sincerely|regards/i;
+  
+  // If message has multiple exclamation marks or slang, it's definitely casual
+  if (messages.includes('!') || casualMarkers.test(messages)) return 'casual';
+  if (formalMarkers.test(messages)) return 'professional';
+  return 'friendly';
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   console.log('=== INCOMING MESSAGE WEBHOOK ===');
 
@@ -212,6 +222,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const embeddingService = new EmbeddingService();
     const relevantKnowledge = await embeddingService.similaritySearch(body, clientData.company_id);
 
+    // Get last 10 messages for context
+    const { data: messageHistory } = await supabase
+      .from('messages')
+      .select('body, direction, created_at')
+      .eq('client_id', clientData.id)
+      .order('created_at', { ascending: false })
+      .limit(10);
+
+    // Analyze client's tone from their messages
+    const clientMessages = messageHistory
+      ?.filter(m => m.direction === 'inbound')
+      .map(m => m.body)
+      .join(' ');
+
+    const clientTone = analyzeClientTone(clientMessages); // We'll implement this
+
     // Create context with ALL company info
     const context: MessageContext = {
       clientId: clientData.id,
@@ -240,7 +266,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       },
       timeOfDay: new Date().getHours() < 12 ? 'morning' : 
                  new Date().getHours() < 17 ? 'afternoon' : 'evening',
-      lastMessage: body
+      lastMessage: body,
+      messageHistory: messageHistory || [],
+      clientTone
     };
 
     // Create AI service and generate response

@@ -13,20 +13,15 @@ export interface MessageContext {
   clientId: string;
   clientName: string;
   companyId: string;
-  companyKnowledge?: CompanyKnowledge;
-  messageType?: MessageType;
-  last_run?: Date;
-  carDetails?: {
-    make?: string;
-    model?: string;
-    color?: string;
-  };
+  companyKnowledge: CompanyKnowledge;
   timeOfDay: string;
-  lastMessage?: string;
-  lastService?: Date;
-  previousInteractions?: string[];
-  preferredTime?: string;
-  daysSinceLastWash?: number;
+  lastMessage: string;
+  messageHistory: Array<{
+    body: string;
+    direction: 'inbound' | 'outbound';
+    timestamp: Date;
+  }>;
+  clientTone?: 'professional' | 'friendly' | 'casual';
 }
 
 export interface CompanyKnowledge {
