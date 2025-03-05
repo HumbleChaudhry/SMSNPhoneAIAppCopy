@@ -132,7 +132,7 @@ If client requests professional:
 - Example: "We're located at 40 Hopewell Way NE. Our business hours are Monday-Friday 9am-6pm."
 
 CONVERSATION HISTORY:
-${context.messageHistory.map(m => 
+${context.messageHistory.map((m: {direction: string, body: string}) => 
   `${m.direction === 'inbound' ? 'Client' : 'Assistant'}: ${m.body}`
 ).join('\n')}
 
@@ -151,13 +151,15 @@ ${companyInfo.customInstructions || 'Not specified'}
 
 BUSINESS DETAILS:
 Hours: ${formattedHours}
-Service Areas: ${companyInfo.service_areas?.map(area => area.name).join(', ') || 'Not specified'}
+Service Areas: ${companyInfo.service_areas?.map((area: {name: string}) => area.name).join(', ') || 'Not specified'}
 
 FAQS:
-${companyInfo.faqs?.map(faq => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n') || ''}
+${companyInfo.faqs?.map((faq: {question: string, answer: string}) => 
+  `Q: ${faq.question}\nA: ${faq.answer}`
+).join('\n\n') || ''}
 
 RELEVANT MATCHES FROM KNOWLEDGE BASE:
-${companyInfo.relevantChunks?.map(chunk => chunk.chunk_text).join('\n') || 'No relevant matches found'}
+${companyInfo.relevantChunks?.map((chunk: {chunk_text: string}) => chunk.chunk_text).join('\n') || 'No relevant matches found'}
 
 Here is either what the client said, based on what was mentioned above, and in the message history, or it is 
 a template to write to the client. Respond or start a convo accordingly: ${prompt}</system>
@@ -226,7 +228,7 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
 
       // Check ALL previous messages for similarity
       if (context.messageHistory?.length) {
-        const allPreviousMessages = context.messageHistory.map(m => m.body);
+        const allPreviousMessages = context.messageHistory.map((m: {body: string}) => m.body);
         for (const prevMsg of allPreviousMessages) {
           if (this.isTooSimilar(cleanResponse, prevMsg)) {
             console.log('Rejected Response:', {
