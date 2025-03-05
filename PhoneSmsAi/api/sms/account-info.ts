@@ -7,8 +7,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     process.env.TWILIO_AUTH_TOKEN
   );
 
+  if (!process.env.TWILIO_ACCOUNT_SID) {
+    throw new Error('TWILIO_ACCOUNT_SID is not set');
+  }
+
   try {
-    const account = await client.api.accounts(process.env.TWILIO_ACCOUNT_SID).fetch();
+    const account = await client.api.accounts(process.env.TWILIO_ACCOUNT_SID!).fetch();
     const usage = await client.usage.records.today.list();
     
     res.json({
