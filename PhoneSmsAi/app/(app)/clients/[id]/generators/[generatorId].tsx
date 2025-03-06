@@ -121,8 +121,8 @@ export default function ClientGeneratorScreen() {
 
       if (!clientData) throw new Error('Client not found');
 
-      const context = {
-        clientId: clientData.id,
+      const context: MessageContext = {
+        clientId,
         clientName: clientData.name,
         companyId: clientData.company_id,
         companyKnowledge: clientData.companies,
@@ -130,6 +130,9 @@ export default function ClientGeneratorScreen() {
         carDetails: clientData.car,
         timeOfDay: new Date().getHours() < 12 ? 'morning' : 
                   new Date().getHours() < 17 ? 'afternoon' : 'evening',
+        lastMessage: '',
+        messageHistory: [],
+        clientTone: 'friendly'
       };
 
       const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
