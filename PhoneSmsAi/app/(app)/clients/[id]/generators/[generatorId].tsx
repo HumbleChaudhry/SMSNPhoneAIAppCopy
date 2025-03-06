@@ -13,8 +13,9 @@ import {
 } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { supabase } from '../../../../../lib/supabase';
-import { generateAIResponse, MessageType } from '../../../../../src/services/ai';
+import { generateAIResponse } from '../../../../../src/services/ai';
 import { messageService } from '../../../../../src/services/message.service';
+import { MessageContext, MessageType } from '../../../../../src/services/ai/messageTypes';
 
 interface GeneratorInstance {
   id: string;
