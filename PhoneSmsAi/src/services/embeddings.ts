@@ -1,5 +1,5 @@
 import { supabase } from '../../lib/supabase';
-import { CompanyKnowledge, KnowledgeChunk } from '../../models';
+import { CompanyKnowledge, KnowledgeChunk } from '../models';
 
 export class EmbeddingService {
   private cohereApiKey: string;
