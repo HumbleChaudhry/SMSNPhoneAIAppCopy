@@ -25,6 +25,7 @@ export interface CompanyKnowledge {
     triggerPhrases: string[];
     response: string;
   };
+  relevantChunks?: any[];
 }
 
 export interface KnowledgeChunk {

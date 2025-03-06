@@ -1,4 +1,4 @@
-import { CompanyKnowledge } from '../../types';
+import { CompanyKnowledge } from '../../models';
 
 export enum MessageType {
   FOLLOW_UP = 'follow_up',
@@ -22,15 +22,6 @@ export interface MessageContext {
     timestamp: Date;
   }>;
   clientTone?: 'professional' | 'friendly' | 'casual';
-}
-
-export interface CompanyKnowledge {
-  about?: string;
-  services?: string[];
-  address?: string;
-  policies?: string;
-  faqs?: Array<{ question: string; answer: string }>;
-  relevantChunks?: any[];
 }
 
 export const PROMPT_TEMPLATES = {
