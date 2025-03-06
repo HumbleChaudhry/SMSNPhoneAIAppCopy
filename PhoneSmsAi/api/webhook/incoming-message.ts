@@ -232,11 +232,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Analyze client's tone from their messages
     const clientMessages = messageHistory
-      ?.filter(m => m.direction === 'inbound')
-      .map(m => m.body)
-      .join(' ');
+      ?.map(m => m.body)
+      .filter((msg): msg is string => !!msg)
+      .join(' ') || '';
 
-    const clientTone = analyzeClientTone(clientMessages); // We'll implement this
+    const clientTone = analyzeClientTone(clientMessages);
 
     // Create context with ALL company info
     const context: MessageContext = {
