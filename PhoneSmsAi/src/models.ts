@@ -41,7 +41,7 @@ export interface Company {
   address?: string;
   business_hours?: string;
   service_areas?: string[];
-  status: 'active' | 'inactive';
+  status: 'active' | 'archived';
   metrics?: CompanyMetrics;
   knowledge?: CompanyKnowledge;
 }

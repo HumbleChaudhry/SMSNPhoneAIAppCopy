@@ -4,8 +4,13 @@ import { TextInput, Button, List, IconButton, Text, SegmentedButtons, Dialog, Po
 import { useRouter } from 'expo-router';
 import { supabase } from '../../../../lib/supabase';
 import { useCompanyStore } from '../../../../src/stores/CompanyStore';
-import { CompanyKnowledge } from '../../../../src/types';
+import { Company, CompanyKnowledge, CompanyMetrics } from '../../../../src/models';
 import { EmbeddingService } from '../../../../src/services/embeddings';
+
+interface CompanyWithKnowledge extends Omit<Company, 'metrics'> {
+  knowledge?: CompanyKnowledge;
+  metrics?: Partial<CompanyMetrics>;
+}
 
 // KnowledgeEditor component
 function KnowledgeEditor({ knowledge, onChange, onSave }: {
@@ -13,7 +18,7 @@ function KnowledgeEditor({ knowledge, onChange, onSave }: {
   onChange: (knowledge: CompanyKnowledge) => void;
   onSave: () => void;
 }) {
-  const [expandedSection, setExpandedSection] = useState<string | false>(false);
+  const [expandedSection, setExpandedSection] = useState<string | undefined>();
 
   const addFAQ = () => {
     onChange({
@@ -42,7 +47,9 @@ function KnowledgeEditor({ knowledge, onChange, onSave }: {
     <ScrollView style={styles.container}>
       <List.AccordionGroup
         expandedId={expandedSection}
-        onAccordionPress={(id) => setExpandedSection(id === expandedSection ? false : id)}
+        onAccordionPress={(id: string | number) => setExpandedSection(
+          id === expandedSection ? undefined : (id as string)
+        )}
       >
         <List.Accordion title="About Company" id="about">
           <TextInput
@@ -147,16 +154,15 @@ function KnowledgeEditor({ knowledge, onChange, onSave }: {
 // Main screen component
 export default function AIKnowledgeScreen() {
   const router = useRouter();
-  const { company, setCompany, updateCompany } = useCompanyStore();
-  const [knowledge, setKnowledge] = useState<CompanyKnowledge>(
-    company?.knowledge || {
-      about: '',
-      services: [],
-      faqs: [],
-      policies: '',
-      tone: 'professional'
-    }
-  );
+  const { company, updateCompany } = useCompanyStore();
+  const companyData = (company as unknown) as CompanyWithKnowledge;
+  const [knowledge, setKnowledge] = useState<CompanyKnowledge>({
+    about: companyData?.knowledge?.about || '',
+    services: companyData?.knowledge?.services || [],
+    faqs: companyData?.knowledge?.faqs || [],
+    policies: companyData?.knowledge?.policies || '',
+    tone: companyData?.knowledge?.tone || 'professional'
+  });
   const [loading, setLoading] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
   const [showError, setShowError] = useState(false);
@@ -164,14 +170,20 @@ export default function AIKnowledgeScreen() {
   const saveKnowledge = async () => {
     setLoading(true);
     try {
-      await updateCompany(company.id, { knowledge });
+      if (!companyData) return;
+
+      await updateCompany(companyData.id, {
+        knowledge,
+        status: companyData.status
+      } as unknown as Partial<Company>);
       
       // Store all company knowledge
       const embeddingService = new EmbeddingService();
-      await embeddingService.storeCompanyKnowledge(company.id, {
-        ...company,
+      await embeddingService.storeCompanyKnowledge(companyData.id, {
+        ...companyData,
+        metrics: companyData.metrics as CompanyMetrics,
         knowledge
-      });
+      } as Company);
       
       setShowSuccess(true);
     } catch (err) {
