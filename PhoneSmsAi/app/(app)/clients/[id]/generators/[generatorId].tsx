@@ -123,7 +123,7 @@ export default function ClientGeneratorScreen() {
       if (!clientData) throw new Error('Client not found');
 
       const context: MessageContext = {
-        clientId,
+        clientId: clientId as string,
         clientName: clientData.name,
         companyId: clientData.company_id,
         companyKnowledge: clientData.companies,
