@@ -22,6 +22,15 @@ export interface MessageContext {
     timestamp: Date;
   }>;
   clientTone?: 'professional' | 'friendly' | 'casual';
+  lastService?: Date;
+  preferredTime?: string;
+  daysSinceLastWash?: number;
+  carDetails?: {
+    make?: string;
+    model?: string;
+    color?: string;
+  };
+  last_run?: Date;
 }
 
 export const PROMPT_TEMPLATES = {
