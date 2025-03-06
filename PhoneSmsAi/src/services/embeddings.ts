@@ -1,5 +1,7 @@
 import { supabase } from '../../lib/supabase';
 import { CompanyKnowledge, KnowledgeChunk } from '../models';
+import { Company } from '../models';
+import { FAQ } from '../models';
 
 export class EmbeddingService {
   private cohereApiKey: string;
@@ -72,7 +74,7 @@ export class EmbeddingService {
     }
   }
 
-  async storeCompanyKnowledge(companyId: string, company: CompanyKnowledge) {
+  async storeCompanyKnowledge(companyId: string, company: Company) {
     try {
       // Delete old embeddings
       await supabase
@@ -82,7 +84,7 @@ export class EmbeddingService {
 
       const chunks: KnowledgeChunk[] = [
         {
-          text: `About: ${company.about}\nTone: ${company.tone}\nExample responses: {
+          text: `About: ${company.knowledge?.about}\nTone: ${company.knowledge?.tone}\nExample responses: {
             "Do you sell used cars?": [
               "We specialize exclusively in pre-owned vehicles.",
               "We're all about quality used cars - that's our specialty!",
@@ -98,13 +100,13 @@ export class EmbeddingService {
         },
         // Service areas
         {
-          text: `Service Areas: ${company.service_areas?.map(area => area.name).join(', ')}`,
+          text: `Service Areas: ${company.service_areas?.join(', ')}`,
           type: 'service_areas'
         },
         // FAQs
-        ...(company.knowledge?.faqs?.map(faq => ({
+        ...(company.knowledge?.faqs?.map((faq: FAQ): KnowledgeChunk => ({
           text: `Q: ${faq.question}\nA: ${faq.answer}`,
-          type: 'faq'
+          type: 'faq' as const
         })) || [])
       ];
 
