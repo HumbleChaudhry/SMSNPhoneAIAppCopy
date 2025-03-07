@@ -59,3 +59,65 @@
     background-position: 0% 50%;
   }
 }
+
+/* Add these animation keyframes to your existing globals.css */
+@keyframes enterFromTop {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes exitToTop {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+
+/* Add these utility classes */
+.animate-enterFromTop {
+  animation: enterFromTop 0.2s ease;
+}
+
+.animate-exitToTop {
+  animation: exitToTop 0.2s ease;
+}
+
+@keyframes slideDownAndFade {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes slideUpAndFade {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.slide-down-fade {
+  animation: slideDownAndFade 0.2s ease;
+}
+
+.slide-up-fade {
+  animation: slideUpAndFade 0.2s ease;
+}
