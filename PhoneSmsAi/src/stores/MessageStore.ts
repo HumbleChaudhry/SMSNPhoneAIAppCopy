@@ -90,29 +90,32 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       .on(
         'postgres_changes',
         {
-          event: 'INSERT', // Listen for new messages
+          event: 'INSERT', 
           schema: 'public',
-          table: 'messages',
-          filter: `direction=eq.inbound` // Only listen for incoming messages
+          table: 'messages'
+          // Remove the filter for inbound only to catch all messages
         },
         async (payload) => {
-          console.log('Received new message:', payload);
+          console.log('Received message:', payload);
           
           // Update the messages state with the new message
           set(state => ({
             messages: [payload.new, ...state.messages]
           }));
           
-          // Show a toast notification
-          if (Platform.OS !== 'web') {
-            Vibration.vibrate();
+          // Only show notification and vibrate for inbound messages
+          if (payload.new.direction === 'inbound') {
+            // Show a toast notification
+            if (Platform.OS !== 'web') {
+              Vibration.vibrate();
+            }
+            
+            // Show toast notification for new message
+            useToastStore.getState().showToast(
+              `New message: ${payload.new.body.substring(0, 30)}${payload.new.body.length > 30 ? '...' : ''}`,
+              'info'
+            );
           }
-          
-          // Show toast notification for new message
-          useToastStore.getState().showToast(
-            `New message: ${payload.new.body.substring(0, 30)}${payload.new.body.length > 30 ? '...' : ''}`,
-            'info'
-          );
         }
       )
       .subscribe();
