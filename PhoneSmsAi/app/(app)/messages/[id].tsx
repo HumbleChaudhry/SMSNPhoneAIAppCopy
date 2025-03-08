@@ -249,9 +249,15 @@ export default function ChatDetailScreen() {
     if (!message.trim()) return;
     
     try {
-      const result = await sendMessage(message.trim(), id);
+      // Store the message in a local variable before clearing the input
+      const messageToSend = message.trim();
+      
+      // Clear the input field immediately
       setMessage('');
-      setLastSentMessage(result); // Only set this when we actually send a message
+      
+      // Then send the message
+      const result = await sendMessage(messageToSend, id);
+      setLastSentMessage(result);
     } catch (err) {
       const error = err as ApiError;
       console.error('Error sending message:', error);
