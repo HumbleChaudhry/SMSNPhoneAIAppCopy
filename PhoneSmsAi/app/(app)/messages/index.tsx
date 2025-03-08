@@ -55,7 +55,11 @@ export default function MessagesScreen() {
           last_read_at: undefined
         } as Client;
 
-        const lastMessage = msgs[msgs.length - 1];
+        msgs.sort((a, b) => 
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+        
+        const lastMessage = msgs[0];
         const unreadCount = msgs.filter(msg => 
           msg.direction === 'inbound' && 
           (!client.last_read_at || new Date(msg.created_at) > new Date(client.last_read_at))
