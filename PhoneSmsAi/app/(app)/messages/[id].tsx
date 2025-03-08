@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated, Image, Dimensions } from 'react-native';
+import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated, Image, Dimensions, Alert } from 'react-native';
 import { Text, IconButton, useTheme, ActivityIndicator, Menu, Portal, Modal, Button, Surface, SegmentedButtons } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useMessageStore } from '../../../src/stores/MessageStore';
@@ -17,6 +17,7 @@ import { useNavigation } from '@react-navigation/native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { Client } from '../../../src/stores/ClientStore';
 import ChatHeader from './components/ChatHeader';
+import { useToastStore } from '../../../src/components/Toast';
 
 // Add these types at the top
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -76,12 +77,17 @@ const MESSAGE_COLORS = {
   },
 };
 
+const showToast = (message: string) => {
+  // Use the correct method from useToastStore
+  useToastStore.getState().showToast(message, 'success');
+};
+
 export default function ChatDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const [message, setMessage] = React.useState('');
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
-  const { messages, loading: messagesLoading, sendMessage, retryMessage } = useMessageStore();
+  const { messages, loading: messagesLoading, sendMessage, retryMessage, loadMoreMessages } = useMessageStore();
   const { clients, updateClient, markConversationAsRead } = useClientStore();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const messageAnimation = useRef(new Animated.Value(0)).current;
@@ -106,6 +112,7 @@ export default function ChatDetailScreen() {
   const [pageSize, setPageSize] = useState(20);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
+  const [lastSentMessage, setLastSentMessage] = useState(null);
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -140,9 +147,8 @@ export default function ChatDetailScreen() {
       .forEach(msg => uniqueMessages.set(msg.id, msg));
 
     return Array.from(uniqueMessages.values())
-      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
-      .slice(-pageSize);
-  }, [messages, id, pageSize]);
+      .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+  }, [messages, id]);
 
   // Remove this line
   // const [sortedMessages, setSortedMessages] = useState([]);
@@ -240,58 +246,16 @@ export default function ChatDetailScreen() {
   };
 
   const handleSend = async () => {
-    if (!message.trim() || !client) return;
-    const content = message.trim();
-    setMessage('');
-
-    const tempMessage = {
-      id: `temp-${Date.now()}`,
-      body: content,
-      direction: 'outbound',
-      status: 'sending',
-      created_at: new Date().toISOString(),
-      client_id: id,
-      from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-      to_number: client.phone
-    };
-
-    // Add message first
-    useMessageStore.setState(state => ({
-      messages: [...state.messages, tempMessage]
-    }));
-
-    // Ensure scroll to bottom happens after state update
-    requestAnimationFrame(() => {
-      if (flatListRef.current) {
-        flatListRef.current.scrollToOffset({ 
-          offset: 999999,
-          animated: true 
-        });
-      }
-    });
-
-    // Start animation
-    messageAnimation.setValue(0);
-    Animated.spring(messageAnimation, {
-      toValue: 1,
-      useNativeDriver: true,
-      damping: 12,
-      stiffness: 100,
-      mass: 0.5,
-    }).start();
-
+    if (!message.trim()) return;
+    
     try {
-      await sendMessage(content, id);
+      const result = await sendMessage(message.trim(), id);
+      setMessage('');
+      setLastSentMessage(result); // Only set this when we actually send a message
     } catch (err) {
       const error = err as ApiError;
       console.error('Error sending message:', error);
-      useMessageStore.setState(state => ({
-        messages: state.messages.map(msg => 
-          msg.id === tempMessage.id 
-            ? { ...msg, status: 'failed', error: error.message }
-            : msg
-        )
-      }));
+      showToast('Failed to send message');
     }
   };
 
@@ -598,35 +562,16 @@ export default function ChatDetailScreen() {
     
     setIsLoadingMore(true);
     try {
-      const oldestMessageDate = clientMessages[0]?.created_at;
-      
-      const { data: olderMessages, error } = await supabase
-        .from('messages')
-        .select('*')
-        .eq('client_id', id)
-        .lt('created_at', oldestMessageDate)
-        .order('created_at', { ascending: false })
-        .limit(20);
-
-      if (error) throw error;
-
-      if (!olderMessages?.length) {
+      // Get the oldest message date to use as a reference point
+      const oldestMessage = clientMessages[0];
+      if (!oldestMessage) {
         setHasMoreMessages(false);
         return;
       }
-
-      // Update messages and pageSize in a single state update
-      useMessageStore.setState(state => {
-        const existingIds = new Set(state.messages.map(m => m.id));
-        const newMessages = olderMessages.filter(m => !existingIds.has(m.id));
-        
-        return {
-          messages: [...state.messages, ...newMessages]
-        };
-      });
-
-      // Update pageSize after messages are added
-      setPageSize(prev => prev + olderMessages.length);
+      
+      // Use the loadMoreMessages function
+      const hasMore = await loadMoreMessages(id, 20);
+      setHasMoreMessages(hasMore);
     } catch (error) {
       console.error('Error loading more messages:', error);
     } finally {
@@ -660,6 +605,15 @@ export default function ChatDetailScreen() {
       }
     }
   }, [clientMessages.length]);
+
+  // Add this useEffect to control when the toast appears
+  useEffect(() => {
+    if (lastSentMessage) {
+      // Use the correct toast method
+      useToastStore.getState().showToast('Message Delivered', 'success');
+      setLastSentMessage(null);
+    }
+  }, [lastSentMessage]);
 
   // Update the loading check
   if (isInitializing || !client) {

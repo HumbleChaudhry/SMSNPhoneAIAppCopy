@@ -24,12 +24,13 @@ interface MessageStore {
   messages: any[];
   loading: boolean;
   error: string | null;
-  fetchMessages: () => Promise<void>;
+  fetchMessages: (limit?: number, offset?: number, clientId?: string) => Promise<boolean>;
   sendMessage: (content: string, clientId: string) => Promise<void>;
   subscribeToMessages: () => () => void;
   retryMessage: (messageId: string) => Promise<void>;
   updateMessageStatus: (messageId: string, status: Message['status']) => Promise<void>;
   reassignMessages: (oldClientId: string, newClientId: string) => Promise<void>;
+  loadMoreMessages: (clientId: string, limit?: number) => Promise<boolean>;
 }
 
 export const useMessageStore = create<MessageStore>((set, get) => ({
@@ -37,57 +38,47 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   loading: false,
   error: null,
 
-  fetchMessages: async () => {
-    set({ loading: true });
+  fetchMessages: async (limit = 10, offset = 0, clientId?: string) => {
     try {
-      // First, get all messages
-      const { data: messages, error } = await supabase
+      set({ loading: true, error: null });
+      
+      let query = supabase
         .from('messages')
         .select('*')
-        .order('created_at', { ascending: true });
-
-      if (error) throw error;
-
-      // Get all unique phone numbers (filter out null values)
-      const phoneNumbers = new Set(
-        messages
-          .map(m => m.from_number)
-          .filter(Boolean)
-          .map(normalizePhoneNumber)
-          .filter(Boolean)
-      );
-
-      // For each phone number, get the correct client
-      for (const phone of phoneNumbers) {
-        const { data: client } = await supabase
-          .from('clients')
-          .select('id')
-          .eq('normalized_phone', phone)
-          .single();
-
-        if (client) {
-          // Update all messages from this number to use this client_id
-          await supabase
-            .from('messages')
-            .update({ client_id: client.id })
-            .eq('from_number', phone);
-        }
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      
+      // Add client filter if provided
+      if (clientId) {
+        query = query.eq('client_id', clientId);
       }
-
-      // Fetch messages again after consolidation
-      const { data: updatedMessages, error: fetchError } = await supabase
-        .from('messages')
-        .select('*')
-        .order('created_at', { ascending: true });
-
-      if (fetchError) throw fetchError;
-      set({ messages: updatedMessages || [], loading: false });
+      
+      // Add offset for pagination
+      if (offset > 0) {
+        query = query.range(offset, offset + limit - 1);
+      }
+      
+      const { data, error } = await query;
+      
+      if (error) throw error;
+      
+      // If this is the first page (offset=0), replace messages
+      // Otherwise append to existing messages
+      if (offset === 0) {
+        set({ messages: data || [], loading: false });
+      } else {
+        set(state => ({ 
+          messages: [...state.messages, ...(data || [])],
+          loading: false 
+        }));
+      }
+      
+      // Return whether there are more messages
+      return (data || []).length === limit;
     } catch (error) {
       console.error('Error fetching messages:', error);
-      set({ 
-        error: error instanceof Error ? error.message : 'An unknown error occurred',
-        loading: false 
-      });
+      set({ error: error.message, loading: false });
+      return false;
     }
   },
 
@@ -184,11 +175,28 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   sendMessage: async (content: string, clientId: string) => {
     try {
       console.log('Sending message:', { content, clientId });
+      
+      // Create a temporary message ID using our custom function
+      const tempId = generateTempId();
+      
+      // Add optimistic message to state
+      set(state => ({
+        messages: [
+          {
+            id: tempId,
+            body: content,
+            client_id: clientId,
+            direction: 'outbound',
+            status: 'sending',
+            created_at: new Date().toISOString(),
+          },
+          ...state.messages
+        ]
+      }));
 
       // Use the full URL from environment variable
       const apiUrl = `${process.env.EXPO_PUBLIC_API_URL}/api/messages`;
-      console.log('Using API URL:', apiUrl); // Debug log
-
+      
       const response = await fetch(apiUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -198,17 +206,24 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         })
       });
 
-      const responseText = await response.text();
-      console.log('Response:', response.status, responseText);
-
       if (!response.ok) {
+        const responseText = await response.text();
         throw new Error(`Failed to send message: ${responseText}`);
       }
 
-      const data = JSON.parse(responseText);
+      const data = JSON.parse(await response.text());
+      
+      // Update the message with the server response
+      set(state => ({
+        messages: state.messages.map(msg => 
+          msg.id === tempId ? { ...data, status: 'sent' } : msg
+        )
+      }));
+      
+      // Return the message object (not void)
       return data;
     } catch (error) {
-      console.error('Full error in sendMessage:', error);
+      console.error('Error in sendMessage:', error);
       throw error;
     }
   },
@@ -228,13 +243,13 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     try {
       const result = await messageService.sendMessage({
         content: message.body,
-        clientId: message.client_id,
+        clientIds: message.client_id ? [message.client_id] : [],
       });
 
       // Update message with success status
       set(state => ({
         messages: state.messages.map(msg => 
-          msg.id === messageId ? { ...result, status: 'sent' } : msg
+          msg.id === messageId ? { ...result, status: 'sent', message_id: result.id } : msg
         )
       }));
     } catch (error) {
@@ -310,6 +325,52 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       console.error('Error merging clients:', error);
       throw error;
     }
+  },
+
+  // Add a function to load more messages for a specific client
+  loadMoreMessages: async (clientId: string, limit = 20) => {
+    const { messages } = get();
+    const clientMessages = messages.filter(m => m.client_id === clientId);
+    
+    // If we have no messages yet, just load the first page
+    if (clientMessages.length === 0) {
+      return await get().fetchMessages(limit, 0, clientId);
+    }
+    
+    // Sort by created_at to find the oldest message
+    clientMessages.sort((a, b) => 
+      new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
+    
+    const oldestMessage = clientMessages[0];
+    
+    // Use a timestamp-based query instead of offset
+    try {
+      set({ loading: true, error: null });
+      
+      const { data, error } = await supabase
+        .from('messages')
+        .select('*')
+        .eq('client_id', clientId)
+        .lt('created_at', oldestMessage.created_at)
+        .order('created_at', { ascending: false })
+        .limit(limit);
+      
+      if (error) throw error;
+      
+      // Add the new messages to the store
+      set(state => ({ 
+        messages: [...state.messages, ...(data || [])],
+        loading: false 
+      }));
+      
+      // Return whether there are more messages
+      return (data || []).length === limit;
+    } catch (error) {
+      console.error('Error loading more messages:', error);
+      set({ error: error.message, loading: false });
+      return false;
+    }
   }
 }));
 
@@ -322,4 +383,8 @@ function normalizePhoneNumber(phone: string | null | undefined): string | null {
   if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
   if (phone.startsWith('+')) return phone;
   return `+${digits}`;
+}
+
+function generateTempId() {
+  return 'temp-' + Date.now() + '-' + Math.floor(Math.random() * 1000000);
 } 

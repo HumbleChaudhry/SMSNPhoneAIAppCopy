@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, StyleSheet, FlatList, RefreshControl } from 'react-native';
+import { View, StyleSheet, FlatList, RefreshControl, Alert } from 'react-native';
 import {
   Text,
   Card,
@@ -75,21 +75,28 @@ export default function MessagesScreen() {
       );
   }, [messages, clients]);
 
-  // Update the initial data fetch
+  const showToast = (message: string) => {
+    Alert.alert(message);
+  };
+
   useEffect(() => {
-    const loadData = async () => {
-      setIsLoading(true);
+    const fetchData = async () => {
       try {
+        setIsLoading(true);
         await Promise.all([
           fetchMessages(),
           fetchClients()
         ]);
+      } catch (error) {
+        console.error('Error fetching data:', error);
+        showToast('Failed to load messages');
       } finally {
         setIsLoading(false);
+        setRefreshing(false);
       }
     };
-    
-    loadData();
+
+    fetchData();
   }, []);
 
   const onRefresh = React.useCallback(async () => {
@@ -101,7 +108,6 @@ export default function MessagesScreen() {
     }
   }, [fetchMessages]);
 
-  // Update loading check
   if (isLoading) {
     return (
       <View style={styles.loadingContainer}>
