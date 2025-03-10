@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import { messageService } from '../services/message.service';
 import { useToastStore } from '../components/Toast';
 import { Platform, Vibration } from 'react-native';
+import { useClientStore } from './ClientStore';
 
 export interface Message {
   id: string;
@@ -92,45 +93,87 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   subscribeToMessages: () => {
     console.log('Setting up message subscription');
     
+    // Log the current state to ensure store is working
+    console.log('Current message count:', get().messages.length);
+    
     const channel = supabase
       .channel('message-updates')
       .on(
         'postgres_changes',
         {
-          event: 'INSERT', 
+          event: '*', // Listen for all events (INSERT, UPDATE, DELETE)
           schema: 'public',
           table: 'messages'
-          // Remove the filter for inbound only to catch all messages
         },
         async (payload) => {
-          console.log('Received message:', payload);
+          console.log('Received real-time message update:', payload);
           
-          // Update the messages state with the new message
-          set(state => ({
-            messages: [payload.new, ...state.messages]
-          }));
-          
-          // Only show notification and vibrate for inbound messages
-          if (payload.new.direction === 'inbound') {
-            // Show a toast notification
-            if (Platform.OS !== 'web') {
-              Vibration.vibrate();
-            }
+          // We'll handle three types of events
+          if (payload.eventType === 'INSERT') {
+            console.log('New message received:', payload.new);
             
-            // Show toast notification for new message
-            useToastStore.getState().showToast(
-              `New message: ${payload.new.body.substring(0, 30)}${payload.new.body.length > 30 ? '...' : ''}`,
-              'info'
-            );
+            // Update the messages state with the new message
+            set(state => ({
+              messages: [payload.new, ...state.messages]
+            }));
+            
+            // Only show notification and vibrate for inbound messages
+            if (payload.new.direction === 'inbound') {
+              console.log('Processing inbound message notification');
+              
+              // Vibrate device (more noticeable pattern)
+              if (Platform.OS !== 'web') {
+                try {
+                  Vibration.vibrate([0, 200, 100, 200]);
+                  console.log('Device vibration triggered');
+                } catch (err) {
+                  console.error('Vibration error:', err);
+                }
+              }
+              
+              // Show toast notification
+              try {
+                useToastStore.getState().showToast(
+                  `New message: ${payload.new.body.substring(0, 30)}${payload.new.body.length > 30 ? '...' : ''}`,
+                  'info'
+                );
+                console.log('Toast notification shown');
+              } catch (err) {
+                console.error('Toast error:', err);
+              }
+              
+              // Update client with unread status
+              try {
+                const clientStore = useClientStore.getState();
+                console.log('ClientStore accessed:', clientStore.clients.length);
+                
+                const client = clientStore.clients.find(c => c.id === payload.new.client_id);
+                console.log('Client found:', client?.id, client?.name);
+                
+                if (client) {
+                  console.log('Updating client with unread message');
+                  clientStore.updateClient({
+                    ...client,
+                    last_message: payload.new.body,
+                    unread_count: (client.unread_count || 0) + 1,
+                    has_unread: true
+                  });
+                  console.log('Client updated with unread status');
+                }
+              } catch (err) {
+                console.error('Client update error:', err);
+              }
+            }
           }
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        console.log('Subscription status:', status);
+      });
     
     return () => {
       console.log('Cleaning up message subscription');
       channel.unsubscribe();
-      console.log('Subscription status:', channel.state);
     };
   },
 

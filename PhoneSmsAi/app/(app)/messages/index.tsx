@@ -133,7 +133,7 @@ export default function MessagesScreen() {
           <Text 
             style={[
               styles.clientName, 
-              item.unreadCount > 0 && styles.unreadText
+              (item.client.has_unread || item.unreadCount > 0) && styles.unreadText
             ]}
             numberOfLines={1}
           >
@@ -158,10 +158,10 @@ export default function MessagesScreen() {
               : item.lastMessage.body}
           </Text>
           
-          {item.unreadCount > 0 && (
+          {(item.client.unread_count || item.unreadCount > 0) && (
             <View style={styles.unreadBadge}>
               <Text style={styles.unreadCount}>
-                {item.unreadCount}
+                {item.client.unread_count || item.unreadCount}
               </Text>
             </View>
           )}

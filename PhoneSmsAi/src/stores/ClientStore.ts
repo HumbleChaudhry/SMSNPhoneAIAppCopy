@@ -16,6 +16,9 @@ export interface Client {
   created_at: string;
   notes?: string;
   last_read_at?: string;
+  unread_count?: number;
+  has_unread?: boolean;
+  last_message?: string;
 }
 
 interface ClientStore {
@@ -24,7 +27,7 @@ interface ClientStore {
   error: string | null;
   fetchClients: () => Promise<void>;
   addClient: (data: Partial<Client>) => Promise<void>;
-  updateClient: (id: string, data: Partial<Client>) => Promise<void>;
+  updateClient: (updatedClient: Partial<Client> & { id: string }) => void;
   deleteClient: (id: string) => Promise<void>;
   markConversationAsRead: (clientId: string) => Promise<void>;
 }
@@ -66,21 +69,16 @@ export const useClientStore = create<ClientStore>((set, get) => ({
     }
   },
 
-  updateClient: async (id, data) => {
-    try {
-      set({ loading: true, error: null });
-      const { error } = await supabase
-        .from('clients')
-        .update(data)
-        .eq('id', id);
-      if (error) throw error;
-      await get().fetchClients();
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : 'Failed to update client',
-        loading: false,
-      });
-    }
+  updateClient: (updatedClient: Partial<Client> & { id: string }) => {
+    console.log('Updating client in store:', updatedClient.id);
+    set(state => {
+      const updatedClients = state.clients.map(c => 
+        c.id === updatedClient.id ? { ...c, ...updatedClient } : c
+      );
+      console.log('Client store updated, new unread count:', 
+        updatedClients.find(c => c.id === updatedClient.id)?.unread_count);
+      return { clients: updatedClients };
+    });
   },
 
   deleteClient: async (id) => {
