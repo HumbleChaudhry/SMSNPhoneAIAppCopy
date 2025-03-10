@@ -13,6 +13,7 @@ import { router } from 'expo-router';
 import { supabase } from '../../../lib/supabase';
 import { MessageType, PROMPT_TEMPLATES } from '../../../src/services/ai/messageTypes';
 import { useCompany } from '../../../contexts/CompanyContext';
+import { useGeneratorStore } from '../../../src/stores/GeneratorStore';
 
 type PromptMode = 'predefined' | 'custom';
 type FrequencyUnit = 'daily' | 'weekly' | 'monthly' | 'yearly';
@@ -37,27 +38,28 @@ export default function NewGenerator() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleCreate = async () => {
+  const handleSubmit = async () => {
+    if (!formData.name || !formData.messageType) {
+      setError('Name and message type are required');
+      return;
+    }
+    
+    setLoading(true);
+    setError('');
+    
     try {
-      setLoading(true);
-      const { data, error } = await supabase
-        .from('generators')
-        .insert({
-          name: formData.name,
-          prompt: promptMode === 'custom' ? formData.customPrompt : formData.messageType,
-          settings: { 
-            template: 'default',
-            frequency: {
-              count: formData.frequency.count,
-              unit: formData.frequency.unit
-            }
-          },
-          is_active: formData.is_active
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
+      const newGenerator = {
+        name: formData.name,
+        prompt: formData.messageType,
+        settings: {
+          frequency: formData.frequency.unit,
+          dayOfWeek: 1,
+          timeOfDay: '09:00'
+        },
+        is_active: true
+      };
+      
+      await useGeneratorStore.getState().createGenerator(newGenerator);
       router.back();
     } catch (err) {
       console.error('Error creating generator:', err);
@@ -202,7 +204,7 @@ export default function NewGenerator() {
             </Button>
             <Button
               mode="contained"
-              onPress={handleCreate}
+              onPress={handleSubmit}
               loading={loading}
               disabled={loading || 
                 !formData.name.trim() || 
