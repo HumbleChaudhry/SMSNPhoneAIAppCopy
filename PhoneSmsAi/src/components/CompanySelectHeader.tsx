@@ -2,9 +2,28 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { IconButton, Button } from 'react-native-paper';
 import { useRouter } from 'expo-router';
+import { useCompanyStore } from '../stores/CompanyStore';
+import { useMessageStore } from '../stores/MessageStore';
+import { useClientStore } from '../stores/ClientStore';
 
 export function CompanySelectHeader() {
   const router = useRouter();
+  const { companies, currentCompany, setCompany } = useCompanyStore();
+
+  const handleCompanySelect = async () => {
+    try {
+      if (!currentCompany) return;
+      
+      await Promise.all([
+        useMessageStore.getState().fetchMessages(100),
+        useClientStore.getState().fetchClients()
+      ]);
+      
+      router.replace('/(app)');
+    } catch (error) {
+      console.error('Error selecting company:', error);
+    }
+  };
 
   return (
     <View style={styles.container}>
@@ -20,6 +39,7 @@ export function CompanySelectHeader() {
           textColor="#ff0000"
           style={styles.titleButton}
           labelStyle={styles.titleText}
+          onPress={handleCompanySelect}
         >
           Company Hub
         </Button>
