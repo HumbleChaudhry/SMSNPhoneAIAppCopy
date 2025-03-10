@@ -15,6 +15,8 @@ import { useCompanyStore, type Company } from '../../src/stores/CompanyStore';
 import { CompanySelectHeader } from '../../src/components/CompanySelectHeader';
 import { useMessageStore } from '../../src/stores/MessageStore';
 import { useClientStore } from '../../src/stores/ClientStore';
+import { useGeneratorStore } from '../../src/stores/GeneratorStore';
+import { useSettingsStore } from '../../src/stores/SettingsStore';
 
 interface CompanyCardProps {
   company: Company;
@@ -31,10 +33,12 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
       // Set the company first
       await setCompany(company);
       
-      // Pre-fetch messages and clients right after company selection
+      // Pre-fetch all data after company selection
       await Promise.all([
-        useMessageStore.getState().fetchMessages(100), // Fetch more messages initially
-        useClientStore.getState().fetchClients()
+        useMessageStore.getState().fetchMessages(100),
+        useClientStore.getState().fetchClients(),
+        useGeneratorStore.getState().fetchGenerators(),
+        useSettingsStore.getState().fetchSettings()
       ]);
       
       // Then navigate to the app
