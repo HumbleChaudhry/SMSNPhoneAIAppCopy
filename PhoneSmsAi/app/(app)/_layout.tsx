@@ -4,6 +4,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CompanyHeader } from '../../src/components/CompanyHeader';
 import { useMessageStore } from '../../src/stores/MessageStore';
 import { usePathname, router } from 'expo-router';
+import { View, StyleSheet } from 'react-native';
+import { Badge } from 'react-native-paper';
 
 export default function AppLayout() {
   const pathname = usePathname();
@@ -32,6 +34,10 @@ export default function AppLayout() {
     }
   };
 
+  // Get unread message count for badge
+  const { messages } = useMessageStore();
+  const unreadCount = messages.filter(msg => msg.direction === 'inbound' && msg.status !== 'read').length;
+
   return (
     <Tabs
       screenOptions={({ route }) => ({
@@ -39,13 +45,18 @@ export default function AppLayout() {
         tabBarItemStyle:
           route.name === 'index' || route.name === 'settings' ? { display: 'none', width: 0 } : undefined,
         tabBarStyle: {
-          backgroundColor: '#000000',
-          borderTopWidth: 0,
+          backgroundColor: '#FFFFFF',
+          borderTopWidth: 1,
+          borderTopColor: '#E0E0E0',
+          height: 60,
+          paddingBottom: 8,
+          paddingTop: 8,
         },
-        tabBarActiveTintColor: '#ffffff',
-        tabBarInactiveTintColor: '#ff0000',
+        tabBarActiveTintColor: '#ff0000',
+        tabBarInactiveTintColor: '#8F8F8F',
         tabBarLabelStyle: {
           fontSize: 12,
+          fontWeight: '500',
         },
       })}
       initialRouteName="dashboard"
@@ -66,8 +77,8 @@ export default function AppLayout() {
         name="dashboard"
         options={{
           title: 'Dashboard',
-          tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="view-dashboard" size={24} color={color} />
+          tabBarIcon: ({ color, size }) => (
+            <MaterialCommunityIcons name="view-dashboard" size={28} color={color} />
           ),
         }}
       />
@@ -75,8 +86,8 @@ export default function AppLayout() {
         name="clients"
         options={{
           title: 'Clients',
-          tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="account-group" size={24} color={color} />
+          tabBarIcon: ({ color, size }) => (
+            <MaterialCommunityIcons name="account-group" size={28} color={color} />
           ),
         }}
         listeners={{
@@ -89,9 +100,19 @@ export default function AppLayout() {
       <Tabs.Screen
         name="messages"
         options={{
-          title: 'Messages',
-          tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="message-text" size={24} color={color} />
+          title: 'Chats',
+          tabBarIcon: ({ color, size }) => (
+            <View>
+              <MaterialCommunityIcons name="chat" size={28} color={color} />
+              {unreadCount > 0 && (
+                <Badge
+                  style={styles.badge}
+                  size={18}
+                >
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </Badge>
+              )}
+            </View>
           ),
         }}
       />
@@ -99,11 +120,20 @@ export default function AppLayout() {
         name="generators"
         options={{
           title: 'Generators',
-          tabBarIcon: ({ color }) => (
-            <MaterialCommunityIcons name="robot" size={24} color={color} />
+          tabBarIcon: ({ color, size }) => (
+            <MaterialCommunityIcons name="robot" size={28} color={color} />
           ),
         }}
       />
     </Tabs>
   );
 }
+
+const styles = StyleSheet.create({
+  badge: {
+    position: 'absolute',
+    top: -6,
+    right: -10,
+    backgroundColor: '#ff0000',
+  }
+});

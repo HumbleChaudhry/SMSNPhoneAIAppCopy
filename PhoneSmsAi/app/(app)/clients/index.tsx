@@ -1,10 +1,9 @@
 import React, { useState, useCallback } from 'react';
-import { View, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import { View, StyleSheet, ScrollView, RefreshControl, TextInput } from 'react-native';
 import {
   Text,
   FAB,
   List,
-  Searchbar,
   ActivityIndicator,
   Portal,
   Dialog,
@@ -15,6 +14,7 @@ import {
 import { router } from 'expo-router';
 import { useClients } from '../../../contexts/ClientContext';
 import { useCompany } from '../../../contexts/CompanyContext';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 export default function ClientsScreen() {
   const theme = useTheme();
@@ -75,14 +75,15 @@ export default function ClientsScreen() {
     );
   }
 
-  if (error) {
+  if (error && !refreshing) {
     return (
       <View style={styles.centered}>
-        <Text style={styles.errorText}>Error: {error}</Text>
+        <Text style={styles.errorText}>{error}</Text>
         <Button
           mode="contained"
           onPress={refreshClients}
           style={styles.retryButton}
+          buttonColor="#ff0000"
         >
           Retry
         </Button>
@@ -109,77 +110,88 @@ export default function ClientsScreen() {
 
   return (
     <View style={styles.container}>
-      <Searchbar
-        placeholder="Search clients"
-        onChangeText={handleSearch}
-        value={searchQuery}
-        style={styles.searchBar}
-      />
+      {/* Custom Search Bar */}
+      <View style={styles.searchContainer}>
+        <View style={styles.searchBar}>
+          <MaterialCommunityIcons name="magnify" size={22} color="#ff0000" style={styles.searchIcon} />
+          <TextInput
+            placeholder="Search"
+            value={searchQuery}
+            onChangeText={handleSearch}
+            style={styles.searchInput}
+            placeholderTextColor="#666666"
+          />
+        </View>
+      </View>
 
-      <ScrollView
-        style={styles.list}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
-      >
-        {clients.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyStateText}>No clients found</Text>
-            <Button
-              mode="contained"
-              onPress={() => router.push('/clients/new')}
-              style={styles.addButton}
-            >
-              Add Your First Client
-            </Button>
-          </View>
-        ) : (
-          clients.map((client) => (
+      {clients.length === 0 ? (
+        <View style={styles.emptyState}>
+          <Text style={styles.emptyStateText}>
+            No clients yet. Add your first client to get started.
+          </Text>
+          <Button
+            mode="contained"
+            onPress={() => router.push('/clients/new')}
+            style={styles.addButton}
+            buttonColor="#ff0000"
+          >
+            Add Client
+          </Button>
+        </View>
+      ) : (
+        <ScrollView
+          style={styles.list}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#ff0000"]} />
+          }
+        >
+          {clients.map((client) => (
             <List.Item
               key={client.id}
               title={client.name}
-              description={`Phone: ${client.phone}\n${
-                client.email || 'No email'
-              }`}
-              left={(props) => <List.Icon {...props} icon="account" color="#ff0000" />}
-              onPress={() => handleClientPress(client.id)}
-              right={() => (
+              description={client.phone}
+              left={(props) => (
+                <List.Icon {...props} icon="account" color="#ff0000" />
+              )}
+              right={(props) => (
                 <View style={styles.itemActions}>
                   <IconButton
-                    icon="pencil"
+                    {...props}
+                    icon="message-text"
                     iconColor="#ff0000"
-                    onPress={() => router.push(`/clients/${client.id}/edit`)}
+                    onPress={() => router.push(`/messages/${client.id}`)}
                   />
                   <IconButton
+                    {...props}
                     icon="delete"
                     iconColor="#ff0000"
                     onPress={() => handleDeletePress(client.id)}
                   />
                 </View>
               )}
+              onPress={() => handleClientPress(client.id)}
+              style={styles.listItem}
             />
-          ))
-        )}
-      </ScrollView>
+          ))}
+        </ScrollView>
+      )}
 
       <FAB
         icon="plus"
         style={styles.fab}
         onPress={() => router.push('/clients/new')}
+        color="#FFFFFF"
       />
 
       <Portal>
-        <Dialog
-          visible={showDeleteDialog}
-          onDismiss={() => setShowDeleteDialog(false)}
-        >
+        <Dialog visible={showDeleteDialog} onDismiss={() => setShowDeleteDialog(false)}>
           <Dialog.Title>Delete Client</Dialog.Title>
           <Dialog.Content>
             <Text>Are you sure you want to delete this client?</Text>
           </Dialog.Content>
           <Dialog.Actions>
-            <Button textColor="#ff0000" onPress={() => setShowDeleteDialog(false)}>Cancel</Button>
-            <Button textColor="#ff0000" onPress={handleDeleteConfirm}>Delete</Button>
+            <Button onPress={() => setShowDeleteDialog(false)}>Cancel</Button>
+            <Button onPress={handleDeleteConfirm}>Delete</Button>
           </Dialog.Actions>
         </Dialog>
       </Portal>
@@ -190,18 +202,31 @@ export default function ClientsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: '#FFFFFF',
+  },
+  searchContainer: {
+    padding: 8,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E0E0E0',
   },
   searchBar: {
-    margin: 16,
-    backgroundColor: '#f8f8f8',
-    borderWidth: 1,
-    borderColor: '#ff000020',
-    elevation: 2,
-    shadowColor: '#ff0000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F0F0F0',
+    borderRadius: 20,
+    height: 40,
+    paddingHorizontal: 12,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 16,
+    color: '#333333',
+    padding: 0,
+    height: 40,
   },
   list: {
     flex: 1,
