@@ -621,11 +621,48 @@ export default function ChatDetailScreen() {
     }
   }, [lastSentMessage]);
 
-  // Update the loading check
-  if (isInitializing || !client) {
-    return <ActivityIndicator style={styles.loading} />;
-  }
+  // Replace the useEffect for fetching messages
+  useEffect(() => {
+    // We don't need to show loading since messages are pre-fetched
+    setIsInitializing(false);
+    
+    // Just fetch client data and more messages silently in the background
+    const loadData = async () => {
+      // Get the client if not already available
+      if (!client) {
+        try {
+          const clientResponse = await supabase
+            .from('clients')
+            .select('*')
+            .eq('id', id)
+            .single();
+          
+          if (clientResponse.data) {
+            setClient(clientResponse.data);
+          }
+        } catch (error) {
+          console.error('Error fetching client:', error);
+        }
+      }
+      
+      // Load more messages if needed, but don't show loading
+      if (messages.filter(msg => msg.client_id === id).length < 20) {
+        loadMoreMessages(id, 50);
+      }
+    };
+    
+    loadData();
+    
+    // Set up the mark as read logic using the store directly
+    const markAsReadTimer = setTimeout(() => {
+      // Use the client store's markConversationAsRead method instead
+      markConversationAsRead(id);
+    }, 2000);
+    
+    return () => clearTimeout(markAsReadTimer);
+  }, [id]);
 
+  // Just render the chat component directly without the loading check
   return (
     <View style={styles.container}>
       <ChatHeader 

@@ -93,16 +93,17 @@ export default function MessagesScreen() {
   }, [conversations, searchQuery]);
 
   useEffect(() => {
-    const loadData = async () => {
-      setIsLoading(true);
-      await Promise.all([
-        fetchMessages(),
-        fetchClients()
-      ]);
-      setIsLoading(false);
-    };
-    
-    loadData();
+    // Only fetch if we don't already have messages
+    if (messages.length === 0) {
+      const loadData = async () => {
+        await Promise.all([
+          fetchMessages(),
+          fetchClients()
+        ]);
+      };
+      
+      loadData();
+    }
   }, []);
 
   const onRefresh = async () => {
@@ -168,14 +169,6 @@ export default function MessagesScreen() {
       </View>
     </TouchableOpacity>
   );
-
-  if (isLoading && !refreshing) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#ff0000" />
-      </View>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.container}>

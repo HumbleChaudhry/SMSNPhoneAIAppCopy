@@ -13,6 +13,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { BackHandler } from 'react-native';
 import { useCompanyStore, type Company } from '../../src/stores/CompanyStore';
 import { CompanySelectHeader } from '../../src/components/CompanySelectHeader';
+import { useMessageStore } from '../../src/stores/MessageStore';
+import { useClientStore } from '../../src/stores/ClientStore';
 
 interface CompanyCardProps {
   company: Company;
@@ -24,12 +26,21 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
   const router = useRouter();
   const { setCompany } = useCompanyStore();
 
-  const handleQuickAction = async (route: string) => {
+  const handlePress = async () => {
     try {
+      // Set the company first
       await setCompany(company);
-      router.push(route);
+      
+      // Pre-fetch messages and clients right after company selection
+      await Promise.all([
+        useMessageStore.getState().fetchMessages(100), // Fetch more messages initially
+        useClientStore.getState().fetchClients()
+      ]);
+      
+      // Then navigate to the app
+      router.replace('/(app)');
     } catch (error) {
-      console.error('Error handling quick action:', error);
+      console.error('Error selecting company:', error);
     }
   };
 
@@ -95,7 +106,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
         <Button
           mode="outlined"
           icon="eye"
-          onPress={() => handleQuickAction('/(app)/clients')}
+          onPress={() => handlePress()}
           style={styles.actionButton}
           textColor="#ff0000"
           buttonColor="#000"
@@ -105,7 +116,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
         <Button
           mode="outlined"
           icon="message-plus"
-          onPress={() => handleQuickAction('/(app)/messages/compose')}
+          onPress={() => handlePress()}
           style={styles.actionButton}
           textColor="#ff0000"
           buttonColor="#000"
@@ -115,7 +126,7 @@ const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
         <Button
           mode="outlined"
           icon="robot"
-          onPress={() => handleQuickAction('/(app)/generators/new')}
+          onPress={() => handlePress()}
           style={styles.actionButton}
           textColor="#ff0000"
           buttonColor="#000"

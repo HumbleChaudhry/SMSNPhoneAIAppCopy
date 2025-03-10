@@ -38,9 +38,12 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   loading: false,
   error: null,
 
-  fetchMessages: async (limit = 10, offset = 0, clientId?: string) => {
+  fetchMessages: async (limit = 100, offset = 0, clientId?: string) => {
     try {
-      set({ loading: true, error: null });
+      // Don't show loading if we're just refreshing data
+      if (get().messages.length === 0) {
+        set({ loading: true, error: null });
+      }
       
       let query = supabase
         .from('messages')
@@ -50,6 +53,10 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       
       // Add client filter if provided
       if (clientId) {
+        // If we already have messages for this client, don't fetch again
+        if (areMessagesLoadedForClient(clientId)) {
+          return true;
+        }
         query = query.eq('client_id', clientId);
       }
       
@@ -342,4 +349,11 @@ function normalizePhoneNumber(phone: string | null | undefined): string | null {
 
 function generateTempId() {
   return 'temp-' + Date.now() + '-' + Math.floor(Math.random() * 1000000);
-} 
+}
+
+// Add a method to check if messages are already loaded for a client
+const areMessagesLoadedForClient = (clientId: string): boolean => {
+  const state = get();
+  // Check if we have at least some messages for this client
+  return state.messages.some(msg => msg.client_id === clientId);
+}; 
