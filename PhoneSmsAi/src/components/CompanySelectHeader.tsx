@@ -5,6 +5,8 @@ import { useRouter } from 'expo-router';
 import { useCompanyStore } from '../stores/CompanyStore';
 import { useMessageStore } from '../stores/MessageStore';
 import { useClientStore } from '../stores/ClientStore';
+import { useGeneratorStore } from '../stores/GeneratorStore';
+import { useSettingsStore } from '../stores/SettingsStore';
 
 export function CompanySelectHeader() {
   const router = useRouter();
@@ -16,7 +18,9 @@ export function CompanySelectHeader() {
       
       await Promise.all([
         useMessageStore.getState().fetchMessages(100),
-        useClientStore.getState().fetchClients()
+        useClientStore.getState().fetchClients(),
+        useGeneratorStore.getState().fetchGenerators(),
+        useSettingsStore.getState().fetchSettings()
       ]);
       
       router.replace('/(app)');
