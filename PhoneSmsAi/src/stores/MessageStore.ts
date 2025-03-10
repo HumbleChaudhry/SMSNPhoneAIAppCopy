@@ -333,7 +333,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   },
 
   // Add a function to load more messages for a specific client
-  loadMoreMessages: async (clientId: string, limit = 20) => {
+  loadMoreMessages: async (clientId: string, limit = 10) => {
     const { messages } = get();
     const clientMessages = messages.filter(m => m.client_id === clientId);
     
@@ -351,7 +351,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     
     // Use a timestamp-based query instead of offset
     try {
-      set({ loading: true, error: null });
+      // Don't set loading state to avoid UI jumps
       
       const { data, error } = await supabase
         .from('messages')
@@ -363,17 +363,15 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       
       if (error) throw error;
       
-      // Add the new messages to the store
+      // Add the new messages to the store without triggering loading state
       set(state => ({ 
         messages: [...state.messages, ...(data || [])],
-        loading: false 
       }));
       
       // Return whether there are more messages
       return (data || []).length === limit;
     } catch (error) {
       console.error('Error loading more messages:', error);
-      set({ error: error.message, loading: false });
       return false;
     }
   }

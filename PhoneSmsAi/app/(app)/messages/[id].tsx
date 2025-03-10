@@ -113,6 +113,7 @@ export default function ChatDetailScreen() {
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [lastSentMessage, setLastSentMessage] = useState(null);
+  const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -150,15 +151,13 @@ export default function ChatDetailScreen() {
       .sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
   }, [messages, id]);
 
-  // Remove this line
-  // const [sortedMessages, setSortedMessages] = useState([]);
-
-  // And update the memoized value to include both sorting and temporary messages
+  // Update the memoized value for message sorting
   const sortedMessages = useMemo(() => {
     const allMessages = [...clientMessages];
-    // Sort by date
+    // We need to sort in DESCENDING order for inverted FlatList
+    // This will show newest messages at the bottom
     allMessages.sort((a, b) => 
-      new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
     return allMessages;
   }, [clientMessages]);
@@ -475,142 +474,86 @@ export default function ChatDetailScreen() {
 
   // Update the useEffect for initial scroll
   useEffect(() => {
+    // Wait for component to mount and messages to be available
     if (sortedMessages.length > 0 && flatListRef.current) {
-      // Add a small delay to ensure the FlatList has rendered
-      setTimeout(() => {
-        flatListRef.current?.scrollToEnd({ animated: false });
-      }, 100);
+      // Small timeout to ensure FlatList has rendered
+      const timer = setTimeout(() => {
+        try {
+          // Use scrollToOffset with animated false for instant positioning
+          flatListRef.current?.scrollToOffset({ 
+            offset: 0, 
+            animated: false 
+          });
+          console.log('Scrolled to bottom of chat');
+        } catch (error) {
+          console.error('Error scrolling to bottom:', error);
+        }
+      }, 200);
+      
+      return () => clearTimeout(timer);
     }
-  }, [sortedMessages.length]); // Add sortedMessages.length as dependency
+  }, [sortedMessages.length]);
 
   // Update the initial loading effect
   useEffect(() => {
     const initializeChat = async () => {
+      setIsInitializing(true);
+      
       try {
-        const { data: initialMessages, error } = await supabase
-          .from('messages')
-          .select('*')
-          .eq('client_id', id)
-          .order('created_at', { ascending: false })
-          .limit(20);
-
-        if (error) throw error;
-
-        if (initialMessages.length < 20) {
-          setHasMoreMessages(false);
+        // Get the client if not already available
+        if (!client) {
+          try {
+            const clientResponse = await supabase
+              .from('clients')
+              .select('*')
+              .eq('id', id)
+              .single();
+            
+            if (clientResponse.data) {
+              setClient(clientResponse.data);
+            }
+          } catch (error) {
+            console.error('Error fetching client:', error);
+          }
         }
-
-        // Set messages in store
-        useMessageStore.setState({ messages: initialMessages });
         
-        await useClientStore.getState().fetchClients();
-      } finally {
+        // Only load the 10 most recent messages initially
+        await loadMoreMessages(id, 10);
+        
+        // Mark as read after 2 seconds
+        const markAsReadTimer = setTimeout(() => {
+          markConversationAsRead(id);
+        }, 2000);
+        
+        setIsInitializing(false);
+        
+        return () => clearTimeout(markAsReadTimer);
+      } catch (error) {
+        console.error('Error initializing chat:', error);
         setIsInitializing(false);
       }
     };
-
+    
     initializeChat();
   }, [id]);
 
-  // Add this function to handle scrolling to a specific message
-  const scrollToMessage = (messageId: string) => {
-    const index = sortedMessages.findIndex(msg => msg.id === messageId);
-    if (index !== -1) {
-      flatListRef.current?.scrollToIndex({
-        index,
-        animated: true,
-        viewPosition: 0.5, // Center the message
-        viewOffset: 100,
-      });
-      
-      // Highlight the message briefly
-      if (messageRefs.current[messageId]) {
-        messageRefs.current[messageId].flash();
-      }
-    }
-  };
-
-  // Add mute functionality
-  const toggleMute = async (clientId: string) => {
-    if (!client) return;
+  // Update the loadOlderMessages function
+  const loadOlderMessages = async () => {
+    if (loadingOlderMessages || !hasMoreMessages) return;
+    
+    console.log('Loading older messages...');
+    setLoadingOlderMessages(true);
     
     try {
-      const newMutedState = !mutedClients.has(clientId);
-      const newMutedClients = new Set(mutedClients);
-      
-      if (newMutedState) {
-        newMutedClients.add(clientId);
-      } else {
-        newMutedClients.delete(clientId);
-      }
-      
-      setMutedClients(newMutedClients);
-      
-      // Create a proper preferences object
-      const preferences = {
-        muted: newMutedState,
-        ...(client.preferences || {}) // Spread existing preferences if any
-      };
-      
-      // Update client with new preferences
-      await updateClient(clientId, {
-        preferences
-      });
-      
-    } catch (error) {
-      console.error('Error toggling mute:', error);
-    }
-  };
-
-  // Update the handleLoadOlder function
-  const handleLoadOlder = async () => {
-    if (isLoadingMore || !hasMoreMessages) return;
-    
-    setIsLoadingMore(true);
-    try {
-      // Get the oldest message date to use as a reference point
-      const oldestMessage = clientMessages[0];
-      if (!oldestMessage) {
-        setHasMoreMessages(false);
-        return;
-      }
-      
-      // Use the loadMoreMessages function
-      const hasMore = await loadMoreMessages(id, 20);
+      const hasMore = await loadMoreMessages(id, 10);
       setHasMoreMessages(hasMore);
+      console.log('Loaded older messages, more available:', hasMore);
     } catch (error) {
-      console.error('Error loading more messages:', error);
+      console.error('Error loading older messages:', error);
     } finally {
-      setIsLoadingMore(false);
+      setLoadingOlderMessages(false);
     }
   };
-
-  // Add this effect to handle initial scroll
-  useEffect(() => {
-    if (!isInitializing && clientMessages.length > 0) {
-      // Small delay to ensure render is complete
-      setTimeout(() => {
-        flatListRef.current?.scrollToOffset({
-          offset: 999999,
-          animated: false
-        });
-      }, 100);
-    }
-  }, [isInitializing]);
-
-  // Add this for new messages
-  useEffect(() => {
-    if (!isInitializing && clientMessages.length > 0) {
-      // Only scroll if the new message is from us
-      const lastMessage = clientMessages[clientMessages.length - 1];
-      if (lastMessage.direction === 'outbound') {
-        flatListRef.current?.scrollToOffset({
-          offset: 999999,
-          animated: true
-        });
-      }
-    }
-  }, [clientMessages.length]);
 
   // Add this useEffect to control when the toast appears
   useEffect(() => {
@@ -621,46 +564,46 @@ export default function ChatDetailScreen() {
     }
   }, [lastSentMessage]);
 
-  // Replace the useEffect for fetching messages
-  useEffect(() => {
-    // We don't need to show loading since messages are pre-fetched
-    setIsInitializing(false);
+  // Add the toggleMute function back
+  const toggleMute = async () => {
+    if (!client) return;
     
-    // Just fetch client data and more messages silently in the background
-    const loadData = async () => {
-      // Get the client if not already available
-      if (!client) {
-        try {
-          const clientResponse = await supabase
-            .from('clients')
-            .select('*')
-            .eq('id', id)
-            .single();
-          
-          if (clientResponse.data) {
-            setClient(clientResponse.data);
-          }
-        } catch (error) {
-          console.error('Error fetching client:', error);
-        }
+    try {
+      const newMutedState = !(client.preferences?.muted || false);
+      const newMutedClients = new Set(mutedClients);
+      
+      if (newMutedState) {
+        newMutedClients.add(client.id);
+      } else {
+        newMutedClients.delete(client.id);
       }
       
-      // Load more messages if needed, but don't show loading
-      if (messages.filter(msg => msg.client_id === id).length < 20) {
-        loadMoreMessages(id, 50);
-      }
-    };
-    
-    loadData();
-    
-    // Set up the mark as read logic using the store directly
-    const markAsReadTimer = setTimeout(() => {
-      // Use the client store's markConversationAsRead method instead
-      markConversationAsRead(id);
-    }, 2000);
-    
-    return () => clearTimeout(markAsReadTimer);
-  }, [id]);
+      setMutedClients(newMutedClients);
+      
+      // Create a proper preferences object
+      const preferences = {
+        muted: newMutedState,
+        ...(client.preferences || {}) // Spread existing preferences if any
+      };
+      
+      // Update client in store directly for immediate UI update
+      updateClient({
+        id: client.id,
+        preferences
+      });
+      
+      // Also update in database (but we don't need to wait for it)
+      supabase
+        .from('clients')
+        .update({ preferences })
+        .eq('id', client.id)
+        .then(() => console.log('Client mute preferences saved to database'))
+        .catch(err => console.error('Error saving mute preference:', err));
+      
+    } catch (error) {
+      console.error('Error toggling mute:', error);
+    }
+  };
 
   // Just render the chat component directly without the loading check
   return (
@@ -674,29 +617,25 @@ export default function ChatDetailScreen() {
       <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
       <FlatList
           ref={flatListRef}
-          data={clientMessages}
-          keyExtractor={(item) => `${item.id}-${item.created_at}`}
+          data={sortedMessages}
+          keyExtractor={(item) => item.id}
           renderItem={renderMessage}
-          onScroll={(e) => {
-            const { contentOffset } = e.nativeEvent;
-            if (contentOffset.y < 100 && hasMoreMessages) {
-              handleLoadOlder();
-            }
+          contentContainerStyle={styles.messagesContainer}
+          inverted={true}
+          onEndReached={loadOlderMessages}
+          onEndReachedThreshold={0.1}
+          maintainVisibleContentPosition={{
+            minIndexForVisible: 0,
+            autoscrollToTopThreshold: 100
           }}
-          scrollEventThrottle={16}
-          ListHeaderComponent={isLoadingMore ? <ActivityIndicator /> : null}
-          inverted={false}
-          contentContainerStyle={styles.messageListContent}
-          removeClippedSubviews={false}
-          maxToRenderPerBatch={10}
-          updateCellsBatchingPeriod={50}
+          ListFooterComponent={loadingOlderMessages ? (
+            <View style={styles.loadingMore}>
+              <ActivityIndicator color={client?.chat_theme?.bubbleOutgoing || '#ff0000'} size="small" />
+            </View>
+          ) : null}
           initialNumToRender={10}
-          windowSize={21}
-          getItemLayout={(data, index) => ({
-            length: 100, // Approximate height of each message
-            offset: 100 * index,
-            index,
-          })}
+          maxToRenderPerBatch={10}
+          windowSize={10}
         />
       </View>
       
@@ -1233,5 +1172,15 @@ const styles = StyleSheet.create({
   fullScreenImage: {
     width: Dimensions.get('window').width,
     height: Dimensions.get('window').height,
+  },
+  messagesContainer: {
+    flexGrow: 1,
+    justifyContent: 'flex-end',
+    padding: 16,
+    paddingBottom: 40
+  },
+  loadingMore: {
+    padding: 10,
+    alignItems: 'center'
   },
 });
