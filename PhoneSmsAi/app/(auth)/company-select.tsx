@@ -8,16 +8,26 @@ import { supabase } from '../../lib/supabase';
 import { selectCompany } from '../../src/utils/companyUtils';
 import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ReorderCompaniesSheet } from '../../src/components/ReorderCompaniesSheet';
 
 export default function CompanySelect() {
   const router = useRouter();
   const { user, signOut } = useAuth();
   const { companies, fetchCompanies, loading: companiesLoading, setCompany } = useCompanyStore();
+  const [reorderVisible, setReorderVisible] = useState(false);
   
   useEffect(() => {
     fetchCompanies();
     useCompanyStore.getState().loadCompanyOrder();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      console.log('Company select screen focused, refreshing companies');
+      fetchCompanies();
+      useCompanyStore.getState().loadCompanyOrder();
+    }, [])
+  );
 
   const handleCompanySelect = async (companyId: string) => {
     const lastSelectedId = await AsyncStorage.getItem('lastSelectedCompanyId');
@@ -29,7 +39,7 @@ export default function CompanySelect() {
   };
 
   const handleAddCompany = () => {
-    router.push('/(auth)/company/new');
+    router.push('/(auth)/company/register');
   };
 
   if (companiesLoading) {
@@ -92,8 +102,18 @@ export default function CompanySelect() {
                 style={styles.footerButton}
                 icon="plus"
               >
-                Add Another Company
+                Add New Company
               </Button>
+              
+              <Button 
+                mode="outlined" 
+                onPress={() => setReorderVisible(true)}
+                style={[styles.footerButton, { marginTop: 10 }]}
+                icon="reorder-horizontal"
+              >
+                Reorder Companies
+              </Button>
+              
               <Divider style={styles.divider} />
               <Button 
                 mode="text" 
@@ -107,6 +127,11 @@ export default function CompanySelect() {
           }
         />
       )}
+      
+      <ReorderCompaniesSheet
+        visible={reorderVisible}
+        onDismiss={() => setReorderVisible(false)}
+      />
     </Surface>
   );
 }
