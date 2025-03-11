@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { Button, IconButton } from 'react-native-paper';
+import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { Text, IconButton } from 'react-native-paper';
 import { useRouter, usePathname } from 'expo-router';
 import { useCompanyStore } from '../stores/CompanyStore';
 import { useClientStore } from '../stores/ClientStore';
@@ -8,13 +8,13 @@ import { useMessageStore } from '../stores/MessageStore';
 import { CompanySelector } from './CompanySelector';
 
 export function CompanyHeader() {
-  const [selectorVisible, setSelectorVisible] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
   const { company } = useCompanyStore();
-
+  const [menuVisible, setMenuVisible] = useState(false);
+  
   const isInSettings = pathname.includes('/settings');
-
+  
   const handleBackToHub = () => {
     // Hard reset all stores and go back directly
     useCompanyStore.setState({ company: null, loading: false });
@@ -25,42 +25,51 @@ export function CompanyHeader() {
       router.navigate('/(auth)/company-select');
     }, 50);
   };
-
-  const handleSettingsPress = () => {
+  
+  const toggleMenu = () => {
+    setMenuVisible(!menuVisible);
+  };
+  
+  const navigateSettings = () => {
     router.push('/(app)/settings');
   };
-
+  
   return (
     <View style={styles.container}>
-      <IconButton 
-        icon="arrow-left" 
-        iconColor="#ff0000"
-        onPress={handleBackToHub} 
-      />
-      
-      <View style={styles.centerContainer}>
-        <Button
-          mode="text"
-          onPress={() => setSelectorVisible(true)}
-          icon="chevron-down"
-          textColor="#ff0000"
-          style={styles.companyButton}
-          labelStyle={styles.companyButtonText}
+      <View style={styles.header}>
+        <IconButton
+          icon="arrow-left"
+          size={24}
+          iconColor="#ff0000" 
+          onPress={handleBackToHub}
+        />
+        
+        <TouchableOpacity 
+          style={styles.titleContainer}
+          onPress={toggleMenu}
         >
-          {company?.name || 'Select Company'}
-        </Button>
+          <Text style={styles.title}>
+            {company?.name || 'Select Company'}
+          </Text>
+          <IconButton
+            icon="chevron-down"
+            size={20}
+            iconColor="#ff0000"
+          />
+        </TouchableOpacity>
+        
+        <IconButton
+          icon="cog"
+          size={24}
+          iconColor={isInSettings ? '#ffffff' : '#ff0000'}
+          style={isInSettings ? styles.activeIcon : undefined}
+          onPress={navigateSettings}
+        />
       </View>
-
-      <IconButton 
-        icon="cog" 
-        iconColor={isInSettings ? '#ffffff' : '#ff0000'}
-        style={isInSettings ? styles.activeIcon : undefined}
-        onPress={handleSettingsPress}
-      />
       
-      <CompanySelector 
-        visible={selectorVisible}
-        onDismiss={() => setSelectorVisible(false)}
+      <CompanySelector
+        visible={menuVisible}
+        onDismiss={() => setMenuVisible(false)}
       />
     </View>
   );
@@ -68,22 +77,33 @@ export function CompanyHeader() {
 
 const styles = StyleSheet.create({
   container: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2,
+    zIndex: 10,
+  },
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 8,
-    backgroundColor: '#000000',
     justifyContent: 'space-between',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
   },
-  centerContainer: {
-    flex: 1,
+  titleContainer: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    flex: 1,
   },
-  companyButton: {
-    backgroundColor: '#000000',
-  },
-  companyButtonText: {
-    fontSize: 18,
+  title: {
+    fontSize: 16,
     fontWeight: 'bold',
+    color: '#333',
   },
   activeIcon: {
     backgroundColor: '#ff0000',
