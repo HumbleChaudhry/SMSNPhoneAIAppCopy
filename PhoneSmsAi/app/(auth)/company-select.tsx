@@ -1,228 +1,105 @@
-import React from 'react';
-import { View, StyleSheet, ScrollView, Platform } from 'react-native';
-import {
-  Surface,
-  Text,
-  Button,
-  useTheme,
-  FAB,
-  ActivityIndicator,
-} from 'react-native-paper';
-import { useRouter, useFocusEffect } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { BackHandler } from 'react-native';
-import { useCompanyStore, type Company } from '../../src/stores/CompanyStore';
-import { CompanySelectHeader } from '../../src/components/CompanySelectHeader';
-import { useMessageStore } from '../../src/stores/MessageStore';
-import { useClientStore } from '../../src/stores/ClientStore';
-import { useGeneratorStore } from '../../src/stores/GeneratorStore';
-import { useSettingsStore } from '../../src/stores/SettingsStore';
+import React, { useEffect, useState } from 'react';
+import { View, FlatList, StyleSheet, Image, TouchableOpacity } from 'react-native';
+import { Text, Card, Button, Divider, ActivityIndicator, Surface } from 'react-native-paper';
+import { useRouter } from 'expo-router';
+import { useCompanyStore } from '../../src/stores/CompanyStore';
+import { useAuth } from '../../contexts/AuthContext';
+import { supabase } from '../../lib/supabase';
+import { selectCompany } from '../../src/utils/companyUtils';
 
-interface CompanyCardProps {
-  company: Company;
-  onPress: () => void;
-}
-
-const CompanyCard = ({ company, onPress }: CompanyCardProps) => {
-  const theme = useTheme();
+export default function CompanySelect() {
   const router = useRouter();
-  const { setCompany } = useCompanyStore();
-
-  const handlePress = async () => {
-    try {
-      // Set the company first
-      await setCompany(company);
-      
-      // Pre-fetch all data after company selection
-      await Promise.all([
-        useMessageStore.getState().fetchMessages(100),
-        useClientStore.getState().fetchClients(),
-        useGeneratorStore.getState().fetchGenerators(),
-        useSettingsStore.getState().fetchSettings()
-      ]);
-      
-      // Then navigate to the app
-      router.replace('/(app)');
-    } catch (error) {
-      console.error('Error selecting company:', error);
-    }
-  };
-
-  return (
-    <Surface style={styles.card} elevation={2}>
-      <View style={styles.cardHeader}>
-        <Text variant="titleLarge" style={styles.cardTitle}>
-          {company.name}
-        </Text>
-        <Button 
-          mode="contained" 
-          onPress={onPress}
-          style={styles.selectButton}
-          buttonColor="#ff0000"
-        >
-          Select
-        </Button>
-      </View>
-
-      <View style={styles.metrics}>
-        <View style={styles.metric}>
-          <MaterialCommunityIcons
-            name="account-group"
-            size={24}
-            color="#ff0000"
-          />
-          <Text variant="titleMedium" style={styles.metricText}>
-            {company.metrics?.clientCount || 0}
-          </Text>
-          <Text variant="bodySmall" style={styles.metricLabel}>
-            Clients
-          </Text>
-        </View>
-        <View style={styles.metric}>
-          <MaterialCommunityIcons
-            name="message-text"
-            size={24}
-            color="#ff0000"
-          />
-          <Text variant="titleMedium" style={styles.metricText}>
-            {company.metrics?.messageCount || 0}
-          </Text>
-          <Text variant="bodySmall" style={styles.metricLabel}>
-            Messages
-          </Text>
-        </View>
-        <View style={styles.metric}>
-          <MaterialCommunityIcons
-            name="robot"
-            size={24}
-            color="#ff0000"
-          />
-          <Text variant="titleMedium" style={styles.metricText}>
-            {company.metrics?.generatorCount || 0}
-          </Text>
-          <Text variant="bodySmall" style={styles.metricLabel}>
-            Generators
-          </Text>
-        </View>
-      </View>
-
-      <View style={styles.quickActions}>
-        <Button
-          mode="outlined"
-          icon="eye"
-          onPress={() => handlePress()}
-          style={styles.actionButton}
-          textColor="#ff0000"
-          buttonColor="#000"
-        >
-          View
-        </Button>
-        <Button
-          mode="outlined"
-          icon="message-plus"
-          onPress={() => handlePress()}
-          style={styles.actionButton}
-          textColor="#ff0000"
-          buttonColor="#000"
-        >
-          New
-        </Button>
-        <Button
-          mode="outlined"
-          icon="robot"
-          onPress={() => handlePress()}
-          style={styles.actionButton}
-          textColor="#ff0000"
-          buttonColor="#000"
-        >
-          Add
-        </Button>
-      </View>
-    </Surface>
-  );
-};
-
-export default function CompanySelectScreen() {
-  const router = useRouter();
-  const { companies, loading, error, fetchCompanies, setCompany } =
-    useCompanyStore();
-
-  // Fetch companies on mount
-  React.useEffect(() => {
+  const { user, signOut } = useAuth();
+  const { companies, fetchCompanies, loading, setCompany } = useCompanyStore();
+  
+  useEffect(() => {
     fetchCompanies();
   }, []);
 
-  // Handle back button
-  useFocusEffect(
-    React.useCallback(() => {
-      const onBackPress = () => {
-        if (Platform.OS === 'android') {
-          BackHandler.exitApp();
-          return true;
-        }
-        return false;
-      };
-
-      BackHandler.addEventListener('hardwareBackPress', onBackPress);
-      return () =>
-        BackHandler.removeEventListener('hardwareBackPress', onBackPress);
-    }, [])
-  );
-
   const handleCompanySelect = async (companyId: string) => {
-    try {
-      const selectedCompany = companies.find((c) => c.id === companyId);
-      if (!selectedCompany) return;
+    await selectCompany(companyId, router);
+  };
 
-      await setCompany(selectedCompany);
-      // NavigationGuard will handle the redirect
-    } catch (error) {
-      console.error('Error selecting company:', error);
-    }
+  const handleAddCompany = () => {
+    router.push('/(auth)/company/new');
   };
 
   if (loading) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" />
-        <Text style={styles.loadingText}>Loading companies...</Text>
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={styles.centered}>
-        <Text style={styles.errorText}>{error}</Text>
-        <Button mode="contained" onPress={fetchCompanies}>
-          Retry
-        </Button>
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#ff0000" />
+        <Text style={styles.loadingText}>Loading your companies...</Text>
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <CompanySelectHeader />
-      <ScrollView style={styles.scroll}>
-        {companies.length === 0 ? (
-          <View style={styles.centered}>
-            <Text>No companies found</Text>
-            <Text style={styles.subText}>
-              Create your first company to get started
-            </Text>
-          </View>
-        ) : (
-          companies.map((company) => (
-            <CompanyCard
-              key={company.id}
-              company={company}
-              onPress={() => handleCompanySelect(company.id)}
-            />
-          ))
-        )}
-      </ScrollView>
-    </View>
+    <Surface style={styles.container}>
+      <View style={styles.header}>
+        <Text variant="headlineMedium" style={styles.title}>Select a Company</Text>
+        <Text variant="bodyMedium" style={styles.subtitle}>
+          Welcome, {user?.email}
+        </Text>
+      </View>
+
+      {companies.length === 0 ? (
+        <View style={styles.emptyContainer}>
+          <Text variant="bodyLarge" style={styles.emptyText}>
+            You don't have any companies yet.
+          </Text>
+          <Button 
+            mode="contained" 
+            onPress={handleAddCompany}
+            style={styles.addButton}
+          >
+            Create Your First Company
+          </Button>
+        </View>
+      ) : (
+        <FlatList
+          data={companies}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          renderItem={({ item }) => (
+            <Card style={styles.card} onPress={() => handleCompanySelect(item.id)}>
+              <Card.Content>
+                <View style={styles.companyHeader}>
+                  <View style={styles.logoPlaceholder}>
+                    <Text variant="titleLarge">{item.name.charAt(0)}</Text>
+                  </View>
+                  <View style={styles.companyInfo}>
+                    <Text variant="titleMedium">{item.name}</Text>
+                    <Text variant="bodySmall">{item.phone || 'No phone number'}</Text>
+                  </View>
+                </View>
+              </Card.Content>
+            </Card>
+          )}
+          ItemSeparatorComponent={() => <View style={{ height: 16 }} />}
+          ListFooterComponent={
+            <View style={styles.footer}>
+              <Button 
+                mode="outlined" 
+                onPress={handleAddCompany}
+                style={styles.footerButton}
+                icon="plus"
+              >
+                Add Another Company
+              </Button>
+              <Divider style={styles.divider} />
+              <Button 
+                mode="text" 
+                onPress={signOut}
+                style={styles.footerButton}
+                textColor="#666"
+              >
+                Sign Out
+              </Button>
+            </View>
+          }
+        />
+      )}
+    </Surface>
   );
 }
 
@@ -231,87 +108,74 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#fff',
   },
-  scroll: {
-    flex: 1,
-    padding: 16,
-  },
-  card: {
-    padding: 16,
-    marginBottom: 16,
-    borderRadius: 12,
-    backgroundColor: '#000000',
-    elevation: 2,
-    borderWidth: 1,
-    borderColor: '#ff000020',
-    shadowColor: '#ff0000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  cardTitle: {
-    color: '#fff',
-  },
-  selectButton: {
-    borderRadius: 20,
-  },
-  metrics: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: 16,
-  },
-  metric: {
+  header: {
+    padding: 24,
     alignItems: 'center',
   },
-  metricText: {
-    color: '#fff',
-    marginTop: 4,
+  title: {
     fontWeight: 'bold',
+    marginBottom: 8,
   },
-  metricLabel: {
-    color: '#fff',
-    marginTop: 2,
-    opacity: 0.7,
+  subtitle: {
+    color: '#666',
   },
-  quickActions: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 8,
-    marginTop: 16,
-  },
-  actionButton: {
-    flex: 1,
-    minWidth: 80,
-    borderColor: '#ff0000',
-  },
-  fab: {
-    position: 'absolute',
-    margin: 16,
-    right: 0,
-    bottom: 0,
-  },
-  centered: {
+  loadingContainer: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
     backgroundColor: '#fff',
   },
   loadingText: {
-    color: '#000',
-    marginTop: 10,
-  },
-  errorText: {
-    color: '#ff0000',
-    marginBottom: 10,
-  },
-  subText: {
-    marginTop: 8,
+    marginTop: 16,
     color: '#666',
+  },
+  listContent: {
+    padding: 16,
+  },
+  card: {
+    borderRadius: 12,
+    elevation: 4,
+  },
+  companyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  logoPlaceholder: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#ff0000',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 16,
+  },
+  companyInfo: {
+    flex: 1,
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  emptyText: {
+    textAlign: 'center',
+    marginBottom: 24,
+    color: '#666',
+  },
+  addButton: {
+    backgroundColor: '#ff0000',
+  },
+  footer: {
+    marginTop: 24,
+    alignItems: 'center',
+  },
+  footerButton: {
+    marginVertical: 8,
+    width: '100%',
+  },
+  divider: {
+    width: '100%',
+    marginVertical: 16,
   },
 });

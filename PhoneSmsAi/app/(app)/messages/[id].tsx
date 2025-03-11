@@ -215,6 +215,22 @@ export default function ChatDetailScreen() {
     }
   }, [id, client]);
 
+  // Add an effect cleanup and check to prevent infinite markAsRead calls
+  useEffect(() => {
+    let isMounted = true;
+    let hasMarkedAsRead = false;
+    
+    // Only mark as read once when the component mounts
+    if (!hasMarkedAsRead && isMounted && client?.id) {
+      hasMarkedAsRead = true;
+      useClientStore.getState().markConversationAsRead(client.id);
+    }
+    
+    return () => {
+      isMounted = false;
+    };
+  }, [client?.id]); // Make sure this only runs when client changes
+
   const animateMessage = (content: string) => {
     const newMessage: ChatMessage = {
       id: `temp-${Date.now()}`,

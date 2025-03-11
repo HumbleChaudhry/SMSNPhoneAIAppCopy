@@ -22,6 +22,8 @@ export interface Company {
   created_at: string;
   archived_at?: string;
   archived_reason?: string;
+  knowledge?: any;
+  service_areas?: any[];
 }
 
 interface CompanyState {
@@ -29,6 +31,7 @@ interface CompanyState {
   companies: Company[];
   loading: boolean;
   error: string | null;
+  lastUpdated: number;
   setCompany: (company: Company | null) => void;
   setCompanies: (companies: Company[]) => void;
   fetchCompanies: () => Promise<void>;
@@ -37,6 +40,8 @@ interface CompanyState {
   updateCompany: (id: string, data: Partial<Company>) => Promise<void>;
   refreshMetrics: (companyId: string) => Promise<void>;
   updateMetrics: (metrics: CompanyMetrics) => void;
+  addCompany: (company: Omit<Company, 'id' | 'created_at'>) => Promise<Company | null>;
+  deleteCompany: (id: string) => Promise<void>;
 }
 
 export const useCompanyStore = create<CompanyState>((set, get) => ({
@@ -44,9 +49,10 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   companies: [],
   loading: false,
   error: null,
+  lastUpdated: Date.now(),
 
   setCompany: (company) => {
-    set({ company });
+    set({ company, lastUpdated: Date.now() });
   },
 
   setCompanies: (companies) => {
@@ -56,30 +62,16 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   fetchCompanies: async () => {
     try {
       set({ loading: true, error: null });
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      // Get companies where user is either owner or member
       const { data: companies, error } = await supabase
         .from('companies')
-        .select(`
-          *,
-          company_members!inner (
-            user_id,
-            role
-          )
-        `)
-        .eq('company_members.user_id', user.id)
+        .select('*')
         .order('created_at', { ascending: false });
 
       if (error) throw error;
-      set({ companies: companies || [], loading: false });
+      set({ companies: companies || [], loading: false, lastUpdated: Date.now() });
     } catch (error) {
       console.error('Error fetching companies:', error);
-      set({ 
-        error: error instanceof Error ? error.message : 'Failed to fetch companies',
-        loading: false 
-      });
+      set({ error: error instanceof Error ? error.message : 'An error occurred', loading: false });
     }
   },
 
@@ -155,7 +147,7 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
         )
       });
       
-      set({ loading: false });
+      set({ loading: false, lastUpdated: Date.now() });
     } catch (error) {
       set({ 
         error: error instanceof Error ? error.message : 'Failed to update company',
@@ -240,4 +232,61 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
         ? { ...state.company, metrics }
         : null
     })),
+
+  addCompany: async (company) => {
+    try {
+      set({ loading: true, error: null });
+      const { data, error } = await supabase
+        .from('companies')
+        .insert([company])
+        .select()
+        .single();
+
+      if (error) throw error;
+      
+      set(state => ({
+        companies: [data, ...state.companies],
+        loading: false,
+        lastUpdated: Date.now()
+      }));
+      
+      return data;
+    } catch (error) {
+      console.error('Error adding company:', error);
+      set({
+        error: error instanceof Error ? error.message : 'Failed to add company',
+        loading: false
+      });
+      return null;
+    }
+  },
+
+  deleteCompany: async (id) => {
+    try {
+      set({ loading: true, error: null });
+      const { error } = await supabase
+        .from('companies')
+        .delete()
+        .eq('id', id);
+
+      if (error) throw error;
+      
+      const updatedCompanies = get().companies.filter(c => c.id !== id);
+      const currentCompany = get().company;
+      
+      set({ 
+        companies: updatedCompanies, 
+        // If we deleted the current company, set it to null
+        company: currentCompany && currentCompany.id === id ? null : currentCompany,
+        loading: false,
+        lastUpdated: Date.now()
+      });
+    } catch (error) {
+      console.error('Error deleting company:', error);
+      set({
+        error: error instanceof Error ? error.message : 'Failed to delete company',
+        loading: false
+      });
+    }
+  }
 })); 

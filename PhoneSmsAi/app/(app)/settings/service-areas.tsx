@@ -1,66 +1,49 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput, Button, IconButton, Portal, Dialog, Chip } from 'react-native-paper';
 import { useRouter } from 'expo-router';
-import { useSettingsStore, ServiceArea } from '../../../src/stores/SettingsStore';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { supabase } from '../../../lib/supabase';
+
+interface ServiceArea {
+  name: string;
+  radius?: number;
+  notes?: string;
+}
 
 export default function ServiceAreasScreen() {
   const router = useRouter();
-  const { settings, loading: settingsLoading, addServiceArea, updateServiceArea, deleteServiceArea } = useSettingsStore();
-  const [areas, setAreas] = useState<ServiceArea[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [newAreaName, setNewAreaName] = useState('');
-  const [newAreaZipcode, setNewAreaZipcode] = useState('');
-  const [showAddForm, setShowAddForm] = useState(false);
+  const company = useCompanyStore((state) => state.company);
+  const [loading, setLoading] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
+  const [newArea, setNewArea] = useState('');
+  const [areas, setAreas] = useState<ServiceArea[]>(
+    company?.service_areas || []
+  );
 
-  useEffect(() => {
-    const loadAreas = async () => {
-      try {
-        if (!settings) {
-          await useSettingsStore.getState().fetchSettings();
-        }
-        
-        const storeSettings = useSettingsStore.getState().settings;
-        if (storeSettings?.service_areas) {
-          setAreas(storeSettings.service_areas);
-        }
-      } catch (err) {
-        console.error('Error loading service areas:', err);
-        setError('Failed to load service areas');
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    loadAreas();
-  }, []);
-
-  const handleAddArea = async () => {
-    if (!newAreaName || !newAreaZipcode) {
-      setError('Name and zipcode are required');
-      return;
-    }
-    
+  const handleSave = async () => {
+    setLoading(true);
     try {
-      await addServiceArea({
-        name: newAreaName,
-        zipcode: newAreaZipcode,
-        is_active: true
-      });
-      
-      const updatedSettings = useSettingsStore.getState().settings;
-      if (updatedSettings?.service_areas) {
-        setAreas(updatedSettings.service_areas);
-      }
-      
-      setNewAreaName('');
-      setNewAreaZipcode('');
-      setShowAddForm(false);
+      const { error } = await supabase
+        .from('companies')
+        .update({
+          service_areas: areas
+        })
+        .eq('id', company?.id);
+
+      if (error) throw error;
+      setShowSuccess(true);
     } catch (err) {
-      console.error('Error adding service area:', err);
-      setError('Failed to add service area');
+      console.error('Error updating service areas:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const addArea = () => {
+    if (newArea.trim()) {
+      setAreas(prev => [...prev, { name: newArea.trim() }]);
+      setNewArea('');
     }
   };
 
@@ -98,23 +81,16 @@ export default function ServiceAreasScreen() {
         <View style={styles.addArea}>
           <TextInput
             mode="outlined"
-            value={newAreaName}
-            onChangeText={setNewAreaName}
+            value={newArea}
+            onChangeText={setNewArea}
             placeholder="Enter area name..."
-            style={styles.areaInput}
-          />
-          <TextInput
-            mode="outlined"
-            value={newAreaZipcode}
-            onChangeText={setNewAreaZipcode}
-            placeholder="Enter zipcode..."
             style={styles.areaInput}
           />
           <Button 
             mode="contained" 
-            onPress={handleAddArea}
+            onPress={addArea}
             style={styles.addButton}
-            disabled={!newAreaName.trim() || !newAreaZipcode.trim()}
+            disabled={!newArea.trim()}
           >
             Add
           </Button>
@@ -158,7 +134,7 @@ export default function ServiceAreasScreen() {
 
         <Button
           mode="contained"
-          onPress={handleAddArea}
+          onPress={handleSave}
           style={styles.saveButton}
           loading={loading}
           disabled={loading}
@@ -168,28 +144,13 @@ export default function ServiceAreasScreen() {
       </View>
 
       <Portal>
-        <Dialog visible={showAddForm} onDismiss={() => setShowAddForm(false)}>
-          <Dialog.Title>Add Service Area</Dialog.Title>
+        <Dialog visible={showSuccess} onDismiss={() => setShowSuccess(false)}>
+          <Dialog.Title>Success</Dialog.Title>
           <Dialog.Content>
-            {error && <Text style={styles.error}>{error}</Text>}
-            <TextInput
-              mode="outlined"
-              value={newAreaName}
-              onChangeText={setNewAreaName}
-              placeholder="Enter area name..."
-              style={styles.areaInput}
-            />
-            <TextInput
-              mode="outlined"
-              value={newAreaZipcode}
-              onChangeText={setNewAreaZipcode}
-              placeholder="Enter zipcode..."
-              style={styles.areaInput}
-            />
+            <Text>Service areas updated successfully!</Text>
           </Dialog.Content>
           <Dialog.Actions>
-            <Button onPress={() => setShowAddForm(false)}>Cancel</Button>
-            <Button onPress={handleAddArea} disabled={!newAreaName.trim() || !newAreaZipcode.trim()}>Add</Button>
+            <Button onPress={() => setShowSuccess(false)}>OK</Button>
           </Dialog.Actions>
         </Dialog>
       </Portal>
@@ -253,9 +214,5 @@ const styles = StyleSheet.create({
   saveButton: {
     marginTop: 24,
     backgroundColor: '#ff0000',
-  },
-  error: {
-    color: '#ff0000',
-    marginBottom: 16,
   },
 }); 

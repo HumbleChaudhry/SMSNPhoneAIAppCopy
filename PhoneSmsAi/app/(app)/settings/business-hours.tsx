@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput, Button, IconButton, Portal, Dialog, SegmentedButtons } from 'react-native-paper';
 import { useRouter } from 'expo-router';
-import { useSettingsStore } from '../../../src/stores/SettingsStore';
-import { BusinessHours } from '../../../src/stores/SettingsStore';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
+import { supabase } from '../../../lib/supabase';
 
 interface DayHours {
   open: string;
@@ -17,48 +17,35 @@ interface WeekHours {
 
 export default function BusinessHoursScreen() {
   const router = useRouter();
-  const { settings, loading: settingsLoading, updateBusinessHours } = useSettingsStore();
-  const [hours, setHours] = useState<BusinessHours | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    const loadHours = async () => {
-      try {
-        if (!settings) {
-          await useSettingsStore.getState().fetchSettings();
-        }
-        
-        const storeSettings = useSettingsStore.getState().settings;
-        if (storeSettings?.business_hours) {
-          setHours(storeSettings.business_hours);
-        }
-      } catch (err) {
-        console.error('Error loading hours:', err);
-        setError('Failed to load business hours');
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    loadHours();
-  }, []);
+  const company = useCompanyStore((state) => state.company);
+  const [loading, setLoading] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
+  const [hours, setHours] = useState<WeekHours>({
+    monday: { open: '9:00', close: '17:00', closed: false },
+    tuesday: { open: '9:00', close: '17:00', closed: false },
+    wednesday: { open: '9:00', close: '17:00', closed: false },
+    thursday: { open: '9:00', close: '17:00', closed: false },
+    friday: { open: '9:00', close: '17:00', closed: false },
+    saturday: { open: '10:00', close: '15:00', closed: false },
+    sunday: { open: '10:00', close: '15:00', closed: true },
+  });
 
   const handleSave = async () => {
-    if (!hours) return;
-    
-    setSaving(true);
-    setError('');
-    
+    setLoading(true);
     try {
-      await updateBusinessHours(hours);
-      router.back();
+      const { error } = await supabase
+        .from('companies')
+        .update({
+          business_hours: hours
+        })
+        .eq('id', company?.id);
+
+      if (error) throw error;
+      setShowSuccess(true);
     } catch (err) {
-      console.error('Error saving hours:', err);
-      setError('Failed to save business hours');
+      console.error('Error updating hours:', err);
     } finally {
-      setSaving(false);
+      setLoading(false);
     }
   };
 
@@ -127,14 +114,24 @@ export default function BusinessHoursScreen() {
           mode="contained"
           onPress={handleSave}
           style={styles.saveButton}
-          loading={saving}
-          disabled={saving}
+          loading={loading}
+          disabled={loading}
         >
           Save Hours
         </Button>
       </View>
 
-      {error && <Text style={styles.error}>{error}</Text>}
+      <Portal>
+        <Dialog visible={showSuccess} onDismiss={() => setShowSuccess(false)}>
+          <Dialog.Title>Success</Dialog.Title>
+          <Dialog.Content>
+            <Text>Business hours updated successfully!</Text>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setShowSuccess(false)}>OK</Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
     </ScrollView>
   );
 }
@@ -178,10 +175,5 @@ const styles = StyleSheet.create({
   saveButton: {
     marginTop: 24,
     backgroundColor: '#ff0000',
-  },
-  error: {
-    color: 'red',
-    marginTop: 16,
-    textAlign: 'center',
   },
 }); 

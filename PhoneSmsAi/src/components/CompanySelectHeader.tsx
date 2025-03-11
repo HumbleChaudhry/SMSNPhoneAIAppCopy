@@ -3,30 +3,15 @@ import { View, StyleSheet } from 'react-native';
 import { IconButton, Button } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import { useCompanyStore } from '../stores/CompanyStore';
-import { useMessageStore } from '../stores/MessageStore';
-import { useClientStore } from '../stores/ClientStore';
-import { useGeneratorStore } from '../stores/GeneratorStore';
-import { useSettingsStore } from '../stores/SettingsStore';
+import { selectCompany } from '../utils/companyUtils';
 
 export function CompanySelectHeader() {
   const router = useRouter();
-  const { companies, currentCompany, setCompany } = useCompanyStore();
+  const { currentCompany } = useCompanyStore();
 
   const handleCompanySelect = async () => {
-    try {
-      if (!currentCompany) return;
-      
-      await Promise.all([
-        useMessageStore.getState().fetchMessages(100),
-        useClientStore.getState().fetchClients(),
-        useGeneratorStore.getState().fetchGenerators(),
-        useSettingsStore.getState().fetchSettings()
-      ]);
-      
-      router.replace('/(app)');
-    } catch (error) {
-      console.error('Error selecting company:', error);
-    }
+    if (!currentCompany) return;
+    await selectCompany(currentCompany.id, router);
   };
 
   return (
@@ -51,7 +36,7 @@ export function CompanySelectHeader() {
 
       <Button
         mode="contained"
-        onPress={() => router.push('/(auth)/company/register')}
+        onPress={() => router.push('/(app)/company/new')}
         style={styles.addButton}
         labelStyle={styles.addButtonLabel}
       >

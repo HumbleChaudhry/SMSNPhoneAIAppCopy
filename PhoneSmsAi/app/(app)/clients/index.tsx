@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { View, StyleSheet, ScrollView, RefreshControl, TextInput } from 'react-native';
 import {
   Text,
@@ -26,6 +26,7 @@ export default function ClientsScreen() {
     searchClients,
     deleteClient,
     refreshClients,
+    fetchClients,
   } = useClients();
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
@@ -65,6 +66,22 @@ export default function ClientsScreen() {
     await refreshClients();
     setRefreshing(false);
   }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+    
+    const loadClients = async () => {
+      if (clients.length === 0 && !loading) {
+        await fetchClients();
+      }
+    };
+    
+    loadClients();
+    
+    return () => {
+      isMounted = false;
+    };
+  }, [fetchClients, clients.length, loading]);
 
   if (loading && !refreshing) {
     return (

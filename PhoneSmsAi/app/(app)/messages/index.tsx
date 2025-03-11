@@ -8,6 +8,8 @@ import {
   FAB,
   Searchbar,
   Divider,
+  List,
+  IconButton,
 } from 'react-native-paper';
 import { useMessageStore, Message } from '../../../src/stores/MessageStore';
 import { useClientStore, Client } from '../../../src/stores/ClientStore';
@@ -15,6 +17,7 @@ import { router } from 'expo-router';
 import { formatDistanceToNow } from 'date-fns';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
 
 interface Conversation {
   clientId: string;
@@ -32,79 +35,63 @@ export default function MessagesScreen() {
     loading: messagesLoading,
   } = useMessageStore();
   const { clients, fetchClients, loading: clientsLoading } = useClientStore();
+  const { company, lastUpdated } = useCompanyStore();
   const [refreshing, setRefreshing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
   const conversations = useMemo(() => {
-    const clientMap = new Map(clients.map(c => [c.id, c]));
-    
-    const messageGroups: Record<string, Message[]> = messages.reduce((acc, msg) => {
-      if (!acc[msg.client_id]) {
-        acc[msg.client_id] = [];
+    if (!clients.length || !messages.length) return [];
+
+    const clientMap = new Map();
+    clients.forEach(client => {
+      clientMap.set(client.id, {
+        id: client.id,
+        name: client.name || 'Unknown',
+        phone: client.phone,
+        lastMessage: null,
+        lastMessageDate: null,
+        unreadCount: client.unread_count || 0
+      });
+    });
+
+    messages.forEach(message => {
+      const client = clientMap.get(message.client_id);
+      if (client) {
+        if (!client.lastMessageDate || new Date(message.created_at) > new Date(client.lastMessageDate)) {
+          client.lastMessage = message.body;
+          client.lastMessageDate = message.created_at;
+        }
       }
-      acc[msg.client_id].push(msg);
-      return acc;
-    }, {} as Record<string, Message[]>);
+    });
 
-    return Object.entries(messageGroups)
-      .map(([clientId, msgs]) => {
-        const client = clientMap.get(clientId) || {
-          id: clientId,
-          name: `Unknown (${clientId})`,
-          phone: clientId,
-          status: 'unverified',
-          company_id: '',
-          created_at: new Date().toISOString(),
-          last_read_at: undefined
-        } as Client;
-
-        msgs.sort((a, b) => 
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        );
-        
-        const lastMessage = msgs[0];
-        const unreadCount = msgs.filter(msg => 
-          msg.direction === 'inbound' && 
-          (!client.last_read_at || new Date(msg.created_at) > new Date(client.last_read_at))
-        ).length;
-
-        return {
-          clientId,
-          lastMessage,
-          client,
-          unreadCount,
-          lastReadAt: client.last_read_at
-        };
-      })
-      .sort((a, b) => 
-        new Date(b.lastMessage.created_at).getTime() - 
-        new Date(a.lastMessage.created_at).getTime()
-      );
-  }, [messages, clients]);
+    return Array.from(clientMap.values())
+      .filter(client => client.lastMessage)
+      .sort((a, b) => new Date(b.lastMessageDate).getTime() - new Date(a.lastMessageDate).getTime());
+  }, [clients, messages]);
 
   const filteredConversations = useMemo(() => {
-    if (!searchQuery) return conversations;
-    return conversations.filter(
-      conv => 
-        conv.client.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        conv.client.phone.includes(searchQuery)
+    if (!searchQuery.trim()) return conversations;
+    
+    const query = searchQuery.toLowerCase();
+    return conversations.filter(item => 
+      item.name.toLowerCase().includes(query) || 
+      item.phone.toLowerCase().includes(query) ||
+      (item.lastMessage && item.lastMessage.toLowerCase().includes(query))
     );
   }, [conversations, searchQuery]);
 
   useEffect(() => {
-    // Only fetch if we don't already have messages
-    if (messages.length === 0) {
-      const loadData = async () => {
-        await Promise.all([
-          fetchMessages(),
-          fetchClients()
-        ]);
-      };
-      
-      loadData();
-    }
-  }, []);
+    if (!company) return;
+    const loadData = async () => {
+      await Promise.all([
+        fetchMessages(),
+        fetchClients()
+      ]);
+    };
+    
+    loadData();
+  }, [company?.id, lastUpdated]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -115,72 +102,103 @@ export default function MessagesScreen() {
     setRefreshing(false);
   };
 
-  const renderItem = ({ item }: { item: Conversation }) => (
-    <TouchableOpacity
-      style={styles.conversationItem}
-      onPress={() => router.push(`/messages/${item.clientId}`)}
-    >
-      <Avatar.Text 
-        size={50} 
-        label={item.client.name.substring(0, 2).toUpperCase()} 
-        style={[styles.avatar, item.unreadCount > 0 && styles.unreadAvatar]}
-        color="#FFFFFF"
-        backgroundColor={item.unreadCount > 0 ? '#ff0000' : '#CCCCCC'}
-      />
-      
-      <View style={styles.conversationContent}>
-        <View style={styles.conversationHeader}>
-          <Text 
-            style={[
-              styles.clientName, 
-              (item.client.has_unread || item.unreadCount > 0) && styles.unreadText
-            ]}
-            numberOfLines={1}
-          >
-            {item.client.name}
-          </Text>
-          <Text style={styles.timestamp}>
-            {formatDistanceToNow(new Date(item.lastMessage.created_at), { addSuffix: false })}
-          </Text>
-        </View>
+  const renderItem = ({ item }: { item: any }) => {
+    if (!item || !item.name) {
+      console.log('Invalid item:', item);
+      return null;
+    }
+
+    return (
+      <TouchableOpacity
+        style={styles.conversationItem}
+        onPress={() => router.push(`/messages/${item.id}`)}
+      >
+        <Avatar.Text 
+          size={50} 
+          label={(item.name || "").substring(0, 2).toUpperCase()} 
+          style={[styles.avatar, item.unreadCount > 0 && styles.unreadAvatar]}
+          color="#FFFFFF"
+          backgroundColor={item.unreadCount > 0 ? '#ff0000' : '#CCCCCC'}
+        />
         
-        <View style={styles.messagePreview}>
-          <Text 
-            numberOfLines={1} 
-            style={[
-              styles.previewText,
-              item.unreadCount > 0 && styles.unreadText
-            ]}
-          >
-            {item.lastMessage.direction === 'outbound' && '↑ '}
-            {item.lastMessage.body.length > 40 
-              ? `${item.lastMessage.body.substring(0, 40)}...` 
-              : item.lastMessage.body}
-          </Text>
+        <View style={styles.conversationContent}>
+          <View style={styles.conversationHeader}>
+            <Text 
+              style={[
+                styles.clientName, 
+                ((item.client?.has_unread || item.unreadCount > 0) && styles.unreadText)
+              ]}
+              numberOfLines={1}
+            >
+              {item.name}
+            </Text>
+            <Text style={styles.timestamp}>
+              {formatDistanceToNow(new Date(item.lastMessageDate || new Date()), { addSuffix: false })}
+            </Text>
+          </View>
           
-          {(item.client.unread_count || item.unreadCount > 0) && (
-            <View style={styles.unreadBadge}>
-              <Text style={styles.unreadCount}>
-                {item.client.unread_count || item.unreadCount}
-              </Text>
-            </View>
-          )}
+          <View style={styles.messagePreview}>
+            <Text 
+              numberOfLines={1} 
+              style={[
+                styles.previewText,
+                item.unreadCount > 0 && styles.unreadText
+              ]}
+            >
+              {item.lastMessage?.direction === 'outbound' && '↑ '}
+              {typeof item.lastMessage === 'string' 
+                ? (item.lastMessage.length > 40 
+                    ? `${item.lastMessage.substring(0, 40)}...` 
+                    : item.lastMessage)
+                : item.lastMessage?.body || 'No message content'
+              }
+            </Text>
+            
+            {item.unreadCount > 0 && (
+              <View style={styles.unreadBadge}>
+                <Text style={styles.unreadCount}>
+                  {item.unreadCount > 99 ? '99+' : item.unreadCount}
+                </Text>
+              </View>
+            )}
+          </View>
         </View>
+      </TouchableOpacity>
+    );
+  };
+
+  if (!company) {
+    return (
+      <View style={styles.centered}>
+        <Text>Please select a company first</Text>
       </View>
-    </TouchableOpacity>
-  );
+    );
+  }
+
+  if ((clientsLoading || messagesLoading) && !refreshing) {
+    return (
+      <View style={styles.centered}>
+        <ActivityIndicator size="large" color="#ff0000" />
+        <Text style={styles.loadingText}>Loading conversations...</Text>
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.searchContainer}>
         <View style={styles.searchBar}>
-          <MaterialCommunityIcons name="magnify" size={22} color="#ff0000" style={styles.searchIcon} />
+          <IconButton 
+            icon="magnify" 
+            size={20} 
+            iconColor="#666666"
+            style={styles.searchIcon}
+          />
           <TextInput
-            placeholder="Search"
+            style={styles.searchInput}
+            placeholder="Search conversations..."
             value={searchQuery}
             onChangeText={setSearchQuery}
-            style={styles.searchInput}
-            placeholderTextColor="#666666"
           />
         </View>
       </View>
@@ -188,7 +206,7 @@ export default function MessagesScreen() {
       <FlatList
         data={filteredConversations}
         renderItem={renderItem}
-        keyExtractor={(item) => item.clientId}
+        keyExtractor={(item) => item.id}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -202,7 +220,9 @@ export default function MessagesScreen() {
         }
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>No conversations yet</Text>
+            <Text style={styles.emptyText}>
+              {searchQuery ? 'No conversations match your search' : 'No conversations yet'}
+            </Text>
           </View>
         }
       />
@@ -336,5 +356,14 @@ const styles = StyleSheet.create({
   emptyList: {
     flexGrow: 1,
     justifyContent: 'center',
+  },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 16,
+    color: '#8F8F8F',
   },
 });

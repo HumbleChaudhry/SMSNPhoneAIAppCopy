@@ -21,7 +21,6 @@ import { useClients } from '../../../contexts/ClientContext';
 import { generateAIResponse, MessageType } from '../../../src/services/ai';
 import { PROMPT_TEMPLATES } from '../../../src/services/ai/messageTypes';
 import { messageService } from '../../../src/services/message.service';
-import { useGeneratorStore } from '../../../src/stores/GeneratorStore';
 
 // New file for editing individual generator
 interface GeneratorInstance {
@@ -85,57 +84,79 @@ export default function GeneratorDetails() {
   });
 
   useEffect(() => {
-    const loadGenerator = async () => {
-      setLoading(true);
-      try {
-        // First try to get from store
-        const { generators } = useGeneratorStore.getState();
-        const foundGenerator = generators.find(g => g.id === id);
-        
-        if (foundGenerator) {
-          setGenerator(foundGenerator);
-          setFormData({
-            name: foundGenerator.name || '',
-            messageType: foundGenerator.prompt as MessageType,
-            customPrompt: foundGenerator.prompt as string,
-            frequency: {
-              count: foundGenerator.settings.frequency ? parseInt(foundGenerator.settings.frequency.split(' ')[0]) : 1,
-              unit: foundGenerator.settings.frequency ? foundGenerator.settings.frequency.split(' ')[1] : 'weekly',
-            },
-            isActive: foundGenerator.is_active,
-          });
-          setPromptMode(foundGenerator.prompt as PromptMode);
-        } else {
-          // If not in store, reload from API
-          await useGeneratorStore.getState().fetchGenerators();
-          const reloadedGenerator = useGeneratorStore.getState().generators.find(g => g.id === id);
-          if (reloadedGenerator) {
-            setGenerator(reloadedGenerator);
-            setFormData({
-              name: reloadedGenerator.name || '',
-              messageType: reloadedGenerator.prompt as MessageType,
-              customPrompt: reloadedGenerator.prompt as string,
-              frequency: {
-                count: reloadedGenerator.settings.frequency ? parseInt(reloadedGenerator.settings.frequency.split(' ')[0]) : 1,
-                unit: reloadedGenerator.settings.frequency ? reloadedGenerator.settings.frequency.split(' ')[1] : 'weekly',
-              },
-              isActive: reloadedGenerator.is_active,
-            });
-            setPromptMode(reloadedGenerator.prompt as PromptMode);
-          } else {
-            setError('Generator not found');
-          }
-        }
-      } catch (err) {
-        console.error('Error loading generator:', err);
-        setError('Failed to load generator');
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    loadGenerator();
+    fetchGenerator();
   }, [id]);
+
+  const fetchGenerator = async () => {
+    try {
+      setLoading(true);
+      const { data, error } = await supabase
+        .from('generators')
+        .select('*')
+        .eq('id', id)
+        .single();
+
+      if (error) throw error;
+
+      setGenerator(data);
+
+      // Fetch instances with client details
+      const { data: instancesData, error: instancesError } = await supabase
+        .from('generator_instances')
+        .select(
+          `
+          *,
+          client:clients (
+            id,
+            name
+          )
+        `
+        )
+        .eq('generator_id', id);
+
+      if (instancesError) {
+        console.error('Error fetching instances:', instancesError);
+        return;
+      }
+
+      setInstances(instancesData);
+
+      // Fetch groups
+      const { data: groupsData, error: groupsError } = await supabase
+        .from('groups')
+        .select('*');
+
+      if (groupsError) {
+        console.error('Error fetching groups:', groupsError);
+        return;
+      }
+
+      setGroups(groupsData.map((g) => ({ label: g.name, value: g.id })));
+
+      // Check if using predefined template
+      const isCustom = !Object.values(MessageType).includes(
+        data.prompt as MessageType
+      );
+
+      setFormData({
+        name: data.name || '',
+        messageType: isCustom
+          ? MessageType.WASH_REMINDER
+          : (data.prompt as MessageType),
+        customPrompt: isCustom ? data.prompt : '',
+        frequency: {
+          count: data.frequency ? parseInt(data.frequency.split(' ')[0]) : 1,
+          unit: data.frequency ? data.frequency.split(' ')[1] : 'monthly',
+        },
+        isActive: data.is_active ?? true,
+      });
+    } catch (err) {
+      console.error('Error fetching generator:', err);
+      setError('Failed to load generator');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const toggleInstance = async (instanceId: string) => {
     const instance = instances.find((i) => i.id === instanceId);
@@ -347,27 +368,25 @@ export default function GeneratorDetails() {
   );
 
   const handleSave = async () => {
-    if (!formData.name || !formData.messageType) {
-      setError('Name and message type are required');
-      return;
-    }
-    
-    setLoading(true);
-    setError('');
-    
     try {
-      const updates = {
-        name: formData.name,
-        prompt: formData.messageType,
-        settings: {
-          frequency: formData.frequency.unit,
-          dayOfWeek: formData.frequency.count,
-          timeOfDay: formData.frequency.unit === 'weekly' ? '09:00' : formData.frequency.unit === 'monthly' ? '12:00' : '09:00',
-        },
-        is_active: formData.isActive
-      };
-      
-      await useGeneratorStore.getState().updateGenerator(id, updates);
+      setLoading(true);
+      const { error } = await supabase
+        .from('generators')
+        .update({
+          name: formData.name,
+          prompt: promptMode === 'custom' ? formData.customPrompt : formData.messageType,
+          settings: {
+            ...generator?.settings,
+            frequency: {
+              count: formData.frequency.count,
+              unit: formData.frequency.unit
+            }
+          },
+          is_active: formData.isActive
+        })
+        .eq('id', id);
+
+      if (error) throw error;
       router.back();
     } catch (err) {
       console.error('Error updating generator:', err);

@@ -4,6 +4,7 @@ import { messageService } from '../services/message.service';
 import { useToastStore } from '../components/Toast';
 import { Platform, Vibration } from 'react-native';
 import { useClientStore } from './ClientStore';
+import { useCompanyStore } from './CompanyStore';
 
 export interface Message {
   id: string;
@@ -32,6 +33,7 @@ interface MessageStore {
   updateMessageStatus: (messageId: string, status: Message['status']) => Promise<void>;
   reassignMessages: (oldClientId: string, newClientId: string) => Promise<void>;
   loadMoreMessages: (clientId: string, limit?: number) => Promise<boolean>;
+  clearMessages: () => void;
 }
 
 export const useMessageStore = create<MessageStore>((set, get) => ({
@@ -39,29 +41,34 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   loading: false,
   error: null,
 
-  fetchMessages: async (limit = 100, offset = 0, clientId?: string) => {
+  clearMessages: () => {
+    set({ messages: [], loading: false, error: null });
+    console.log('Messages cleared');
+  },
+
+  fetchMessages: async (limit = 20, offset = 0, clientId?: string) => {
     try {
-      // Don't show loading if we're just refreshing data
-      if (get().messages.length === 0) {
-        set({ loading: true, error: null });
+      set({ loading: true, error: null });
+      
+      // Get current company ID from CompanyStore
+      const companyId = useCompanyStore.getState().company?.id;
+      if (!companyId) {
+        console.error('No company selected');
+        set({ loading: false, error: 'No company selected' });
+        return false;
       }
       
       let query = supabase
         .from('messages')
         .select('*')
+        .eq('company_id', companyId) // Filter by company ID
         .order('created_at', { ascending: false })
         .limit(limit);
       
-      // Add client filter if provided
       if (clientId) {
-        // If we already have messages for this client, don't fetch again
-        if (areMessagesLoadedForClient(clientId)) {
-          return true;
-        }
         query = query.eq('client_id', clientId);
       }
       
-      // Add offset for pagination
       if (offset > 0) {
         query = query.range(offset, offset + limit - 1);
       }
@@ -70,22 +77,15 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       
       if (error) throw error;
       
-      // If this is the first page (offset=0), replace messages
-      // Otherwise append to existing messages
-      if (offset === 0) {
-        set({ messages: data || [], loading: false });
-      } else {
-        set(state => ({ 
-          messages: [...state.messages, ...(data || [])],
-          loading: false 
-        }));
-      }
+      set(state => ({ 
+        messages: offset === 0 ? data : [...state.messages, ...data],
+        loading: false 
+      }));
       
-      // Return whether there are more messages
-      return (data || []).length === limit;
+      return true;
     } catch (error) {
       console.error('Error fetching messages:', error);
-      set({ error: error.message, loading: false });
+      set({ loading: false, error: error.message });
       return false;
     }
   },

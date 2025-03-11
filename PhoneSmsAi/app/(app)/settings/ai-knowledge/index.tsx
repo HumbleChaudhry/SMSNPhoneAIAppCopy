@@ -1,12 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { View, ScrollView, StyleSheet } from 'react-native';
-import { TextInput, Button, List, IconButton, Text, SegmentedButtons, Dialog, Portal, Divider, ActivityIndicator } from 'react-native-paper';
+import { TextInput, Button, List, IconButton, Text, SegmentedButtons, Dialog, Portal } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import { supabase } from '../../../../lib/supabase';
 import { useCompanyStore } from '../../../../src/stores/CompanyStore';
 import { Company, CompanyKnowledge, CompanyMetrics } from '../../../../src/models';
 import { EmbeddingService } from '../../../../src/services/embeddings';
-import { useSettingsStore, AIKnowledge } from '../../../../src/stores/SettingsStore';
 
 interface CompanyWithKnowledge extends Omit<Company, 'metrics'> {
   knowledge?: CompanyKnowledge;
@@ -155,103 +154,51 @@ function KnowledgeEditor({ knowledge, onChange, onSave }: {
 // Main screen component
 export default function AIKnowledgeScreen() {
   const router = useRouter();
-  const { settings, loading: settingsLoading, updateAIKnowledge } = useSettingsStore();
-  const [knowledge, setKnowledge] = useState<AIKnowledge | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  
-  // Load knowledge from settings store
+  const { company, updateCompany, lastUpdated } = useCompanyStore();
+  const companyData = (company as unknown) as CompanyWithKnowledge;
+  const [knowledge, setKnowledge] = useState<CompanyKnowledge>({
+    about: companyData?.knowledge?.about || '',
+    services: companyData?.knowledge?.services || [],
+    faqs: companyData?.knowledge?.faqs || [],
+    policies: companyData?.knowledge?.policies || '',
+    tone: companyData?.knowledge?.tone || 'professional'
+  });
+  const [loading, setLoading] = useState(false);
+  const [showSuccess, setShowSuccess] = useState(false);
+  const [showError, setShowError] = useState(false);
+
   useEffect(() => {
-    const loadKnowledge = async () => {
-      try {
-        if (!settings) {
-          await useSettingsStore.getState().fetchSettings();
-        }
-        
-        const storeSettings = useSettingsStore.getState().settings;
-        if (storeSettings?.ai_knowledge) {
-          setKnowledge(storeSettings.ai_knowledge);
-        } else {
-          // Set default structure if no knowledge exists
-          setKnowledge({
-            services: [],
-            specialties: [],
-            pricing: {},
-            policies: [],
-            faq: []
-          });
-        }
-      } catch (err) {
-        console.error('Error loading AI knowledge:', err);
-        setError('Failed to load AI knowledge');
-      } finally {
-        setLoading(false);
-      }
-    };
-    
-    loadKnowledge();
-  }, []);
+    fetchCompanyKnowledge();
+  }, [company?.id, lastUpdated]);
 
-  // Update service array
-  const updateServices = (services: string[]) => {
-    if (!knowledge) return;
-    setKnowledge({...knowledge, services});
-  };
-  
-  // Update specialties array
-  const updateSpecialties = (specialties: string[]) => {
-    if (!knowledge) return;
-    setKnowledge({...knowledge, specialties});
-  };
-  
-  // Update pricing object
-  const updatePricing = (pricing: Record<string, string>) => {
-    if (!knowledge) return;
-    setKnowledge({...knowledge, pricing});
-  };
-  
-  // Update policies array
-  const updatePolicies = (policies: string[]) => {
-    if (!knowledge) return;
-    setKnowledge({...knowledge, policies});
-  };
-  
-  // Update FAQ array
-  const updateFAQ = (faq: {question: string, answer: string}[]) => {
-    if (!knowledge) return;
-    setKnowledge({...knowledge, faq});
-  };
-
-  // Save handler
-  const handleSave = async () => {
-    if (!knowledge) return;
-    
-    setSaving(true);
-    setError('');
-    
+  const saveKnowledge = async () => {
+    setLoading(true);
     try {
-      await updateAIKnowledge(knowledge);
-      router.back();
-    } catch (err) {
-      console.error('Error saving AI knowledge:', err);
-      setError('Failed to save AI knowledge');
-    } finally {
-      setSaving(false);
-    }
-  };
+      if (!companyData) return;
 
-  if (loading) {
-    return (
-      <View style={styles.centerContainer}>
-        <ActivityIndicator size="large" color="#ff0000" />
-        <Text>Loading knowledge base...</Text>
-      </View>
-    );
-  }
+      await updateCompany(companyData.id, {
+        knowledge,
+        status: companyData.status
+      } as unknown as Partial<Company>);
+      
+      // Store all company knowledge
+      const embeddingService = new EmbeddingService();
+      await embeddingService.storeCompanyKnowledge(companyData.id, {
+        ...companyData,
+        metrics: companyData.metrics as CompanyMetrics,
+        knowledge
+      } as Company);
+      
+      setShowSuccess(true);
+    } catch (err) {
+      console.error('Error saving knowledge:', err);
+      setShowError(true);
+    }
+    setLoading(false);
+  };
 
   return (
-    <ScrollView style={styles.container}>
+    <View style={styles.container}>
       <View style={styles.header}>
         <IconButton 
           icon="arrow-left" 
@@ -261,53 +208,24 @@ export default function AIKnowledgeScreen() {
         <Text variant="headlineMedium">AI Knowledge Base</Text>
       </View>
 
-      <View style={styles.content}>
-        <List.Section>
-          <List.Subheader>Services</List.Subheader>
-          {/* Service input components here */}
-        </List.Section>
-        
-        <Divider />
-        
-        <List.Section>
-          <List.Subheader>Specialties</List.Subheader>
-          {/* Specialty input components here */}
-        </List.Section>
-        
-        <Divider />
-        
-        <List.Section>
-          <List.Subheader>Pricing</List.Subheader>
-          {/* Pricing input components here */}
-        </List.Section>
-        
-        <Divider />
-        
-        <List.Section>
-          <List.Subheader>Policies</List.Subheader>
-          {/* Policy input components here */}
-        </List.Section>
-        
-        <Divider />
-        
-        <List.Section>
-          <List.Subheader>FAQ</List.Subheader>
-          {/* FAQ input components here */}
-        </List.Section>
+      <KnowledgeEditor 
+        knowledge={knowledge}
+        onChange={setKnowledge}
+        onSave={saveKnowledge}
+      />
 
-        <Button
-          mode="contained"
-          onPress={handleSave}
-          style={styles.saveButton}
-          loading={saving}
-          disabled={saving}
-        >
-          Save Knowledge Base
-        </Button>
-        
-        {error && <Text style={styles.error}>{error}</Text>}
-      </View>
-    </ScrollView>
+      <Portal>
+        <Dialog visible={showSuccess} onDismiss={() => setShowSuccess(false)}>
+          <Dialog.Title>Success</Dialog.Title>
+          <Dialog.Content>
+            <Text>AI Knowledge Base updated successfully!</Text>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={() => setShowSuccess(false)}>OK</Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
+    </View>
   );
 }
 
@@ -323,24 +241,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
     elevation: 2,
   },
-  content: {
-    padding: 16,
-  },
-  centerContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  saveButton: {
-    marginTop: 24,
-    backgroundColor: '#ff0000',
-  },
-  error: {
-    color: 'red',
-    marginTop: 16,
-    textAlign: 'center',
-  },
   input: {
     margin: 8,
   },
@@ -351,5 +251,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginHorizontal: 8,
+  },
+  saveButton: {
+    margin: 16,
   },
 }); 
