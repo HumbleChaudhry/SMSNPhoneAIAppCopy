@@ -1,28 +1,29 @@
 import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Button, Menu, IconButton, useTheme } from 'react-native-paper';
+import { Button, IconButton } from 'react-native-paper';
 import { useRouter, usePathname } from 'expo-router';
 import { useCompanyStore } from '../stores/CompanyStore';
+import { useClientStore } from '../stores/ClientStore';
+import { useMessageStore } from '../stores/MessageStore';
+import { CompanySelector } from './CompanySelector';
 
 export function CompanyHeader() {
-  const [visible, setVisible] = useState(false);
+  const [selectorVisible, setSelectorVisible] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
-  const { company, companies, setCompany } = useCompanyStore();
+  const { company } = useCompanyStore();
 
   const isInSettings = pathname.includes('/settings');
 
-  const handleCompanyChange = (companyId: string) => {
-    const newCompany = companies.find((c) => c.id === companyId);
-    if (newCompany) {
-      setCompany(newCompany);
-      setVisible(false);
-    }
-  };
-
   const handleBackToHub = () => {
-    setCompany(null);
-    router.replace('/company-select');
+    // Hard reset all stores and go back directly
+    useCompanyStore.setState({ company: null, loading: false });
+    useClientStore.getState().clearClients();
+    useMessageStore.getState().clearMessages();
+    
+    setTimeout(() => {
+      router.navigate('/(auth)/company-select');
+    }, 50);
   };
 
   const handleSettingsPress = () => {
@@ -38,41 +39,16 @@ export function CompanyHeader() {
       />
       
       <View style={styles.centerContainer}>
-        <Menu
-          visible={visible}
-          onDismiss={() => setVisible(false)}
-          contentStyle={styles.menuContent}
-          anchor={
-            <Button
-              mode="text"
-              onPress={() => setVisible(true)}
-              icon="chevron-down"
-              textColor="#ff0000"
-              style={styles.companyButton}
-              labelStyle={styles.companyButtonText}
-            >
-              {company?.name || 'Select Company'}
-            </Button>
-          }
+        <Button
+          mode="text"
+          onPress={() => setSelectorVisible(true)}
+          icon="chevron-down"
+          textColor="#ff0000"
+          style={styles.companyButton}
+          labelStyle={styles.companyButtonText}
         >
-          {companies
-            .filter((c) => c.status === 'active')
-            .map((c) => (
-              <Menu.Item
-                key={c.id}
-                onPress={() => handleCompanyChange(c.id)}
-                title={c.name}
-                leadingIcon={c.id === company?.id ? 'check' : undefined}
-                titleStyle={styles.menuItemText}
-              />
-            ))}
-          <Menu.Item
-            onPress={handleBackToHub}
-            title="Manage Companies"
-            leadingIcon="cog"
-            titleStyle={styles.menuItemText}
-          />
-        </Menu>
+          {company?.name || 'Select Company'}
+        </Button>
       </View>
 
       <IconButton 
@@ -80,6 +56,11 @@ export function CompanyHeader() {
         iconColor={isInSettings ? '#ffffff' : '#ff0000'}
         style={isInSettings ? styles.activeIcon : undefined}
         onPress={handleSettingsPress}
+      />
+      
+      <CompanySelector 
+        visible={selectorVisible}
+        onDismiss={() => setSelectorVisible(false)}
       />
     </View>
   );
@@ -103,12 +84,6 @@ const styles = StyleSheet.create({
   companyButtonText: {
     fontSize: 18,
     fontWeight: 'bold',
-  },
-  menuContent: {
-    backgroundColor: '#000000',
-  },
-  menuItemText: {
-    color: '#ff0000',
   },
   activeIcon: {
     backgroundColor: '#ff0000',

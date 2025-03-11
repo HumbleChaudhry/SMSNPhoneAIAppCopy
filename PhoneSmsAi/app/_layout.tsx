@@ -8,6 +8,8 @@ import { Stack } from 'expo-router';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
 import { Toast } from '../src/components/Toast';
 import { appTheme } from '../src/theme';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { StyleSheet } from 'react-native';
 
 export default function RootLayout() {
   return (
@@ -16,18 +18,20 @@ export default function RootLayout() {
         <PaperProvider theme={appTheme}>
           <CompanyProvider>
             <ClientProvider>
-              <NavigationGuard />
-              <Stack 
-                screenOptions={{
-                  headerShown: false,
-                  contentStyle: { backgroundColor: 'white' }
-                }}
-              >
-                <Stack.Screen name="index" />
-                <Stack.Screen name="(auth)" />
-                <Stack.Screen name="(app)" />
-              </Stack>
-              <Toast />
+              <GestureHandlerRootView style={styles.container}>
+                <NavigationGuard />
+                <Stack 
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: 'white' }
+                  }}
+                >
+                  <Stack.Screen name="index" />
+                  <Stack.Screen name="(auth)" />
+                  <Stack.Screen name="(app)" />
+                </Stack>
+                <Toast />
+              </GestureHandlerRootView>
             </ClientProvider>
           </CompanyProvider>
         </PaperProvider>
@@ -35,3 +39,9 @@ export default function RootLayout() {
     </ErrorBoundary>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+});

@@ -4,91 +4,44 @@ import { useMessageStore } from '../stores/MessageStore';
 import { useClientStore } from '../stores/ClientStore';
 import { useSettingsStore } from '../stores/SettingsStore';
 import { useGeneratorStore } from '../stores/GeneratorStore';
+import { supabase } from '../../lib/supabase';
+import { ToastAndroid, Platform, Alert } from 'react-native';
 
-export async function selectCompany(companyId: string, router: ReturnType<typeof useRouter>) {
+export const selectCompany = async (companyId: string, router: any) => {
   try {
-    console.log('Starting company selection process for:', companyId);
+    // Use companyLoading instead of loading
+    useCompanyStore.setState({ companyLoading: true });
     
-    const companyStore = useCompanyStore.getState();
-    const company = companyStore.companies.find(c => c.id === companyId);
+    // Get company data
+    const { data: company, error } = await supabase
+      .from('companies')
+      .select('*')
+      .eq('id', companyId)
+      .single();
+      
+    if (error) throw error;
     
-    if (!company) {
-      console.error('Company not found');
-      return false;
-    }
-    
-    // First, clear all stores to prevent showing incorrect data
-    console.log('Clearing all stores');
-    try {
-      useMessageStore.getState().clearMessages();
-    } catch (e) {
-      console.error('Error clearing messages:', e);
-    }
-    
-    try {
-      useClientStore.getState().clearClients();
-    } catch (e) {
-      console.error('Error clearing clients:', e);
-    }
-    
-    try {
-      useSettingsStore.getState().clearSettings();
-    } catch (e) {
-      console.error('Error clearing settings:', e);
-    }
-    
-    try {
-      useGeneratorStore.getState().clearGenerators();
-    } catch (e) {
-      console.error('Error clearing generators:', e);
-    }
-    
-    // Set the company after clearing stores
-    console.log('Setting active company:', company.name);
-    companyStore.setCompany(company);
-    
-    // Then fetch data for the selected company
-    console.log('Fetching data for new company');
-    
-    // Use Promise.allSettled to handle partial failures
-    const results = await Promise.allSettled([
-      useMessageStore.getState().fetchMessages(100),
-      useClientStore.getState().fetchClients(),
-      useSettingsStore.getState().fetchSettings(company.id),
-      useGeneratorStore.getState().fetchGenerators(company.id)
-    ]);
-    
-    // Log results for debugging
-    results.forEach((result, index) => {
-      const operations = ['messages', 'clients', 'settings', 'generators'];
-      if (result.status === 'fulfilled') {
-        console.log(`Successfully fetched ${operations[index]}`);
-      } else {
-        console.error(`Failed to fetch ${operations[index]}:`, result.reason);
-      }
+    // Set company in store
+    useCompanyStore.setState({ 
+      company, 
+      lastUpdated: Date.now() 
     });
     
-    // If we're coming from company-select, navigate to app
-    // If we're using the header, just stay on current page
-    try {
-      // Simpler approach - just check if we're in the auth flow
-      if (router.canGoBack()) {
-        console.log('Staying on current page');
-        // Just refresh clients and messages
-        useClientStore.getState().fetchClients();
-        useMessageStore.getState().fetchMessages(100);
-      } else {
-        console.log('Navigating to app home');
-        router.replace('/(app)');
-      }
-    } catch (e) {
-      console.error('Error handling navigation:', e);
-      router.replace('/(app)');
-    }
+    // Use push to navigate
+    router.push('/(app)/dashboard');
     
-    return true;
+    // Refresh data in the background after navigation
+    setTimeout(() => {
+      useClientStore.getState().fetchClients();
+      useMessageStore.getState().fetchMessages();
+      
+      // Clear loading after data is fetched
+      setTimeout(() => {
+        useCompanyStore.setState({ companyLoading: false });
+      }, 500);
+    }, 300);
   } catch (error) {
-    console.error('Error in selectCompany:', error);
-    return false;
+    console.error('Error selecting company:', error);
+    useCompanyStore.setState({ companyLoading: false });
   }
-} 
+}; 

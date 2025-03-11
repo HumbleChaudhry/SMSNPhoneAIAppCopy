@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { supabase } from '../../lib/supabase';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 interface CompanyMetrics {
   clientCount: number;
@@ -11,15 +12,18 @@ interface CompanyMetrics {
 export interface Company {
   id: string;
   name: string;
-  status: 'active' | 'archived';
+  logo?: string;
+  owner_id: string;
+  status: 'active' | 'archived' | 'inactive' | 'pending';
+  created_at: string;
+  updated_at: string;
   phone?: string;
   email?: string;
   address?: string;
-  business_hours?: string;
+  business_hours?: any;
   service_area?: string;
   metrics: CompanyMetrics;
   settings: Record<string, any>;
-  created_at: string;
   archived_at?: string;
   archived_reason?: string;
   knowledge?: any;
@@ -29,12 +33,14 @@ export interface Company {
 interface CompanyState {
   company: Company | null;
   companies: Company[];
+  companyLoading: boolean;
   loading: boolean;
   error: string | null;
   lastUpdated: number;
   setCompany: (company: Company | null) => void;
   setCompanies: (companies: Company[]) => void;
   fetchCompanies: () => Promise<void>;
+  loadCompanyOrder: () => Promise<void>;
   archiveCompany: (id: string, reason: string) => Promise<void>;
   createCompany: (data: Partial<Company>) => Promise<void>;
   updateCompany: (id: string, data: Partial<Company>) => Promise<void>;
@@ -47,14 +53,15 @@ interface CompanyState {
 export const useCompanyStore = create<CompanyState>((set, get) => ({
   company: null,
   companies: [],
+  companyLoading: false,
   loading: false,
   error: null,
-  lastUpdated: Date.now(),
+  lastUpdated: 0,
 
   setCompany: (company) => {
-    set({ company, lastUpdated: Date.now() });
+    set({ company });
   },
-
+  
   setCompanies: (companies) => {
     set({ companies });
   },
@@ -62,16 +69,91 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   fetchCompanies: async () => {
     try {
       set({ loading: true, error: null });
-      const { data: companies, error } = await supabase
+      
+      const { data, error } = await supabase
         .from('companies')
         .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
-      set({ companies: companies || [], loading: false, lastUpdated: Date.now() });
+        .order('name');
+        
+      if (error) throw new Error(error.message);
+      
+      // Try to apply saved order if it exists
+      const savedOrderString = await AsyncStorage.getItem('companyOrder');
+      if (savedOrderString) {
+        try {
+          const savedOrder = JSON.parse(savedOrderString);
+          if (Array.isArray(savedOrder) && savedOrder.length > 0) {
+            // Create a copy of the data array to sort
+            const orderedCompanies = [...data];
+            
+            // Sort companies based on the saved order
+            orderedCompanies.sort((a, b) => {
+              const aIndex = savedOrder.indexOf(a.id);
+              const bIndex = savedOrder.indexOf(b.id);
+              
+              // If both are in the saved order, sort by their order
+              if (aIndex >= 0 && bIndex >= 0) {
+                return aIndex - bIndex;
+              }
+              
+              // If only one is in the saved order, prioritize it
+              if (aIndex >= 0) return -1;
+              if (bIndex >= 0) return 1;
+              
+              // If neither is in the saved order, maintain original order
+              return 0;
+            });
+            
+            set({ companies: orderedCompanies, loading: false, lastUpdated: Date.now() });
+            return;
+          }
+        } catch (e) {
+          console.error('Error applying saved company order:', e);
+        }
+      }
+      
+      set({ companies: data, loading: false, lastUpdated: Date.now() });
+      
     } catch (error) {
       console.error('Error fetching companies:', error);
-      set({ error: error instanceof Error ? error.message : 'An error occurred', loading: false });
+      set({ error: error.message, loading: false });
+    }
+  },
+  
+  loadCompanyOrder: async () => {
+    try {
+      const savedOrderString = await AsyncStorage.getItem('companyOrder');
+      if (savedOrderString) {
+        const savedOrder = JSON.parse(savedOrderString);
+        const { companies } = get();
+        
+        if (Array.isArray(savedOrder) && companies.length > 0) {
+          // Create a copy of the companies array to sort
+          const orderedCompanies = [...companies];
+          
+          // Sort companies based on the saved order
+          orderedCompanies.sort((a, b) => {
+            const aIndex = savedOrder.indexOf(a.id);
+            const bIndex = savedOrder.indexOf(b.id);
+            
+            // If both are in the saved order, sort by their order
+            if (aIndex >= 0 && bIndex >= 0) {
+              return aIndex - bIndex;
+            }
+            
+            // If only one is in the saved order, prioritize it
+            if (aIndex >= 0) return -1;
+            if (bIndex >= 0) return 1;
+            
+            // If neither is in the saved order, maintain original order
+            return 0;
+          });
+          
+          set({ companies: orderedCompanies });
+        }
+      }
+    } catch (error) {
+      console.error('Error loading company order:', error);
     }
   },
 

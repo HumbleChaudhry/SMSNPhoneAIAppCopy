@@ -171,6 +171,39 @@ export default function AIKnowledgeScreen() {
     fetchCompanyKnowledge();
   }, [company?.id, lastUpdated]);
 
+  const fetchCompanyKnowledge = async () => {
+    if (!company?.id) return;
+    
+    try {
+      setLoading(true);
+      const { data, error } = await supabase
+        .from('companies')
+        .select('knowledge')
+        .eq('id', company.id)
+        .single();
+        
+      if (error) throw error;
+      
+      // Initialize knowledge state with the data from the database
+      if (data && data.knowledge) {
+        setKnowledge(data.knowledge);
+      } else {
+        // Initialize with empty structure if no data
+        setKnowledge({
+          about: '',
+          services: '',
+          policies: '',
+          faqs: [],
+          pricing: ''
+        });
+      }
+    } catch (err) {
+      console.error('Error fetching company knowledge:', err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const saveKnowledge = async () => {
     setLoading(true);
     try {

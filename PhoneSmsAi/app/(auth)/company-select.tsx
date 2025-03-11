@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { View, FlatList, StyleSheet, Image, TouchableOpacity } from 'react-native';
 import { Text, Card, Button, Divider, ActivityIndicator, Surface } from 'react-native-paper';
 import { useRouter } from 'expo-router';
@@ -6,17 +6,25 @@ import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
 import { selectCompany } from '../../src/utils/companyUtils';
+import { useFocusEffect } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function CompanySelect() {
   const router = useRouter();
   const { user, signOut } = useAuth();
-  const { companies, fetchCompanies, loading, setCompany } = useCompanyStore();
+  const { companies, fetchCompanies, loading: companiesLoading, setCompany } = useCompanyStore();
   
   useEffect(() => {
     fetchCompanies();
+    useCompanyStore.getState().loadCompanyOrder();
   }, []);
 
   const handleCompanySelect = async (companyId: string) => {
+    const lastSelectedId = await AsyncStorage.getItem('lastSelectedCompanyId');
+    if (lastSelectedId === companyId) {
+      await AsyncStorage.removeItem('lastSelectedCompanyId');
+    }
+    
     await selectCompany(companyId, router);
   };
 
@@ -24,7 +32,7 @@ export default function CompanySelect() {
     router.push('/(auth)/company/new');
   };
 
-  if (loading) {
+  if (companiesLoading) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#ff0000" />
