@@ -73,11 +73,21 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
     }
   }, [visible, slideAnim]);
 
-  const handleCompanyChange = (companyId: string) => {
+  const handleCompanyChange = async (companyId: string) => {
     if (!editMode) {
       console.log('Selecting company:', companyId);
-      onDismiss();
+      
+      // Set loading state in the company store BEFORE dismissing modal
+      useCompanyStore.setState({ loading: true });
+      
+      // Start the company selection process
       selectCompany(companyId, router);
+      
+      // Dismiss modal AFTER selection has been initiated
+      // Add a slight delay to ensure loading state is visible
+      setTimeout(() => {
+        onDismiss();
+      }, 50);
     }
   };
   
@@ -143,19 +153,21 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
   const renderCompanyItem = ({ item, index }: { item: any, index: number }) => {
     console.log('Rendering company item:', item.name, index);
     return (
-      <View
+      <TouchableOpacity
         key={item.id}
         style={[
           styles.companyItem,
           item.id === company?.id && styles.activeCompany,
           editMode && styles.editModeItem
         ]}
+        onPress={() => !editMode && handleCompanyChange(item.id)}
+        disabled={editMode}
       >
         <View style={styles.companyInfo}>
           <Avatar.Text 
             size={40} 
             label={item.name.substring(0, 2).toUpperCase()}
-            backgroundColor={item.id === company?.id ? "#ff0000" : "#eee"}
+            style={{ backgroundColor: item.id === company?.id ? "#ff0000" : "#eee" }}
             color={item.id === company?.id ? "#fff" : "#666"}
           />
           <View style={styles.companyTextContainer}>
@@ -184,10 +196,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
             />
           </View>
         ) : (
-          <TouchableOpacity 
-            onPress={() => handleCompanyChange(item.id)}
-            style={styles.selectButton}
-          >
+          <View style={styles.selectButton}>
             {item.id === company?.id ? (
               <IconButton
                 icon="check"
@@ -197,9 +206,9 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
             ) : (
               <Text style={styles.selectText}>Select</Text>
             )}
-          </TouchableOpacity>
+          </View>
         )}
-      </View>
+      </TouchableOpacity>
     );
   };
 
@@ -229,6 +238,11 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
                   { transform: [{ translateY }] }
                 ]}
               >
+                {/* Draggable handle */}
+                <View style={styles.dragHandle}>
+                  <View style={styles.dragIndicator} />
+                </View>
+                
                 {/* Header with buttons */}
                 <View style={styles.header}>
                   <IconButton 
@@ -263,7 +277,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
                     <Avatar.Text 
                       size={60} 
                       label={user?.email?.substring(0, 2).toUpperCase() || "??"} 
-                      backgroundColor="#eee"
+                      style={{ backgroundColor: "#eee" }}
                       color="#666"
                     />
                     <View style={styles.profileInfo}>
@@ -328,12 +342,25 @@ const styles = StyleSheet.create({
     paddingBottom: 30,
     maxHeight: '90%',
   },
+  dragHandle: {
+    width: '100%',
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 10,
+  },
+  dragIndicator: {
+    width: 40,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: '#ccc',
+  },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingTop: 16,
+    paddingTop: 8,
   },
   headerTitle: {
     fontSize: 18,
@@ -429,5 +456,5 @@ const styles = StyleSheet.create({
     color: '#666',
     fontStyle: 'italic',
     textAlign: 'center',
-  }
+  },
 }); 

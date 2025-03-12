@@ -16,14 +16,14 @@ export function CompanyHeader() {
   const isInSettings = pathname.includes('/settings');
   
   const handleBackToHub = () => {
-    // Hard reset all stores and go back directly
-    useCompanyStore.setState({ company: null, loading: false });
-    useClientStore.getState().clearClients();
-    useMessageStore.getState().clearMessages();
+    // Force disable ALL loading states before navigation
+    useCompanyStore.setState({ 
+      loading: false,
+      companiesLoading: false  // Add this to explicitly disable companies loading
+    });
     
-    setTimeout(() => {
-      router.navigate('/(auth)/company-select');
-    }, 50);
+    // Use the most direct navigation method available in expo-router
+    router.replace('/(auth)/company-select');
   };
   
   const toggleMenu = () => {

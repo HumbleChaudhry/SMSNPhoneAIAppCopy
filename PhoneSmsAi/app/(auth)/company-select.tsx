@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, FlatList, StyleSheet, Image, TouchableOpacity } from 'react-native';
 import { Text, Card, Button, Divider, ActivityIndicator, Surface } from 'react-native-paper';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
@@ -9,24 +9,45 @@ import { selectCompany } from '../../src/utils/companyUtils';
 import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ReorderCompaniesSheet } from '../../src/components/ReorderCompaniesSheet';
+import { useClientStore } from '../../src/stores/ClientStore';
+import { useMessageStore } from '../../src/stores/MessageStore';
 
 export default function CompanySelect() {
   const router = useRouter();
   const { user, signOut } = useAuth();
   const { companies, fetchCompanies, loading: companiesLoading, setCompany } = useCompanyStore();
   const [reorderVisible, setReorderVisible] = useState(false);
+  const { skipRefresh } = useLocalSearchParams();
   
   useEffect(() => {
-    fetchCompanies();
-    useCompanyStore.getState().loadCompanyOrder();
+    // Immediately force loading to false
+    useCompanyStore.setState({ 
+      loading: false, 
+      companiesLoading: false 
+    });
+  }, []);
+
+  useEffect(() => {
+    // Only fetch on initial load
+    if (!skipRefresh) {
+      fetchCompanies();
+      useCompanyStore.getState().loadCompanyOrder();
+    }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      console.log('Company select screen focused, refreshing companies');
-      fetchCompanies();
-      useCompanyStore.getState().loadCompanyOrder();
-    }, [])
+      // Clean up all store states when this screen is focused, but don't show loading indicator
+      useCompanyStore.setState({ company: null, loading: false });
+      useClientStore.getState().clearClients();
+      useMessageStore.getState().clearMessages();
+      
+      // Only fetch fresh data if we're NOT returning from dashboard (indicated by skipRefresh)
+      if (!skipRefresh) {
+        fetchCompanies();
+        useCompanyStore.getState().loadCompanyOrder();
+      }
+    }, [skipRefresh])
   );
 
   const handleCompanySelect = async (companyId: string) => {
@@ -42,7 +63,7 @@ export default function CompanySelect() {
     router.push('/(auth)/company/register');
   };
 
-  if (companiesLoading) {
+  if (companiesLoading && !skipRefresh) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#ff0000" />
