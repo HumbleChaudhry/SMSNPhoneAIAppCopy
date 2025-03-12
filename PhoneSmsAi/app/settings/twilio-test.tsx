@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, TextInput, Button, Text, StyleSheet } from 'react-native';
-import { sendSMS } from '../../../src/services/twilio.service';
+import { sendSMS } from '../../src/services/twilio.service';
 import { EXPO_PUBLIC_TWILIO_TEST_PHONE_NUMBER } from '@env';
 
 const TwilioTestScreen = () => {

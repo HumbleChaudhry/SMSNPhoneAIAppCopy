@@ -1,25 +1,25 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity } from 'react-native';
-import { Text, IconButton } from 'react-native-paper';
+import React, { useState, useCallback, useEffect } from 'react';
+import { View, StyleSheet, TouchableOpacity, Modal } from 'react-native';
+import { Text, IconButton, Menu, Divider } from 'react-native-paper';
 import { useRouter, usePathname } from 'expo-router';
 import { useCompanyStore } from '../stores/CompanyStore';
 import { useClientStore } from '../stores/ClientStore';
 import { useMessageStore } from '../stores/MessageStore';
 import { CompanySelector } from './CompanySelector';
+import { MaterialIcons } from '@expo/vector-icons';
 
 export function CompanyHeader() {
   const router = useRouter();
   const pathname = usePathname();
   const { company } = useCompanyStore();
   const [menuVisible, setMenuVisible] = useState(false);
-  
-  const isInSettings = pathname.includes('/settings');
+  const [dropdownVisible, setDropdownVisible] = useState(false);
   
   const handleBackToHub = () => {
     // Force disable ALL loading states before navigation
     useCompanyStore.setState({ 
       loading: false,
-      companiesLoading: false  // Add this to explicitly disable companies loading
+      companiesLoading: false
     });
     
     // Use the most direct navigation method available in expo-router
@@ -30,9 +30,21 @@ export function CompanyHeader() {
     setMenuVisible(!menuVisible);
   };
   
-  const navigateSettings = () => {
-    router.push('/(app)/settings');
+  const openDropdown = () => {
+    setDropdownVisible(true);
   };
+  
+  const closeDropdown = () => {
+    setDropdownVisible(false);
+  };
+  
+  const navigateSettings = useCallback(() => {
+    // Close the dropdown first
+    closeDropdown();
+    
+    // Navigate to the root-level settings modal
+    router.push('/settings');
+  }, [router]);
   
   return (
     <View style={styles.container}>
@@ -45,26 +57,44 @@ export function CompanyHeader() {
         />
         
         <TouchableOpacity 
-          style={styles.titleContainer}
+          style={styles.companySelector} 
           onPress={toggleMenu}
+          activeOpacity={0.7}
         >
-          <Text style={styles.title}>
+          <Text style={styles.companyName} numberOfLines={1}>
             {company?.name || 'Select Company'}
           </Text>
-          <IconButton
-            icon="chevron-down"
-            size={20}
-            iconColor="#ff0000"
-          />
+          <MaterialIcons name="arrow-drop-down" size={20} color="#666" style={styles.arrow} />
         </TouchableOpacity>
         
-        <IconButton
-          icon="cog"
-          size={24}
-          iconColor={isInSettings ? '#ffffff' : '#ff0000'}
-          style={isInSettings ? styles.activeIcon : undefined}
-          onPress={navigateSettings}
-        />
+        <Menu
+          visible={dropdownVisible}
+          onDismiss={closeDropdown}
+          anchor={
+            <IconButton
+              icon="dots-vertical"
+              size={24}
+              iconColor="#ff0000"
+              onPress={openDropdown}
+            />
+          }
+          contentStyle={styles.menuContent}
+        >
+          <Menu.Item 
+            onPress={navigateSettings} 
+            title="Settings" 
+            leadingIcon="cog"
+          />
+          <Divider />
+          <Menu.Item 
+            onPress={() => {
+              closeDropdown();
+              // Add other actions here
+            }} 
+            title="About" 
+            leadingIcon="information"
+          />
+        </Menu>
       </View>
       
       <CompanySelector
@@ -94,19 +124,24 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#f0f0f0',
   },
-  titleContainer: {
+  companySelector: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
   },
-  title: {
+  companyName: {
+    marginRight: 0,
     fontSize: 16,
     fontWeight: 'bold',
     color: '#333',
   },
-  activeIcon: {
-    backgroundColor: '#ff0000',
-    borderRadius: 20,
+  arrow: {
+    marginLeft: -2,
   },
+  menuContent: {
+    backgroundColor: 'white',
+    borderRadius: 8,
+    marginTop: 40, // Position below header
+  }
 });

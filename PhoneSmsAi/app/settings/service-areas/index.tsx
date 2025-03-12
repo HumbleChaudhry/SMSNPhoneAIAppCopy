@@ -2,8 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput, Button, IconButton, Portal, Dialog, Chip } from 'react-native-paper';
 import { useRouter } from 'expo-router';
-import { useCompanyStore } from '../../../../src/stores/CompanyStore';
-import { supabase } from '../../../../lib/supabase';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
+import { supabase } from '../../../lib/supabase';
 
 interface ServiceArea {
   name: string;

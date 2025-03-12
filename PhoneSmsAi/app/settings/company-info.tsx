@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput, Button, IconButton, Portal, Dialog } from 'react-native-paper';
 import { useRouter } from 'expo-router';
-import { useCompanyStore } from '../../../src/stores/CompanyStore';
-import { supabase } from '../../../lib/supabase';
-import { appColors } from '../../../src/theme';
+import { useCompanyStore } from '../../src/stores/CompanyStore';
+import { supabase } from '../../lib/supabase';
+import { appColors } from '../../src/theme';
 
 export default function CompanyInfoScreen() {
   const router = useRouter();

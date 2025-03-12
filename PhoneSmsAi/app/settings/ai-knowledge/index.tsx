@@ -2,10 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { View, ScrollView, StyleSheet } from 'react-native';
 import { TextInput, Button, List, IconButton, Text, SegmentedButtons, Dialog, Portal } from 'react-native-paper';
 import { useRouter } from 'expo-router';
-import { supabase } from '../../../../lib/supabase';
-import { useCompanyStore } from '../../../../src/stores/CompanyStore';
-import { Company, CompanyKnowledge, CompanyMetrics } from '../../../../src/models';
-import { EmbeddingService } from '../../../../src/services/embeddings';
+import { supabase } from '../../../lib/supabase';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
+import { Company, CompanyKnowledge, CompanyMetrics } from '../../../src/models';
+import { EmbeddingService } from '../../../src/services/embeddings';
 
 interface CompanyWithKnowledge extends Omit<Company, 'metrics'> {
   knowledge?: CompanyKnowledge;

@@ -10,6 +10,9 @@ import { Toast } from '../src/components/Toast';
 import { appTheme } from '../src/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StyleSheet } from 'react-native';
+import { useAuth } from '../contexts/AuthContext';
+import { TransitionPresets } from '@react-navigation/stack';
+import { Easing } from 'react-native';
 
 export default function RootLayout() {
   return (
@@ -27,8 +30,17 @@ export default function RootLayout() {
                   }}
                 >
                   <Stack.Screen name="index" />
-                  <Stack.Screen name="(auth)" />
-                  <Stack.Screen name="(app)" />
+                  <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
+                  <Stack.Screen name="(app)" options={{ animation: 'none' }} />
+                  <Stack.Screen
+                    name="settings"
+                    options={{
+                      presentation: 'modal',
+                      animation: 'fade',
+                      animationDuration: 150,
+                      gestureEnabled: true,
+                    }}
+                  />
                 </Stack>
                 <Toast />
               </GestureHandlerRootView>
