@@ -153,91 +153,106 @@ export default function GeneratorsScreen() {
   }, []);
 
   useEffect(() => {
-    const fetchGenerators = async () => {
-      console.log('=== Starting fetchGenerators ===');
-      try {
-        const { data, error } = await supabase
-          .from('generators')
-          .select(`
-            id, 
-            name, 
-            prompt, 
-            settings, 
-            is_active,
-            generator_instances (
-              id,
-              client_id,
-              client:clients (
-                id,
-                name
-              )
-            )
-          `);
-
-        console.log('Fetch response:', { data, error });
-
-        if (error) throw error;
-        
-        // Transform the data to properly include generator_instances
-        const transformedData = (data || []).map(generator => ({
-          id: generator.id,
-          name: generator.name,
-          prompt: generator.prompt,
-          settings: generator.settings,
-          is_active: generator.is_active,
-          generator_instances: generator.generator_instances || []
-        }));
-
-        console.log('Transformed data:', transformedData);
-        setGenerators(transformedData);
-      } catch (err) {
-        console.error('Error fetching generators:', err);
-        setError('Failed to load generators');
-      } finally {
-        setLoading(false);
-      }
-    };
-
+    console.log('=== Effect triggered, company ID:', company?.id);
+    // Clear generators when company changes to prevent showing wrong data
+    setGenerators([]);
     fetchGenerators();
   }, [company?.id, lastUpdated]);
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
+  const fetchGenerators = async () => {
+    console.log('=== Starting fetchGenerators for company:', company?.id, '===');
     try {
-      const { data: generators, error } = await supabase
+      if (!company?.id) {
+        console.log('No company ID, skipping fetch');
+        setGenerators([]);
+        return;
+      }
+      
+      setLoading(true);
+      setError('');
+
+      // Always force the company_id filter
+      const companyId = company.id;
+      console.log('Fetching generators for company ID:', companyId);
+
+      const { data, error } = await supabase
         .from('generators')
         .select(`
-          *,
-          generator_instances (
+          id,
+          name,
+          prompt,
+          settings,
+          is_active,
+          generator_instances(
             id,
             client_id,
-            client:clients (
+            clients(
               id,
               name
             )
           )
         `)
-        .order('created_at', { ascending: false });
+        .eq('company_id', companyId)
+        .order('name');
 
+      console.log('Fetch response data count:', data?.length);
+      
       if (error) throw error;
       
-      // Use same transformation as in fetchGenerators
-      const transformedData = (generators || []).map(generator => ({
-        id: generator.id,
-        name: generator.name,
-        prompt: generator.prompt,
-        settings: generator.settings,
-        is_active: generator.is_active,
-        generator_instances: generator.generator_instances || []
-      })) as Generator[];
+      // Debug the structure of the data coming from Supabase
+      console.log('Sample instance data:', data?.[0]?.generator_instances?.[0]);
 
-      setGenerators(transformedData);
+      // Fix the client data extraction in the transform function
+      const transformedData = data?.map((generator: any) => ({
+        id: generator.id,
+        name: generator.name || 'Unnamed Generator',
+        prompt: generator.prompt,
+        settings: generator.settings || {},
+        is_active: generator.is_active,
+        generator_instances: (generator.generator_instances || []).map((instance: any) => {
+          // Debug the specific instance structure
+          console.log('Processing instance:', instance);
+          
+          // Get client data from the proper location in the structure
+          // Instead of using the clients array, try accessing the client directly
+          return {
+            id: instance.id,
+            client_id: instance.client_id,
+            client: {
+              id: instance.client_id,
+              // Fetch actual client name directly from the clients object
+              name: instance.clients?.[0]?.name || clients.find(c => c.id === instance.client_id)?.name || ''
+            }
+          };
+        })
+      })) || [];
+
+      console.log('Setting generators for company:', companyId, 'count:', transformedData.length);
+      
+      // Explicitly set generators to empty array if no data
+      if (!data || data.length === 0) {
+        setGenerators([]);
+      } else {
+        setGenerators(transformedData);
+      }
     } catch (err) {
-      console.error('Error refreshing:', err);
+      console.error('Error fetching generators:', err);
+      setError('Failed to load generators');
+      // Clear generators on error to avoid showing incorrect data
+      setGenerators([]);
     } finally {
+      setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  };
+
+  const onRefresh = useCallback(async () => {
+    console.log('=== Manual refresh triggered ===');
+    setRefreshing(true);
+    // Clear generators before fetching to prevent showing stale data
+    setGenerators([]);
+    await fetchGenerators();
+  }, [company?.id]);
 
   const handleCreateGenerator = async () => {
     try {
@@ -589,9 +604,49 @@ export default function GeneratorsScreen() {
     }
   };
 
-  return (
-    <View style={styles.container}>
-      <ScrollView 
+  const renderContent = () => {
+    if (loading) {
+      return (
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color="#8F0B0B" />
+          <Text style={styles.loadingText}>Loading generators...</Text>
+        </View>
+      );
+    }
+
+    if (error) {
+      return (
+        <View style={styles.centered}>
+          <Text style={styles.errorText}>{error}</Text>
+          <Button mode="contained" onPress={fetchGenerators} style={styles.retryButton}>
+            Retry
+          </Button>
+        </View>
+      );
+    }
+
+    if (generators.length === 0) {
+      return (
+        <View style={styles.emptyContainer}>
+          <MaterialCommunityIcons name="robot-outline" size={64} color="#8F0B0B" />
+          <Text style={styles.emptyText}>No automated generators yet</Text>
+          <Text style={styles.emptySubText}>
+            Create your first generator to automate client messages
+          </Text>
+          <Button 
+            mode="contained" 
+            onPress={() => router.push('/generators/new')}
+            style={styles.createButton}
+            icon="plus"
+          >
+            Create New Generator
+          </Button>
+        </View>
+      );
+    }
+
+    return (
+      <ScrollView
         style={styles.list}
         contentContainerStyle={styles.listContent}
         refreshControl={
@@ -689,13 +744,19 @@ export default function GeneratorsScreen() {
           </Card>
         ))}
       </ScrollView>
+    );
+  };
 
+  return (
+    <View style={styles.container}>
+      {renderContent()}
+      
       <FAB
         icon="plus"
         style={styles.fab}
-        onPress={() => setShowNewGenerator(true)}
+        onPress={() => router.push('/generators/new')}
       />
-
+      
       <Portal>
         <Modal
           visible={showNewGenerator}
@@ -911,10 +972,6 @@ export default function GeneratorsScreen() {
           </Dialog.Actions>
         </Dialog>
       </Portal>
-
-      {loading && (
-        <ActivityIndicator size="large" color="#8F0B0B" />
-      )}
     </View>
   );
 }
@@ -1091,5 +1148,46 @@ const styles = StyleSheet.create({
   },
   unitSelector: {
     flex: 1,
+  },
+  centered: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  loadingText: {
+    marginTop: 10,
+    color: '#666',
+  },
+  errorText: {
+    color: '#8F0B0B',
+    marginBottom: 10,
+  },
+  retryButton: {
+    marginTop: 16,
+    backgroundColor: '#8F0B0B',
+  },
+  emptyContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 40,
+  },
+  emptyText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    marginTop: 16,
+    color: '#333',
+  },
+  emptySubText: {
+    fontSize: 14,
+    textAlign: 'center',
+    color: '#666',
+    marginVertical: 8,
+    maxWidth: '80%',
+  },
+  createButton: {
+    marginTop: 20,
+    backgroundColor: '#8F0B0B',
   },
 });
