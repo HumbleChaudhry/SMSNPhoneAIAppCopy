@@ -37,7 +37,7 @@ export default function CompanySettingsScreen() {
           <IconButton
             icon="arrow-left"
             size={24}
-            iconColor="#ff0000"
+            iconColor="#8f0b0b"
             onPress={handleBack}
           />
           
@@ -204,9 +204,9 @@ const styles = StyleSheet.create({
     marginVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#ff000020',
+    borderColor: '#8f0b0b20',
     elevation: 2,
-    shadowColor: '#ff0000',
+    shadowColor: '#8f0b0b',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,

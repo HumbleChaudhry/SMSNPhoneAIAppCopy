@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import { View, StyleSheet, ScrollView, RefreshControl, ActivityIndicator } from 'react-native';
 import {
   Text,
   FAB,
@@ -598,8 +598,8 @@ export default function GeneratorsScreen() {
           <RefreshControl 
             refreshing={refreshing} 
             onRefresh={onRefresh}
-            colors={['#ff0000']}
-            tintColor="#ff0000"
+            colors={['#8f0b0b']}
+            tintColor="#8f0b0b"
             progressViewOffset={20}
           />
         }
@@ -643,7 +643,7 @@ export default function GeneratorsScreen() {
                   <Switch
                     value={generator.is_active}
                     onValueChange={() => handleToggle(generator)}
-                    color="#ff0000"
+                    color="#8f0b0b"
                   />
                 </View>
               </View>
@@ -656,7 +656,7 @@ export default function GeneratorsScreen() {
                 <Button
                   mode="contained"
                   onPress={() => sendToAll(generator.id)}
-                  style={[styles.button, { backgroundColor: '#ff0000' }]}
+                  style={[styles.button, { backgroundColor: '#8f0b0b' }]}
                 >
                   Send Now To All
                 </Button>
@@ -840,7 +840,7 @@ export default function GeneratorsScreen() {
                 mode="contained"
                 onPress={handleAddClients}
                 disabled={selectedClients.length === 0}
-                style={[styles.addSelectedButton, { backgroundColor: '#ff0000' }]}
+                style={[styles.addSelectedButton, { backgroundColor: '#8f0b0b' }]}
               >
                 Add ({selectedClients.length})
               </Button>
@@ -887,7 +887,7 @@ export default function GeneratorsScreen() {
                 setShowSendModal(false);
                 setSelectedInstances([]);
               }}
-              style={{ backgroundColor: '#ff0000' }}
+              style={{ backgroundColor: '#8F0B0B' }}
               disabled={selectedInstances.length === 0}
             >
               Send to Selected ({selectedInstances.length})
@@ -911,6 +911,10 @@ export default function GeneratorsScreen() {
           </Dialog.Actions>
         </Dialog>
       </Portal>
+
+      {loading && (
+        <ActivityIndicator size="large" color="#8F0B0B" />
+      )}
     </View>
   );
 }
@@ -951,7 +955,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   button: {
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8F0B0B',
   },
   clientSection: {
     marginTop: 16,
@@ -1000,7 +1004,7 @@ const styles = StyleSheet.create({
     margin: 16,
     right: 0,
     bottom: 0,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8F0B0B',
   },
   modal: {
     backgroundColor: 'white',

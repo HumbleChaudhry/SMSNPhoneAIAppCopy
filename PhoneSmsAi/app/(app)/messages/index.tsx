@@ -118,7 +118,7 @@ export default function MessagesScreen() {
           label={(item.name || "").substring(0, 2).toUpperCase()} 
           style={[styles.avatar, item.unreadCount > 0 && styles.unreadAvatar]}
           color="#FFFFFF"
-          backgroundColor={item.unreadCount > 0 ? '#ff0000' : '#CCCCCC'}
+          backgroundColor={item.unreadCount > 0 ? '#8F0B0B' : '#CCCCCC'}
         />
         
         <View style={styles.conversationContent}>
@@ -155,10 +155,10 @@ export default function MessagesScreen() {
             </Text>
             
             {item.unreadCount > 0 && (
-              <View style={styles.unreadBadge}>
-                <Text style={styles.unreadCount}>
-                  {item.unreadCount > 99 ? '99+' : item.unreadCount}
-                </Text>
+              <View 
+                style={[styles.unreadBadge, { backgroundColor: '#8F0B0B' }]}
+              >
+                <Text style={styles.unreadText}>{item.unreadCount}</Text>
               </View>
             )}
           </View>
@@ -178,7 +178,7 @@ export default function MessagesScreen() {
   if ((clientsLoading || messagesLoading) && !refreshing) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#ff0000" />
+        <ActivityIndicator size="large" color="#8f0b0b" />
         <Text style={styles.loadingText}>Loading conversations...</Text>
       </View>
     );
@@ -211,7 +211,7 @@ export default function MessagesScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            colors={['#ff0000']}
+            colors={['#8f0b0b']}
           />
         }
         ItemSeparatorComponent={() => <Divider style={styles.divider} />}
@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
     marginRight: 12,
   },
   unreadAvatar: {
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
   conversationContent: {
     flex: 1,
@@ -318,7 +318,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   unreadBadge: {
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
     borderRadius: 12,
     minWidth: 24,
     height: 24,
@@ -341,7 +341,7 @@ const styles = StyleSheet.create({
     margin: 16,
     right: 0,
     bottom: 0,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
   emptyContainer: {
     flex: 1,

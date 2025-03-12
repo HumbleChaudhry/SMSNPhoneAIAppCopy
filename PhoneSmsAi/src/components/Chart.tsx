@@ -1,0 +1,1 @@
+const highlightColor = '#8F0B0B'; 

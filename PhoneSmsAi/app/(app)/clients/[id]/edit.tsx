@@ -186,7 +186,7 @@ export default function EditClientScreen() {
             mode="outlined"
             onPress={() => router.back()}
             style={[styles.button, styles.cancelButton]}
-            textColor="#ff0000"
+            textColor="#8f0b0b"
           >
             Cancel
           </Button>
@@ -194,7 +194,7 @@ export default function EditClientScreen() {
             mode="contained"
             onPress={handleSubmit}
             style={styles.button}
-            buttonColor="#ff0000"
+            buttonColor="#8f0b0b"
             loading={loading}
             disabled={loading}
           >
@@ -230,7 +230,7 @@ const styles = StyleSheet.create({
   input: {
     marginBottom: 16,
     backgroundColor: '#f8f8f8',
-    borderColor: '#ff000020',
+    borderColor: '#8f0b0b20',
   },
   tagsContainer: {
     marginBottom: 16,
@@ -249,7 +249,7 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 8,
     backgroundColor: '#f8f8f8',
-    borderColor: '#ff000020',
+    borderColor: '#8f0b0b20',
   },
   tags: {
     flexDirection: 'row',
@@ -257,7 +257,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   tag: {
-    backgroundColor: '#ff000020',
+    backgroundColor: '#8f0b0b20',
     marginRight: 8,
     marginBottom: 8,
   },
@@ -271,6 +271,6 @@ const styles = StyleSheet.create({
     marginHorizontal: 4,
   },
   cancelButton: {
-    borderColor: '#ff0000',
+    borderColor: '#8f0b0b',
   },
 });

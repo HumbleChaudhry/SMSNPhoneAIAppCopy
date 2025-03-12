@@ -167,7 +167,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
           <Avatar.Text 
             size={40} 
             label={item.name.substring(0, 2).toUpperCase()}
-            style={{ backgroundColor: item.id === company?.id ? "#ff0000" : "#eee" }}
+            style={{ backgroundColor: item.id === company?.id ? "#8f0b0b" : "#eee" }}
             color={item.id === company?.id ? "#fff" : "#666"}
           />
           <View style={styles.companyTextContainer}>
@@ -201,7 +201,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
               <IconButton
                 icon="check"
                 size={20}
-                iconColor="#ff0000"
+                iconColor="#8f0b0b"
               />
             ) : (
               <Text style={styles.selectText}>Select</Text>
@@ -266,7 +266,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
                     <IconButton 
                       icon="pencil-outline"
                       size={24} 
-                      iconColor="#ff0000"
+                      iconColor="#8f0b0b"
                       onPress={handleReorderPress}
                     />
                   )}
@@ -424,18 +424,18 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   manageButtonText: {
-    color: '#ff0000',
+    color: '#8f0b0b',
     fontWeight: '600',
     fontSize: 16,
   },
   saveButton: {
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
     marginRight: 8,
   },
   editModeItem: {
     backgroundColor: '#f9f9f9',
     borderLeftWidth: 3,
-    borderLeftColor: '#ff0000',
+    borderLeftColor: '#8f0b0b',
   },
   reorderButtons: {
     flexDirection: 'row',
@@ -445,7 +445,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   selectText: {
-    color: '#ff0000',
+    color: '#8f0b0b',
     fontWeight: '500',
   },
   helpTextContainer: {

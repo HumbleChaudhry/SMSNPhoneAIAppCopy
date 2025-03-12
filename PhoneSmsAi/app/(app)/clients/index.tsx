@@ -86,7 +86,7 @@ export default function ClientsScreen() {
   if (loading && !refreshing) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#ff0000" />
+        <ActivityIndicator size="large" color="#8F0B0B" />
         <Text style={styles.loadingText}>Loading clients...</Text>
       </View>
     );
@@ -95,12 +95,12 @@ export default function ClientsScreen() {
   if (error && !refreshing) {
     return (
       <View style={styles.centered}>
-        <Text style={styles.errorText}>{error}</Text>
+        <Text style={{ color: '#8F0B0B' }}>{error}</Text>
         <Button
           mode="contained"
           onPress={refreshClients}
           style={styles.retryButton}
-          buttonColor="#ff0000"
+          buttonColor="#8F0B0B"
         >
           Retry
         </Button>
@@ -130,7 +130,7 @@ export default function ClientsScreen() {
       {/* Custom Search Bar */}
       <View style={styles.searchContainer}>
         <View style={styles.searchBar}>
-          <MaterialCommunityIcons name="magnify" size={22} color="#ff0000" style={styles.searchIcon} />
+          <MaterialCommunityIcons name="magnify" size={22} color="#8f0b0b" style={styles.searchIcon} />
           <TextInput
             placeholder="Search"
             value={searchQuery}
@@ -150,7 +150,7 @@ export default function ClientsScreen() {
             mode="contained"
             onPress={() => router.push('/clients/new')}
             style={styles.addButton}
-            buttonColor="#ff0000"
+            buttonColor="#8f0b0b"
           >
             Add Client
           </Button>
@@ -159,7 +159,7 @@ export default function ClientsScreen() {
         <ScrollView
           style={styles.list}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#ff0000"]} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#8f0b0b"]} />
           }
         >
           {clients.map((client) => (
@@ -168,20 +168,20 @@ export default function ClientsScreen() {
               title={client.name}
               description={client.phone}
               left={(props) => (
-                <List.Icon {...props} icon="account" color="#ff0000" />
+                <List.Icon {...props} icon="account" color="#8f0b0b" />
               )}
               right={(props) => (
                 <View style={styles.itemActions}>
                   <IconButton
                     {...props}
                     icon="message-text"
-                    iconColor="#ff0000"
+                    iconColor="#8f0b0b"
                     onPress={() => router.push(`/messages/${client.id}`)}
                   />
                   <IconButton
                     {...props}
                     icon="delete"
-                    iconColor="#ff0000"
+                    iconColor="#8f0b0b"
                     onPress={() => handleDeletePress(client.id)}
                   />
                 </View>
@@ -253,7 +253,7 @@ const styles = StyleSheet.create({
     margin: 16,
     right: 0,
     bottom: 0,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
   listItem: {
     backgroundColor: '#f8f8f8',
@@ -261,9 +261,9 @@ const styles = StyleSheet.create({
     marginVertical: 4,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#ff000020',
+    borderColor: '#8f0b0b20',
     elevation: 2,
-    shadowColor: '#ff0000',
+    shadowColor: '#8f0b0b',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -282,7 +282,7 @@ const styles = StyleSheet.create({
     color: '#000',
   },
   errorText: {
-    color: '#ff0000',
+    color: '#8f0b0b',
     marginBottom: 10,
   },
   retryButton: {

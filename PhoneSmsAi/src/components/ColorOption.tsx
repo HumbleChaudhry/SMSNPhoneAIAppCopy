@@ -1,0 +1,1 @@
+const defaultColor = '#8F0B0B'; 

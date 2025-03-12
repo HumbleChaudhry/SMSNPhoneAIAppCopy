@@ -1,9 +1,9 @@
 import React, { useRef, useEffect, useCallback } from 'react';
-import { Animated, View, TouchableOpacity } from 'react-native';
+import { Animated, View, TouchableOpacity, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { formatDistanceToNow } from 'date-fns';
 import { ChatMessage } from '../../types';
-import { styles } from './styles';
+import { styles as baseStyles } from './styles';
 import { MESSAGE_COLORS } from '../../constants';
 
 interface MessageItemProps {
@@ -72,31 +72,31 @@ const MessageItem = React.memo<MessageItemProps>(({
   return (
     <Animated.View
       style={[
-        styles.messageWrapper,
-        isOutbound ? styles.sentWrapper : styles.receivedWrapper,
+        baseStyles.messageWrapper,
+        isOutbound ? baseStyles.sentWrapper : baseStyles.receivedWrapper,
         animatedStyle,
       ]}
     >
       <View style={[
-        styles.messageBubble,
-        isOutbound ? styles.sentBubble : styles.receivedBubble,
+        baseStyles.messageBubble,
+        isOutbound ? baseStyles.sentBubble : baseStyles.receivedBubble,
         { backgroundColor: bubbleColor },
       ]}>
-        <Text style={[styles.messageText, { color: textColor }]}>
+        <Text style={[baseStyles.messageText, { color: textColor }]}>
           {item.body}
         </Text>
       </View>
-      <Text style={styles.timestamp}>
+      <Text style={baseStyles.timestamp}>
         {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
       </Text>
       {item.status === 'failed' && (
-        <View style={styles.errorContainer}>
-          <Text style={styles.errorText}>Failed to send</Text>
+        <View style={baseStyles.errorContainer}>
+          <Text style={baseStyles.errorText}>Failed to send</Text>
           <TouchableOpacity 
-            style={styles.retryButton}
+            style={additionalStyles.retryButton}
             onPress={() => onRetry(item)}
           >
-            <Text style={styles.retryText}>Retry</Text>
+            <Text style={baseStyles.retryText}>Retry</Text>
           </TouchableOpacity>
         </View>
       )}
@@ -105,3 +105,14 @@ const MessageItem = React.memo<MessageItemProps>(({
 });
 
 export default MessageItem; 
+
+// Use a different name for our additional styles to avoid conflict
+const additionalStyles = StyleSheet.create({
+  statusIcon: {
+    color: '#8F0B0B',
+  },
+  retryButton: {
+    padding: 4,
+    backgroundColor: '#8F0B0B',
+  },
+}); 

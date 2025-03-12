@@ -61,7 +61,7 @@ export default function AppLayout() {
     <ScreenErrorBoundary>
       {companyLoading ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#ff0000" />
+          <ActivityIndicator size="large" color="#8F0B0B" />
           <Text style={styles.loadingText}>Loading company data...</Text>
         </View>
       ) : (
@@ -79,7 +79,7 @@ export default function AppLayout() {
                 paddingBottom: 8,
                 paddingTop: 8,
               },
-              tabBarActiveTintColor: '#ff0000',
+              tabBarActiveTintColor: '#8F0B0B',
               tabBarInactiveTintColor: '#8F8F8F',
               tabBarLabelStyle: {
                 fontSize: 12,
@@ -174,6 +174,6 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -6,
     right: -10,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8F0B0B',
   }
 });

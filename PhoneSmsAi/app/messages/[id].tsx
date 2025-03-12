@@ -646,7 +646,7 @@ export default function ChatDetailScreen() {
           }}
           ListFooterComponent={loadingOlderMessages ? (
             <View style={styles.loadingMore}>
-              <ActivityIndicator color={client?.chat_theme?.bubbleOutgoing || '#ff0000'} size="small" />
+              <ActivityIndicator color={client?.chat_theme?.bubbleOutgoing || '#8F0B0B'} size="small" />
             </View>
           ) : null}
           initialNumToRender={10}

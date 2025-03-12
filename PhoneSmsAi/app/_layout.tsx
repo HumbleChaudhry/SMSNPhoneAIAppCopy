@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AuthProvider } from '../contexts/AuthContext';
 import { CompanyProvider } from '../contexts/CompanyContext';
 import { ClientProvider } from '../contexts/ClientContext';
@@ -13,12 +13,56 @@ import { StyleSheet } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
 import { TransitionPresets } from '@react-navigation/stack';
 import { Easing } from 'react-native';
+import { theme } from '../src/theme';
+import { Asset } from 'expo-asset';
+import * as Font from 'expo-font';
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
+import * as SplashScreen from 'expo-splash-screen';
+
+// Keep splash screen visible while we load resources
+SplashScreen.preventAutoHideAsync();
+
+// Function to preload icon fonts
+async function preloadFonts() {
+  await Font.loadAsync(MaterialIcons.font);
+  await Font.loadAsync(MaterialCommunityIcons.font);
+}
 
 export default function RootLayout() {
+  const [appIsReady, setAppIsReady] = useState(false);
+
+  useEffect(() => {
+    async function prepare() {
+      try {
+        // Pre-load fonts and other assets
+        await preloadFonts();
+        // You can also preload images here if needed
+      } catch (e) {
+        console.warn(e);
+      } finally {
+        // Tell the application to render
+        setAppIsReady(true);
+      }
+    }
+
+    prepare();
+  }, []);
+
+  useEffect(() => {
+    if (appIsReady) {
+      // This tells the splash screen to hide immediately
+      SplashScreen.hideAsync();
+    }
+  }, [appIsReady]);
+
+  if (!appIsReady) {
+    return null;
+  }
+
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <PaperProvider theme={appTheme}>
+        <PaperProvider theme={theme}>
           <CompanyProvider>
             <ClientProvider>
               <GestureHandlerRootView style={styles.container}>

@@ -19,7 +19,7 @@ export default function ClientDetailScreen() {
   if (!client) {
     return (
       <View style={styles.centered}>
-        <Text>Client not found</Text>
+        <Text style={{ color: '#8F0B0B' }}>Client not found</Text>
         <Button onPress={() => router.back()}>Go Back</Button>
       </View>
     );
@@ -237,15 +237,15 @@ const styles = StyleSheet.create({
   actionButton: {
     flex: 1,
     marginHorizontal: 4,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
   backButton: {
     marginBottom: 8,
   },
   phoneButton: {
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
   emailButton: {
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
 });

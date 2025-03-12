@@ -112,7 +112,8 @@ export default function CompanyRegister() {
           loading={loading}
           disabled={loading || !formData.name}
           style={styles.button}
-          buttonColor="#ff0000"
+          labelStyle={styles.buttonText}
+          buttonColor="#8F0B0B"
         >
           Create Company
         </Button>
@@ -132,9 +133,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#f8f8f8',
     borderWidth: 1,
-    borderColor: '#ff000020',
+    borderColor: '#8F0B0B20',
     elevation: 2,
-    shadowColor: '#ff0000',
+    shadowColor: '#8F0B0B',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -145,20 +146,26 @@ const styles = StyleSheet.create({
     color: '#000',
     fontSize: 24,
     fontWeight: 'bold',
+    fontFamily: 'System',
   },
   input: {
     marginBottom: 16,
     backgroundColor: '#fff',
-    borderColor: '#ff000020',
+    borderColor: '#8F0B0B20',
   },
   button: {
     marginTop: 24,
     paddingVertical: 6,
-    backgroundColor: '#ff0000',
+  },
+  buttonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+    fontFamily: 'System',
   },
   error: {
     marginBottom: 16,
     textAlign: 'center',
-    color: '#ff0000',
+    color: '#8F0B0B',
   },
 });

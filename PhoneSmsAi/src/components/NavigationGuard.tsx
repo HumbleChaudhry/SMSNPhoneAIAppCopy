@@ -51,5 +51,6 @@ export function NavigationGuard() {
     return () => clearTimeout(timer);
   }, [navigationState?.key, user?.id, company?.id, segments[0]]);
 
+  // This component doesn't render anything, it just handles navigation logic
   return null;
 }

@@ -207,7 +207,7 @@ export default function NewGenerator() {
               disabled={loading || 
                 !formData.name.trim() || 
                 (promptMode === 'custom' && !formData.customPrompt.trim())}
-              style={[styles.button, { backgroundColor: '#ff0000' }]}
+              style={[styles.button, { backgroundColor: '#8f0b0b' }]}
             >
               Create Generator
             </Button>

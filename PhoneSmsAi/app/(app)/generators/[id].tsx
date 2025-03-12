@@ -55,7 +55,7 @@ interface Generator {
 type PromptMode = 'predefined' | 'custom';
 
 // Add a constant for the brand color
-const BRAND_COLOR = '#ff0000';
+const BRAND_COLOR = '#8f0b0b';
 
 export default function GeneratorDetails() {
   const { id } = useLocalSearchParams();
@@ -697,7 +697,7 @@ export default function GeneratorDetails() {
                 !formData?.name?.trim() ||
                 (promptMode === 'custom' && !formData?.customPrompt?.trim())
               }
-              style={[styles.button, { backgroundColor: BRAND_COLOR }]}
+              style={{ backgroundColor: '#8F0B0B' }}
             >
               Save Changes
             </Button>

@@ -1,7 +1,7 @@
 import { MD3LightTheme } from 'react-native-paper';
 
 export const appColors = {
-  primary: '#ff0000',
+  primary: '#8f0b0b',
   secondary: '#000000',
   accent: '#ff3333',
   background: '#ffffff',

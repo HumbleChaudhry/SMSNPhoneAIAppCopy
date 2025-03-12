@@ -236,7 +236,7 @@ export default function AIKnowledgeScreen() {
         <IconButton 
           icon="arrow-left" 
           onPress={() => router.back()}
-          iconColor="#ff0000"
+          iconColor="#8f0b0b"
         />
         <Text variant="headlineMedium">AI Knowledge Base</Text>
       </View>

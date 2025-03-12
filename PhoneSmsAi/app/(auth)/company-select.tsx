@@ -66,11 +66,36 @@ export default function CompanySelect() {
   if (companiesLoading && !skipRefresh) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#ff0000" />
+        <ActivityIndicator size="large" color="#8F0B0B" />
         <Text style={styles.loadingText}>Loading your companies...</Text>
       </View>
     );
   }
+
+  const renderCompanyItem = ({ item }) => (
+    <Card 
+      style={styles.card} 
+      onPress={() => handleCompanySelect(item.id)}
+    >
+      <Card.Content>
+        <View style={styles.companyHeader}>
+          {item.logo ? (
+            <Image source={{ uri: item.logo }} style={styles.logoPlaceholder} />
+          ) : (
+            <View style={styles.logoPlaceholder}>
+              <Text style={styles.logoText}>
+                {item.name.charAt(0).toUpperCase()}
+              </Text>
+            </View>
+          )}
+          <View style={styles.companyInfo}>
+            <Text variant="titleMedium">{item.name}</Text>
+            {item.phone && <Text variant="bodySmall">{item.phone}</Text>}
+          </View>
+        </View>
+      </Card.Content>
+    </Card>
+  );
 
   return (
     <Surface style={styles.container}>
@@ -86,34 +111,21 @@ export default function CompanySelect() {
           <Text variant="bodyLarge" style={styles.emptyText}>
             You don't have any companies yet.
           </Text>
-          <Button 
-            mode="contained" 
+          <TouchableOpacity 
+            style={styles.addCompanyButton} 
             onPress={handleAddCompany}
-            style={styles.addButton}
           >
-            Create Your First Company
-          </Button>
+            <Text style={{ color: '#8F0B0B' }}>
+              Create a new company
+            </Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <FlatList
           data={companies}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
-          renderItem={({ item }) => (
-            <Card style={styles.card} onPress={() => handleCompanySelect(item.id)}>
-              <Card.Content>
-                <View style={styles.companyHeader}>
-                  <View style={styles.logoPlaceholder}>
-                    <Text variant="titleLarge">{item.name.charAt(0)}</Text>
-                  </View>
-                  <View style={styles.companyInfo}>
-                    <Text variant="titleMedium">{item.name}</Text>
-                    <Text variant="bodySmall">{item.phone || 'No phone number'}</Text>
-                  </View>
-                </View>
-              </Card.Content>
-            </Card>
-          )}
+          renderItem={renderCompanyItem}
           ItemSeparatorComponent={() => <View style={{ height: 16 }} />}
           ListFooterComponent={
             <View style={styles.footer}>
@@ -198,10 +210,15 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8F0B0B',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 16,
+  },
+  logoText: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
   },
   companyInfo: {
     flex: 1,
@@ -217,8 +234,8 @@ const styles = StyleSheet.create({
     marginBottom: 24,
     color: '#666',
   },
-  addButton: {
-    backgroundColor: '#ff0000',
+  addCompanyButton: {
+    backgroundColor: '#8F0B0B',
   },
   footer: {
     marginTop: 24,

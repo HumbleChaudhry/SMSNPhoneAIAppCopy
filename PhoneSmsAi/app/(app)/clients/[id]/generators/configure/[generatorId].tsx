@@ -93,7 +93,7 @@ export default function ConfigureGeneratorScreen() {
   if (loading || !generator) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#ff0000" />
+        <ActivityIndicator size="large" color="#8f0b0b" />
       </View>
     );
   }
@@ -189,7 +189,7 @@ const styles = StyleSheet.create({
   },
   button: {
     marginTop: 16,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
   centered: {
     flex: 1,

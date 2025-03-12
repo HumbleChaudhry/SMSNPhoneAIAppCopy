@@ -168,7 +168,7 @@ export default function ClientGeneratorsScreen() {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#ff0000" />
+        <ActivityIndicator size="large" color="#8f0b0b" />
       </View>
     );
   }
@@ -182,8 +182,8 @@ export default function ClientGeneratorsScreen() {
           <RefreshControl 
             refreshing={refreshing} 
             onRefresh={onRefresh}
-            colors={['#ff0000']}
-            tintColor="#ff0000"
+            colors={['#8f0b0b']}
+            tintColor="#8f0b0b"
             progressViewOffset={20}
           />
         }
@@ -215,7 +215,7 @@ export default function ClientGeneratorsScreen() {
                   <Switch
                     value={instance.is_active}
                     onValueChange={() => handleToggleActive(instance.id, instance.is_active)}
-                    color="#ff0000"
+                    color="#8f0b0b"
                   />
                 </View>
 
@@ -311,14 +311,14 @@ const styles = StyleSheet.create({
   },
   addButton: {
     marginTop: 16,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
   fab: {
     position: 'absolute',
     margin: 16,
     right: 0,
     bottom: 0,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
   snackbar: {
     position: 'absolute',

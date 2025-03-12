@@ -97,7 +97,7 @@ export default function ServiceAreasScreen() {
         <IconButton 
           icon="arrow-left" 
           onPress={() => router.back()}
-          iconColor="#ff0000"
+          iconColor="#8f0b0b"
         />
         <Text variant="headlineMedium">Service Areas</Text>
       </View>
@@ -135,7 +135,7 @@ export default function ServiceAreasScreen() {
                 icon="close" 
                 size={20}
                 onPress={() => removeArea(index)}
-                iconColor="#ff0000"
+                iconColor="#8f0b0b"
               />
             </View>
             <View style={styles.areaDetails}>
@@ -204,7 +204,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     marginTop: 16,
     marginBottom: 8,
-    color: '#ff0000',
+    color: '#8f0b0b',
   },
   addArea: {
     flexDirection: 'row',
@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
     marginRight: 8,
   },
   addButton: {
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
     justifyContent: 'center',
   },
   areaCard: {
@@ -241,6 +241,6 @@ const styles = StyleSheet.create({
   },
   saveButton: {
     marginTop: 24,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
 }); 

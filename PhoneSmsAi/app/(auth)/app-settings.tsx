@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, ScrollView, StyleSheet } from 'react-native';
-import { Text, List, Switch, Button } from 'react-native-paper';
+import { Text, List, Switch, Button, IconButton } from 'react-native-paper';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRouter } from 'expo-router';
 
@@ -15,31 +15,30 @@ export default function AppSettingsScreen() {  // Make sure to export default
         <List.Item
           title="Profile"
           description="Manage your account details"
-          left={props => <List.Icon {...props} icon="account" color="#ff0000" />}
+          left={props => <List.Icon {...props} icon="account" color="#8F0B0B" />}
           titleStyle={styles.titleText}
           descriptionStyle={styles.descriptionText}
         />
         <List.Item
           title="Notifications"
           description="Configure app notifications"
-          left={props => <List.Icon {...props} icon="bell" color="#ff0000" />}
+          left={props => <List.Icon {...props} icon="bell" color="#8F0B0B" />}
           titleStyle={styles.titleText}
           descriptionStyle={styles.descriptionText}
         />
         <List.Item
           title="Privacy"
           description="Manage privacy settings"
-          left={props => <List.Icon {...props} icon="shield" color="#ff0000" />}
+          left={props => <List.Icon {...props} icon="shield" color="#8F0B0B" />}
           titleStyle={styles.titleText}
           descriptionStyle={styles.descriptionText}
         />
       </List.Section>
 
       <Button 
-        mode="outlined" 
+        mode="contained" 
         onPress={signOut}
-        style={styles.signOutButton}
-        textColor="#ff0000"
+        style={{ backgroundColor: '#8F0B0B', marginTop: 20 }}
       >
         Sign Out
       </Button>
@@ -53,7 +52,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#000',
   },
   subheader: {
-    color: '#ff0000',
+    color: '#8F0B0B',
   },
   titleText: {
     color: '#fff',
@@ -63,7 +62,7 @@ const styles = StyleSheet.create({
   },
   signOutButton: {
     margin: 16,
-    borderColor: '#ff0000',
+    borderColor: '#8f0b0b',
     borderWidth: 2,
   },
 }); 

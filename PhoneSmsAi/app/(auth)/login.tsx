@@ -114,8 +114,7 @@ export default function LoginScreen() {
           onPress={handleSubmit}
           loading={loading}
           disabled={loading}
-          style={styles.button}
-          buttonColor="#ff0000"
+          style={[styles.button, { backgroundColor: '#8F0B0B' }]}
         >
           Sign In
         </Button>
@@ -124,7 +123,7 @@ export default function LoginScreen() {
           mode="text"
           onPress={handleForgotPassword}
           style={styles.forgotButton}
-          textColor="#ff0000"
+          textColor="#8F0B0B"
         >
           Forgot Password?
         </Button>
@@ -134,7 +133,7 @@ export default function LoginScreen() {
           <Link href="/register" asChild>
             <Button
               mode="text"
-              textColor="#ff0000"
+              textColor="#8F0B0B"
               style={styles.linkButton}
             >
               Sign Up
@@ -161,9 +160,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#f8f8f8',
     borderWidth: 1,
-    borderColor: '#ff000020',
+    borderColor: '#8F0B0B20',
     elevation: 2,
-    shadowColor: '#ff0000',
+    shadowColor: '#8F0B0B',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -176,13 +175,13 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   aiText: {
-    color: '#ff0000',
+    color: '#8F0B0B',
     fontStyle: 'italic',
   },
   input: {
     marginBottom: 16,
     backgroundColor: '#fff',
-    borderColor: '#ff000020',
+    borderColor: '#8F0B0B20',
   },
   button: {
     marginTop: 8,
@@ -204,7 +203,7 @@ const styles = StyleSheet.create({
     marginLeft: -8,
   },
   error: {
-    color: '#ff0000',
+    color: '#8F0B0B',
     marginBottom: 16,
     textAlign: 'center',
   },

@@ -22,7 +22,7 @@ export function Toast() {
   const { message, show, type, hideToast } = useToastStore();
 
   const backgroundColor = type === 'success' ? '#34C759' 
-    : type === 'error' ? '#FF3B30' 
+    : type === 'error' ? '#8F0B0B' 
     : '#007AFF';
 
   return (

@@ -184,7 +184,7 @@ export default function ClientGeneratorScreen() {
   if (loading) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#ff0000" />
+        <ActivityIndicator size="large" color="#8f0b0b" />
       </View>
     );
   }
@@ -296,7 +296,7 @@ export default function ClientGeneratorScreen() {
         <Dialog visible={showSendDialog} dismissable={false}>
           <Dialog.Title>Sending Message</Dialog.Title>
           <Dialog.Content>
-            <ActivityIndicator animating={true} color="#ff0000" />
+            <ActivityIndicator animating={true} color="#8f0b0b" />
           </Dialog.Content>
         </Dialog>
       </Portal>
@@ -349,7 +349,7 @@ const styles = StyleSheet.create({
   },
   sendButton: {
     marginTop: 16,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
   messageItem: {
     marginBottom: 16,

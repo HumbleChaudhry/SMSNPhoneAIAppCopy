@@ -149,7 +149,7 @@ export default function BusinessHoursScreen() {
         <IconButton 
           icon="arrow-left" 
           onPress={() => router.back()}
-          iconColor="#ff0000"
+          iconColor="#8f0b0b"
         />
         <Text variant="headlineMedium">Business Hours</Text>
       </View>
@@ -209,7 +209,7 @@ const styles = StyleSheet.create({
   },
   dayLabel: {
     marginBottom: 8,
-    color: '#ff0000',
+    color: '#8f0b0b',
   },
   hoursRow: {
     flexDirection: 'row',
@@ -227,6 +227,6 @@ const styles = StyleSheet.create({
   },
   saveButton: {
     marginTop: 24,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8f0b0b',
   },
 }); 

@@ -40,7 +40,7 @@ export default function CompanyInfoScreen() {
         <IconButton 
           icon="arrow-left" 
           onPress={() => router.back()}
-          iconColor="#ff0000"
+          iconColor="#8F0B0B"
         />
         <Text variant="headlineMedium">Company Information</Text>
       </View>

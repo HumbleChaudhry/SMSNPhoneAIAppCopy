@@ -193,7 +193,7 @@ export default function NewClientScreen() {
           <Button
             mode="contained"
             onPress={handleSubmit}
-            style={styles.button}
+            style={{ backgroundColor: '#8F0B0B' }}
             loading={loading}
             disabled={loading}
           >

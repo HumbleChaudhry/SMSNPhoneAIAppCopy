@@ -26,6 +26,8 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
   const headerTitle = isUnknownClient ? client?.phone : client?.name;
   const headerSubtitle = !isUnknownClient && client?.phone;
 
+  const activeColor = '#8F0B0B';
+
   return (
     <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#000000' }]}>
       <View style={styles.headerContent}>

@@ -38,13 +38,15 @@ export function CompanyHeader() {
     setDropdownVisible(false);
   };
   
-  const navigateSettings = useCallback(() => {
-    // Close the dropdown first
+  const handleSettingsPress = () => {
+    // Change this to ensure proper modal presentation
     closeDropdown();
-    
-    // Navigate to the root-level settings modal
-    router.push('/settings');
-  }, [router]);
+    // Use router.push instead of navigate to ensure correct animation
+    router.push({
+      pathname: '/settings',
+      params: { presentation: 'modal', animation: 'fade' }
+    });
+  };
   
   return (
     <View style={styles.container}>
@@ -52,11 +54,11 @@ export function CompanyHeader() {
         <IconButton
           icon="arrow-left"
           size={24}
-          iconColor="#ff0000" 
+          iconColor="#8F0B0B" 
           onPress={handleBackToHub}
         />
         
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.companySelector} 
           onPress={toggleMenu}
           activeOpacity={0.7}
@@ -74,14 +76,14 @@ export function CompanyHeader() {
             <IconButton
               icon="dots-vertical"
               size={24}
-              iconColor="#ff0000"
+              iconColor="#8F0B0B"
               onPress={openDropdown}
             />
           }
           contentStyle={styles.menuContent}
         >
           <Menu.Item 
-            onPress={navigateSettings} 
+            onPress={handleSettingsPress} 
             title="Settings" 
             leadingIcon="cog"
           />

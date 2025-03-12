@@ -23,7 +23,7 @@ function MetricCard({ title, value, icon, trend }: MetricCardProps) {
           <MaterialCommunityIcons
             name={icon}
             size={24}
-            color="#ff0000"
+            color="#8F0B0B"
           />
           <Text variant="titleMedium" style={styles.metricTitle}>{title}</Text>
         </View>
@@ -33,12 +33,12 @@ function MetricCard({ title, value, icon, trend }: MetricCardProps) {
             <MaterialCommunityIcons
               name={trend >= 0 ? 'trending-up' : 'trending-down'}
               size={20}
-              color={trend >= 0 ? '#00ff00' : '#ff0000'}
+              color={trend >= 0 ? '#00ff00' : '#8F0B0B'}
             />
             <Text
               style={[
                 styles.trendText,
-                { color: trend >= 0 ? '#00ff00' : '#ff0000' }
+                { color: trend >= 0 ? '#00ff00' : '#8F0B0B' }
               ]}
             >
               {Math.abs(trend)}%
@@ -70,7 +70,7 @@ function ActivityItem({ type, title, timestamp }: ActivityItemProps) {
         <MaterialCommunityIcons
           name={icons[type]}
           size={24}
-          color="#ff0000"
+          color="#8F0B0B"
         />
         <View style={styles.activityText}>
           <Text style={{ color: '#000' }}>{title}</Text>
@@ -102,7 +102,7 @@ const QuickAction = ({ icon, title, onPress }: QuickActionProps) => (
       <MaterialCommunityIcons
         name={icon}
         size={32}
-        color="#ff0000"
+        color="#8F0B0B"
       />
       <Text style={styles.actionTitle}>{title}</Text>
     </Card.Content>
@@ -233,7 +233,7 @@ export default function DashboardScreen() {
         mode="outlined" 
         onPress={signOut} 
         style={styles.signOutButton}
-        textColor="#ff0000"
+        textColor="#8F0B0B"
       >
         Sign Out
       </Button>
@@ -265,8 +265,8 @@ const styles = StyleSheet.create({
     elevation: 2,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#ff000020',
-    shadowColor: '#ff0000',
+    borderColor: '#8F0B0B20',
+    shadowColor: '#8F0B0B',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -292,8 +292,8 @@ const styles = StyleSheet.create({
     elevation: 2,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#ff000020',
-    shadowColor: '#ff0000',
+    borderColor: '#8F0B0B20',
+    shadowColor: '#8F0B0B',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -326,8 +326,8 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     elevation: 2,
     borderWidth: 1,
-    borderColor: '#ff000020',
-    shadowColor: '#ff0000',
+    borderColor: '#8F0B0B20',
+    shadowColor: '#8F0B0B',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
@@ -346,7 +346,7 @@ const styles = StyleSheet.create({
   },
   signOutButton: {
     margin: 20,
-    borderColor: '#ff0000',
+    borderColor: '#8F0B0B',
     borderWidth: 2,
   },
 });

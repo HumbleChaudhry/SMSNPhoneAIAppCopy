@@ -35,8 +35,8 @@ export const styles = StyleSheet.create({
     borderColor: '#007AFF',
   },
   slider: {
-    thumbTintColor: '#ff0000',
-    minimumTrackTintColor: '#ff0000',
+    thumbTintColor: '#8f0b0b',
+    minimumTrackTintColor: '#8f0b0b',
   },
 });
 

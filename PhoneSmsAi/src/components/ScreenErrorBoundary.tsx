@@ -69,6 +69,6 @@ const styles = StyleSheet.create({
   },
   button: {
     marginTop: 20,
-    backgroundColor: '#ff0000',
+    backgroundColor: '#8F0B0B',
   },
 }); 

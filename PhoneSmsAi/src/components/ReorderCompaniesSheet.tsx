@@ -92,7 +92,7 @@ export function ReorderCompaniesSheet({ visible, onDismiss }: ReorderCompaniesSh
             <Avatar.Text 
               size={40} 
               label={item.name.substring(0, 2).toUpperCase()}
-              style={{backgroundColor: isCurrentCompany ? "#ff0000" : "#eee"}}
+              style={{backgroundColor: isCurrentCompany ? "#8F0B0B" : "#eee"}}
               color={isCurrentCompany ? "#fff" : "#666"}
             />
             <View style={styles.companyTextContainer}>
@@ -195,7 +195,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   doneButtonText: {
-    color: '#ff0000',
+    color: '#8F0B0B',
     fontWeight: 'bold',
     fontSize: 16,
   },
@@ -225,12 +225,12 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 8,
     borderLeftWidth: 3,
-    borderLeftColor: '#ff0000',
+    borderLeftColor: '#8F0B0B',
     zIndex: 999,
   },
   currentCompanyItem: {
     borderLeftWidth: 3,
-    borderLeftColor: '#ff0000',
+    borderLeftColor: '#8F0B0B',
   },
   companyInfo: {
     flexDirection: 'row',
@@ -262,7 +262,7 @@ const styles = StyleSheet.create({
   },
   dragHintBolder: {
     fontSize: 11,
-    color: '#ff0000',
+    color: '#8F0B0B',
     fontWeight: 'bold',
     marginTop: -5,
   },
