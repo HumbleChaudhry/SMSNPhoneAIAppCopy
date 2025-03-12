@@ -846,6 +846,7 @@ export default function GeneratorsScreen() {
         icon="plus"
         style={styles.fab}
         onPress={() => router.push('/generators/new')}
+        color="#FFFFFF"
       />
       
       <Portal>
