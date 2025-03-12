@@ -15,7 +15,7 @@ export interface MessageContext {
   companyId: string;
   companyKnowledge: CompanyKnowledge;
   timeOfDay: string;
-  lastMessage: string;
+  lastMessage: string | null;
   messageHistory: Array<{
     body: string;
     direction: 'inbound' | 'outbound';

@@ -40,26 +40,41 @@ export async function scheduleFollowUp(clientId: string, type: MessageType) {
   // TODO: Implement follow-up scheduling logic
 }
 
-export async function generateAIResponse(prompt: string, messageType: MessageType, context: MessageContext) {
+export async function generateAIResponse(
+  message: string, 
+  messageType: MessageType, 
+  context: MessageContext
+): Promise<string> {
   try {
-    console.log('generateAIResponse called with:', { prompt, messageType, context });
-    
-    // Fetch company knowledge
-    const { data: companyData } = await supabase
-      .from('companies')
-      .select('knowledge')
-      .eq('id', context.companyId)
-      .single();
+    // Fix the tone property access in fallback object
+    const tone = context.companyKnowledge?.tone || 'professional';
 
-    // Add null check
+    // Create a clean copy of the context with all required fields
+    const safeContext = {
+      clientId: context.clientId || '',
+      clientName: context.clientName || '',
+      companyId: context.companyId || '',
+      companyKnowledge: context.companyKnowledge || {
+        about: '',
+        services: [],
+        policies: '',
+        faqs: [],
+        tone: tone  // Use the pre-extracted tone value
+      },
+      lastMessage: context.lastMessage || null,
+      messageHistory: context.messageHistory || [],
+      timeOfDay: context.timeOfDay || 'morning'
+    };
+    
+    // Format the template using the safe context
     const enhancedPrompt = `
       Company Context:
-      ${companyData?.knowledge?.about || 'No company info available'}
-      Services: ${companyData?.knowledge?.services?.join(', ') || 'No services listed'}
-      Policies: ${companyData?.knowledge?.policies || 'No policies set'}
+      ${safeContext.companyKnowledge?.about || 'No company info available'}
+      Services: ${safeContext.companyKnowledge?.services?.join(', ') || 'No services listed'}
+      Policies: ${safeContext.companyKnowledge?.policies || 'No policies set'}
       
       Message Context:
-      ${PROMPT_TEMPLATES[messageType](context)}
+      ${PROMPT_TEMPLATES[messageType](safeContext)}
       
       Additional Requirements:
       - Use company knowledge to personalize responses
@@ -67,8 +82,7 @@ export async function generateAIResponse(prompt: string, messageType: MessageTyp
       - Use company terminology
     `;
 
-    console.log('Generated template:', enhancedPrompt);
-
+    // Only send the prompt to the API, not the full context
     const response = await fetch(`${API_URL}/api/ai/generate`, {
       method: 'POST',
       headers: {
@@ -76,10 +90,10 @@ export async function generateAIResponse(prompt: string, messageType: MessageTyp
       },
       body: JSON.stringify({
         prompt: enhancedPrompt,
-        temperature: 0.9, // Increase randomness
+        temperature: 0.9
       }),
     });
-
+    console.log('Enhanced Prompt:', enhancedPrompt);
     if (!response.ok) {
       const error = await response.json();
       throw new Error(`API error: ${error.error || response.status}`);
@@ -90,7 +104,7 @@ export async function generateAIResponse(prompt: string, messageType: MessageTyp
 
     return data.response;
   } catch (error) {
-    console.error('Message Generation Error:', error);
+    console.error('Error in AI response generation:', error);
     throw error;
   }
 }

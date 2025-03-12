@@ -24,17 +24,14 @@ export const checkCompanyKnowledge = async (
     // Attempt to fetch company knowledge
     const { data: knowledgeData, error: knowledgeError } = await supabase
       .from('companies')
-      .select('ai_knowledge')
+      .select('knowledge')
       .eq('id', companyId)
       .single();
     
-    const companyKnowledge = knowledgeData?.ai_knowledge;
+    const companyKnowledge = knowledgeData?.knowledge;
     
-    // If knowledge is missing or incomplete, show guidance popup
-    if (!companyKnowledge || 
-        !companyKnowledge.about || 
-        !companyKnowledge.services) {
-      
+    // Use validateCompanyKnowledge function
+    if (!validateCompanyKnowledge(companyKnowledge)) {
       // Show friendly guidance dialog
       Alert.alert(
         "Company Knowledge Missing",
@@ -91,4 +88,17 @@ export const useCompanyKnowledgeCheck = () => {
   ) => {
     return checkCompanyKnowledge(companyId, router, onSuccess, onFailure);
   };
+};
+
+// Make validation more flexible - only require about field
+const validateCompanyKnowledge = (knowledge?: CompanyKnowledge) => {
+  if (!knowledge) return false;
+  
+  // Just check if about exists - we'll consider this the minimum requirement
+  const hasRequiredFields = !!knowledge.about;
+  
+  console.log('Knowledge validation result:', hasRequiredFields, knowledge);
+  console.log('Services present:', Array.isArray(knowledge.services) ? knowledge.services.length > 0 : !!knowledge.services);
+  
+  return hasRequiredFields;
 }; 

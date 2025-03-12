@@ -1,4 +1,4 @@
-import { CompanyKnowledge } from '../../src/types';
+import { CompanyKnowledge } from '../src/types';
 import { MessageContext } from '../../src/services/ai/messageTypes';
 
 // Add interface for return type
@@ -46,18 +46,31 @@ export class CloudAIService {
 
   async generateResponse(prompt: string, context: any, retries = 3): Promise<AIResponse> {
     try {
-      const companyInfo = context.companyKnowledge;
-      const hours = companyInfo.business_hours ? JSON.parse(companyInfo.business_hours) : null;
+      // Add safety checks for context structure
+      if (!context) context = {};
       
-      // Format business hours nicely
+      const companyInfo = context.companyKnowledge || {};
+      
+      // Add defensive handling for business_hours
+      let hours = null;
+      try {
+        if (companyInfo.business_hours) {
+          hours = JSON.parse(companyInfo.business_hours);
+        }
+      } catch (err) {
+        console.log('Error parsing business hours:', err);
+        hours = null;
+      }
+      
+      // Format business hours nicely with null check
       const formattedHours = hours ? `
-Monday-Friday: ${hours.monday.open} - ${hours.monday.close}
-Saturday: ${hours.saturday.open} - ${hours.saturday.close}
-Sunday: ${hours.sunday.closed ? 'Closed' : `${hours.sunday.open} - ${hours.sunday.close}`}
+Monday-Friday: ${hours.monday?.open || 'N/A'} - ${hours.monday?.close || 'N/A'}
+Saturday: ${hours.saturday?.open || 'N/A'} - ${hours.saturday?.close || 'N/A'}
+Sunday: ${hours.sunday?.closed ? 'Closed' : `${hours.sunday?.open || 'N/A'} - ${hours.sunday?.close || 'N/A'}`}
 ` : 'Not specified';
 
-      const systemPrompt = `<system>You are texting like a human employee for ${companyInfo.name}. IMPORTANT: Act like you're texting from your phone, not a business AI.
-Here is the current tone we have selected: ${context.clientTone}. Change it if needed. 
+      const systemPrompt = `<system>You are texting like a human employee for ${companyInfo.name || 'a company'}. IMPORTANT: Act like you're texting from your phone, not a business AI.
+Here is the current tone we have selected: ${context.clientTone || 'professional'}. Change it if needed. 
 CRITICAL RULES:
 - NEVER prefix responses with tone labels like "Professional:" or "Casual:" or "Friendly:"
 - NO "Sent from" or taglines
@@ -132,9 +145,9 @@ If client requests professional:
 - Example: "We're located at 40 Hopewell Way NE. Our business hours are Monday-Friday 9am-6pm."
 
 CONVERSATION HISTORY:
-${context.messageHistory.map((m: {direction: string, body: string}) => 
+${context.messageHistory ? context.messageHistory.map((m: {direction: string, body: string}) => 
   `${m.direction === 'inbound' ? 'Client' : 'Assistant'}: ${m.body}`
-).join('\n')}
+).join('\n') : 'No conversation history available.'}
 
 Use all of the information below as the knowledge base for the company:
 

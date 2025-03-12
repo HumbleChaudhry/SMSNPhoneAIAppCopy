@@ -608,34 +608,53 @@ export default function GeneratorsScreen() {
                 return { success: false, client_id: clientId, error: 'No company ID' };
               }
               
-              // Generate the message for this client using AI
-              const messageContent = await generateAIResponse('', MessageType.WASH_REMINDER, {
+              // Fetch company knowledge
+              const companyKnowledge = await fetchCompanyKnowledge(company.id);
+              
+              // Create a properly structured message context with all required fields
+              const messageContext = {
                 clientId: clientId,
                 clientName: clientName,
                 companyId: company.id,
-                companyKnowledge: {},
+                companyKnowledge: companyKnowledge || {
+                  about: '',
+                  services: [],
+                  policies: '',
+                  faqs: [], 
+                  tone: 'professional'
+                },
                 lastMessage: null,
                 messageHistory: [],
                 timeOfDay: new Date().getHours() < 12 ? 'morning' : 
                            new Date().getHours() < 17 ? 'afternoon' : 'evening'
+              };
+              
+              // Log the structured context for debugging
+              console.log('Sending message with context:', JSON.stringify(messageContext, null, 2));
+              
+              // Get AI response - this returns an object with a response property
+              const aiResponse = await generateAIResponse('', MessageType.WASH_REMINDER, messageContext);
+              
+              // Extract the response text properly
+              const messageContent = typeof aiResponse === 'object' ? aiResponse.response : aiResponse;
+              
+              // Make sure we have content before sending
+              if (!messageContent) {
+                console.error('No content returned from AI');
+                return { success: false, client_id: clientId, error: 'No content generated' };
+              }
+              
+              // Send the message with properly extracted content
+              await messageService.sendMessage({
+                content: messageContent,
+                clientIds: [clientId]
               });
               
-              // Send the message
-              if (messageContent) {
-                await messageService.sendMessage({
-                  content: messageContent,
-                  clientIds: [clientId],
-                  companyId: company.id
-                });
-                
-                console.log('Message sent to client:', clientName);
-                return { success: true, client_id: clientId };
-              } else {
-                return { success: false, client_id: clientId, error: 'Failed to generate message' };
-              }
+              console.log('Message sent to client:', clientName);
+              return { success: true, client_id: clientId };
             } catch (err) {
-              console.error('Error sending to client:', instance.client_id, err);
-              return { success: false, client_id: instance.client_id, error: err.message };
+              console.error('Error sending to client:', clientId, err);
+              return { success: false, client_id: clientId, error: err.message };
             }
           })
         );
@@ -1283,3 +1302,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#8F0B0B',
   },
 });
+
+const fetchCompanyKnowledge = async (companyId) => {
+  try {
+    const { data, error } = await supabase
+      .from('companies')
+      .select('knowledge')
+      .eq('id', companyId)
+      .single();
+      
+    if (error) throw error;
+    return data?.knowledge || {
+      about: '',
+      services: [],
+      policies: '',
+      faqs: [],
+      tone: 'professional'
+    };
+  } catch (err) {
+    console.error('Error fetching company knowledge:', err);
+    return null;
+  }
+};

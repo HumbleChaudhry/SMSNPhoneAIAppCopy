@@ -147,6 +147,12 @@ function KnowledgeEditor({ knowledge, onChange, onSave }: {
       <Button mode="contained" onPress={onSave} style={styles.saveButton}>
         Save Changes
       </Button>
+
+      {knowledge.services?.length === 0 && (
+        <Text style={styles.warningText}>
+          Adding services will improve AI responses. We recommend adding at least one service.
+        </Text>
+      )}
     </ScrollView>
   );
 }
@@ -191,7 +197,7 @@ export default function AIKnowledgeScreen() {
         // Initialize with empty structure if no data
         setKnowledge({
           about: '',
-          services: '',
+          services: [],
           policies: '',
           faqs: [],
           pricing: ''
@@ -287,5 +293,10 @@ const styles = StyleSheet.create({
   },
   saveButton: {
     margin: 16,
+  },
+  warningText: {
+    margin: 16,
+    color: 'red',
+    textAlign: 'center',
   },
 }); 

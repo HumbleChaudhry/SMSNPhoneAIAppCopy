@@ -13,7 +13,23 @@ export default async function handler(req: Request) {
   const aiService = new CloudAIService();
   
   try {
-    const { prompt, messageType, context, companyKnowledge } = await req.json();
+    let { prompt, messageType, context, companyKnowledge } = await req.json();
+    
+    // Add safeguards for null or undefined context values
+    if (!context) {
+      context = {};
+    }
+    
+    // Ensure companyKnowledge exists
+    if (!companyKnowledge) {
+      companyKnowledge = {
+        about: '',
+        services: [],
+        policies: '',
+        faqs: [],
+        tone: 'professional'
+      };
+    }
     
     // If messageType is provided, use template, otherwise use raw prompt
     let finalPrompt = prompt;
@@ -31,7 +47,11 @@ export default async function handler(req: Request) {
       finalPrompt: finalPrompt.substring(0, 100) + '...'
     });
 
-    const response = await aiService.generateResponse(finalPrompt, companyKnowledge);
+    const response = await aiService.generateResponse(finalPrompt, {
+      companyKnowledge,
+      messageHistory: context?.messageHistory || [],
+      clientTone: context?.clientTone || 'professional'
+    });
     console.log('✅ AI Response:', { 
       response: response.response.substring(0, 100) + '...' 
     });
