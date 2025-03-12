@@ -16,6 +16,8 @@ import { supabase } from '../../../../../lib/supabase';
 import { generateAIResponse } from '../../../../../src/services/ai';
 import { messageService } from '../../../../../src/services/message.service';
 import { MessageContext, MessageType } from '../../../../../src/services/ai/messageTypes';
+import { useCompanyKnowledgeCheck } from '../../../../../src/components/CompanyKnowledgeCheck';
+import { useCompanyStore } from '../../../../../src/stores/CompanyStore';
 
 interface GeneratorInstance {
   id: string;
@@ -51,6 +53,8 @@ export default function ClientGeneratorScreen() {
   const [frequency, setFrequency] = useState('1');
   const [nextRunDate, setNextRunDate] = useState<string>('');
   const [error, setError] = useState('');
+  const { company } = useCompanyStore();
+  const checkKnowledge = useCompanyKnowledgeCheck();
 
   useEffect(() => {
     fetchGeneratorInstance();
@@ -111,50 +115,43 @@ export default function ClientGeneratorScreen() {
 
   const handleSendNow = async () => {
     if (!instance) return;
-
+    
     try {
       setShowSendDialog(true);
-      const { data: clientData } = await supabase
-        .from('clients')
-        .select('*, companies(*)')
-        .eq('id', clientId)
-        .single();
-
-      if (!clientData) throw new Error('Client not found');
-
-      const context: MessageContext = {
-        clientId: clientId as string,
-        clientName: clientData.name,
-        companyId: clientData.company_id,
-        companyKnowledge: clientData.companies,
-        last_run: instance.last_run ? new Date(instance.last_run) : undefined,
-        carDetails: clientData.car,
-        timeOfDay: new Date().getHours() < 12 ? 'morning' : 
-                  new Date().getHours() < 17 ? 'afternoon' : 'evening',
-        lastMessage: '',
-        messageHistory: [],
-        clientTone: 'friendly'
-      };
-
-      const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
-      await messageService.sendMessage({
-        content: response,
-        clientIds: [clientId as string],
+      
+      // Check company knowledge before sending
+      await checkKnowledge(company?.id, async () => {
+        // Existing code for sending message
+        const message = await generateAIResponse('', MessageType.WASH_REMINDER, {
+          clientId: instance.client_id,
+          clientName: instance.client?.name || '',
+          companyId: company?.id || '',
+          companyKnowledge: {}, // Will be populated by the API with the checked data
+          lastMessage: null,
+          messageHistory: [],
+          timeOfDay: new Date().getHours() < 12 ? 'morning' : 
+                   new Date().getHours() < 17 ? 'afternoon' : 'evening'
+        });
+        
+        // Send the message
+        await messageService.sendMessage({
+          content: message,
+          clientIds: [instance.client_id]
+        });
+        
+        // Update instance data
+        await supabase
+          .from('generator_instances')
+          .update({
+            last_run: new Date().toISOString()
+          })
+          .eq('id', instance.id);
+          
+        await fetchGeneratorInstance();
       });
-
-      const { error } = await supabase
-        .from('generator_instances')
-        .update({
-          last_run: new Date().toISOString(),
-        })
-        .eq('id', instance.id);
-
-      if (error) throw error;
-
-      await fetchGeneratorInstance();
-    } catch (err) {
-      console.error('Error sending message:', err);
-      setError('Failed to send message');
+    } catch (error) {
+      console.error('Error sending message:', error);
+      alert('Failed to send message');
     } finally {
       setShowSendDialog(false);
     }

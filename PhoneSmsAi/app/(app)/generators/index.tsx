@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, ScrollView, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, ScrollView, RefreshControl, ActivityIndicator, Alert } from 'react-native';
 import {
   Text,
   FAB,
@@ -24,6 +24,7 @@ import { messageService } from '../../../src/services/message.service';
 import { supabase } from '../../../lib/supabase';
 import { useRouter } from 'expo-router';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
+import { useCompanyKnowledgeCheck } from '../../../src/components/CompanyKnowledgeCheck';
 
 type Client = {
   id: string;
@@ -143,6 +144,7 @@ export default function GeneratorsScreen() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const { company, lastUpdated } = useCompanyStore();
+  const checkKnowledge = useCompanyKnowledgeCheck();
 
   // Add console log for initial render
   useEffect(() => {
@@ -562,9 +564,98 @@ export default function GeneratorsScreen() {
   };
 
   const sendToAll = async (generatorId: string) => {
-    const generator = generators.find(g => g.id === generatorId);
-    if (!generator) return;
-    await handleSendNow(generator);
+    try {
+      console.log('Sending to all clients for generator:', generatorId);
+      
+      const generator = generators.find(g => g.id === generatorId);
+      if (!generator) {
+        console.error('Generator not found');
+        return;
+      }
+      
+      // Get all instance IDs for this generator
+      const instances = generator.generator_instances;
+      
+      if (!instances || instances.length === 0) {
+        console.warn('No clients found for this generator');
+        alert('No clients are attached to this generator');
+        return;
+      }
+      
+      // Check company knowledge before proceeding
+      await checkKnowledge(company?.id, async () => {
+        // Display a loading toast or indicator
+        alert(`Sending messages to ${instances.length} clients...`);
+        
+        // Process each client in parallel
+        const results = await Promise.all(
+          instances.map(async (instance) => {
+            try {
+              if (!instance.client_id || !instance.client.name) {
+                console.warn('Missing client data for instance:', instance);
+                return { success: false, client_id: instance.client_id, error: 'Missing client data' };
+              }
+              
+              console.log('Processing client:', instance.client.name);
+              
+              // Get client details from either the instance or the clients array
+              const clientId = instance.client_id;
+              const clientName = instance.client.name;
+              
+              // Get the company details
+              if (!company?.id) {
+                console.error('No company ID available');
+                return { success: false, client_id: clientId, error: 'No company ID' };
+              }
+              
+              // Generate the message for this client using AI
+              const messageContent = await generateAIResponse('', MessageType.WASH_REMINDER, {
+                clientId: clientId,
+                clientName: clientName,
+                companyId: company.id,
+                companyKnowledge: {},
+                lastMessage: null,
+                messageHistory: [],
+                timeOfDay: new Date().getHours() < 12 ? 'morning' : 
+                           new Date().getHours() < 17 ? 'afternoon' : 'evening'
+              });
+              
+              // Send the message
+              if (messageContent) {
+                await messageService.sendMessage({
+                  content: messageContent,
+                  clientIds: [clientId],
+                  companyId: company.id
+                });
+                
+                console.log('Message sent to client:', clientName);
+                return { success: true, client_id: clientId };
+              } else {
+                return { success: false, client_id: clientId, error: 'Failed to generate message' };
+              }
+            } catch (err) {
+              console.error('Error sending to client:', instance.client_id, err);
+              return { success: false, client_id: instance.client_id, error: err.message };
+            }
+          })
+        );
+        
+        // Show results summary
+        const successful = results.filter(r => r.success).length;
+        alert(`Messages sent to ${successful} of ${instances.length} clients`);
+      });
+      
+    } catch (error) {
+      console.error('Error in sendToAll:', error);
+      
+      // Check if it's a company knowledge error
+      if (error.message && error.message.includes('companyKnowledge')) {
+        // The useCompanyKnowledgeCheck hook will handle this error
+      } else {
+        // Handle other errors
+        alert('Failed to send messages: ' + error.message);
+      }
+    }
   };
 
   const toggleSelectAll = () => {
