@@ -714,6 +714,10 @@ export default function GeneratorsScreen() {
     }
   };
 
+  const handleGeneratorSelect = (generator) => {
+    router.push(`/generators/${generator.id}`);
+  };
+
   const renderContent = () => {
     if (loading) {
       return (
@@ -770,7 +774,11 @@ export default function GeneratorsScreen() {
         }
       >
         {generators.map((generator) => (
-          <Card key={generator.id} style={styles.card}>
+          <Card
+            key={generator.id}
+            style={styles.card}
+            onPress={() => handleGeneratorSelect(generator)}
+          >
             <Card.Content>
               <View style={styles.cardHeader}>
                 <View>
@@ -791,7 +799,8 @@ export default function GeneratorsScreen() {
                     }
                   >
                     <Menu.Item
-                      title="Edit"
+                      title="View Details"
+                      leadingIcon="eye"
                       onPress={() => {
                         setSelectedMenu(null);
                         router.push(`/generators/${generator.id}`);
