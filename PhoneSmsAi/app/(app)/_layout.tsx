@@ -1,6 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Tabs } from 'expo-router';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { CompanyHeader } from '../../src/components/CompanyHeader';
 import { useMessageStore } from '../../src/stores/MessageStore';
 import { usePathname, router } from 'expo-router';
@@ -8,12 +8,15 @@ import { View, StyleSheet, ActivityIndicator, Animated } from 'react-native';
 import { Badge, Text } from 'react-native-paper';
 import { ScreenErrorBoundary } from '../../src/components/ScreenErrorBoundary';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
+import { useClientStore } from '../../src/stores/ClientStore';
 
 export default function AppLayout() {
   const pathname = usePathname();
   const lastClientsRoute = useRef<string>('/clients');
   const { companyLoading } = useCompanyStore();
   const fadeAnim = useRef(new Animated.Value(0)).current;
+  const { clients } = useClientStore();
+  const [unreadChatsCount, setUnreadChatsCount] = useState(0);
 
   // Initialize message subscription
   useEffect(() => {
@@ -43,6 +46,17 @@ export default function AppLayout() {
     }
   }, [companyLoading, fadeAnim]);
 
+  // Calculate unread chats count
+  useEffect(() => {
+    // Filter clients that have unread messages
+    const clientsWithUnread = clients.filter(client => 
+      client.unread_count && client.unread_count > 0
+    );
+    
+    // Set the count of clients with unread messages
+    setUnreadChatsCount(clientsWithUnread.length);
+  }, [clients]);
+
   const handleTabPress = (route: string) => {
     if (pathname.startsWith(route)) {
       // If already in clients tab, go to main clients screen
@@ -52,10 +66,6 @@ export default function AppLayout() {
       router.push(lastClientsRoute.current);
     }
   };
-
-  // Get unread message count for badge
-  const { messages } = useMessageStore();
-  const unreadCount = messages.filter(msg => msg.direction === 'inbound' && msg.status !== 'read').length;
 
   return (
     <ScreenErrorBoundary>
@@ -131,16 +141,17 @@ export default function AppLayout() {
                 tabBarIcon: ({ color, size }) => (
                   <View>
                     <MaterialCommunityIcons name="chat" size={28} color={color} />
-                    {unreadCount > 0 && (
+                    {unreadChatsCount > 0 && (
                       <Badge
                         style={styles.badge}
                         size={18}
                       >
-                        {unreadCount > 99 ? '99+' : unreadCount}
+                        {unreadChatsCount > 99 ? '99+' : unreadChatsCount}
                       </Badge>
                     )}
                   </View>
                 ),
+                tabBarBadge: unreadChatsCount > 0 ? unreadChatsCount : undefined,
               }}
             />
             <Tabs.Screen
