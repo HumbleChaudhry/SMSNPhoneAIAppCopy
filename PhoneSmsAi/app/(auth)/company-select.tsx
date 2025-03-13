@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, FlatList, StyleSheet, Image, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, Divider, ActivityIndicator, Surface } from 'react-native-paper';
+import { Text, Card, Button, Divider, ActivityIndicator, Surface, IconButton } from 'react-native-paper';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { useAuth } from '../../contexts/AuthContext';
@@ -62,6 +62,10 @@ export default function CompanySelect() {
   const handleAddCompany = () => {
     router.push('/(auth)/company/register');
   };
+  
+  const navigateToSettings = () => {
+    router.push('/(auth)/app-settings');
+  };
 
   if (companiesLoading && !skipRefresh) {
     return (
@@ -100,10 +104,17 @@ export default function CompanySelect() {
   return (
     <Surface style={styles.container}>
       <View style={styles.header}>
+        <IconButton
+          icon="account-circle"
+          size={28}
+          iconColor="#8F0B0B"
+          onPress={navigateToSettings}
+          style={styles.profileIcon}
+        />
         <Text variant="headlineMedium" style={styles.title}>Select a Company</Text>
-        <Text variant="bodyMedium" style={styles.subtitle}>
-          Welcome, {user?.email}
-        </Text>
+        <View style={{width: 40}}>
+          {/* Empty placeholder - DO NOT PUT TEXT HERE */}
+        </View>
       </View>
 
       {companies.length === 0 ? (
@@ -111,14 +122,14 @@ export default function CompanySelect() {
           <Text variant="bodyLarge" style={styles.emptyText}>
             You don't have any companies yet.
           </Text>
-          <TouchableOpacity 
-            style={styles.addCompanyButton} 
+          <Button
+            mode="contained"
             onPress={handleAddCompany}
+            style={styles.createButton}
+            icon="plus"
           >
-            <Text style={{ color: '#8F0B0B' }}>
-              Create a new company
-            </Text>
-          </TouchableOpacity>
+            Create a new company
+          </Button>
         </View>
       ) : (
         <FlatList
@@ -176,14 +187,15 @@ const styles = StyleSheet.create({
   },
   header: {
     padding: 24,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
+  },
+  profileIcon: {
+    margin: 0,
   },
   title: {
     fontWeight: 'bold',
-    marginBottom: 8,
-  },
-  subtitle: {
-    color: '#666',
   },
   loadingContainer: {
     flex: 1,
@@ -234,8 +246,9 @@ const styles = StyleSheet.create({
     marginBottom: 24,
     color: '#666',
   },
-  addCompanyButton: {
+  createButton: {
     backgroundColor: '#8F0B0B',
+    marginTop: 16,
   },
   footer: {
     marginTop: 24,
