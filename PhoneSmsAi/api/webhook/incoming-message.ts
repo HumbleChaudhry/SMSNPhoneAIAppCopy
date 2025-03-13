@@ -183,7 +183,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       clientData = newClient;
     }
 
-    // Create message
+    // Create message in database
     const { data: newMessage, error: messageError } = await supabase
       .from('messages')
       .insert({
@@ -202,10 +202,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new Error('Failed to create message');
     }
 
+    // Get client preferences with a dedicated query focused just on preferences
+    const { data: clientPreferences, error: prefError } = await supabase
+      .from('clients')
+      .select('preferences')
+      .eq('id', clientData.id)
+      .single();
+
+    // Log the preferences for debugging
+    console.log('Client preferences:', clientPreferences);
+
+    // Check if AI auto-response is explicitly disabled
+    // Default to enabled (true) if not set
+    const aiAutoResponseEnabled = 
+      clientPreferences?.preferences?.aiAutoResponseEnabled !== false;
+
+    // If AI auto-response is disabled, skip AI generation
+    if (!aiAutoResponseEnabled) {
+      console.log(`AI auto-response disabled for client ${clientData.id}, skipping AI generation`);
+      
+      // Send acknowledgment and return
+      res.setHeader('Content-Type', 'text/xml');
+      res.send('<Response></Response>');
+      return;
+    }
+
+    // Continue with AI response generation
     // Get company data with knowledge and address
     const { data: company, error: companyError } = await supabase
       .from('companies')
-      .select('*')  // Let's get all fields first to debug
+      .select('*')
       .eq('id', clientData.company_id)
       .single();
 

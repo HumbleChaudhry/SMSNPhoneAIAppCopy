@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { View, TouchableOpacity, Image, StyleSheet } from 'react-native';
-import { Modal, Portal, Text, IconButton } from 'react-native-paper';
+import { View, TouchableOpacity, Image, StyleSheet, ScrollView } from 'react-native';
+import { Modal, Portal, Text, IconButton, Avatar, Button, Switch, Divider } from 'react-native-paper';
 import { router } from 'expo-router';
 import { ChatTheme, Client } from '../../types';
 import NotificationsModal from './NotificationsModal';
+import { supabase } from '../../../../lib/supabase';
 
 interface ProfileModalProps {
   visible: boolean;
@@ -24,11 +25,16 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
 }) => {
   const isMuted = client?.preferences?.muted || false;
   const [showNotifications, setShowNotifications] = useState(false);
+  const [showMoreOptions, setShowMoreOptions] = useState(false);
   const [notificationPreferences, setNotificationPreferences] = useState({
     muteMessages: isMuted,
     muteCalls: false,
     hidePreview: false,
   });
+  const [aiAutoResponseEnabled, setAiAutoResponseEnabled] = React.useState(
+    // Default to true if not set
+    client?.preferences?.aiAutoResponseEnabled !== false
+  );
 
   const handlePreferenceUpdate = async (key: string, value: boolean) => {
     setNotificationPreferences(prev => ({
@@ -38,6 +44,43 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
     
     if (key === 'muteMessages') {
       onToggleMute(client?.id || '');
+    }
+  };
+
+  const toggleAiAutoResponse = async () => {
+    try {
+      const newValue = !aiAutoResponseEnabled;
+      
+      // Update local state immediately for UI responsiveness
+      setAiAutoResponseEnabled(newValue);
+      
+      console.log(`Setting AI auto-response to ${newValue ? 'enabled' : 'disabled'} for client ${client.id}`);
+      
+      // Create a preferences object, preserving existing preferences
+      const preferences = {
+        ...(client?.preferences || {}),
+        aiAutoResponseEnabled: newValue
+      };
+      
+      // Update in database with a more specific update
+      const { error } = await supabase
+        .from('clients')
+        .update({ 
+          preferences: preferences,
+          updated_at: new Date().toISOString() // Force an update timestamp change
+        })
+        .eq('id', client.id);
+        
+      if (error) throw error;
+      
+      console.log(`AI auto-response ${newValue ? 'enabled' : 'disabled'} for client ${client.id}`);
+    } catch (error) {
+      console.error('Error toggling AI auto-response:', error);
+      // Revert UI state if update fails
+      setAiAutoResponseEnabled(!aiAutoResponseEnabled);
+      
+      // Show error to user
+      alert('Failed to update AI setting. Please try again.');
     }
   };
 
@@ -107,8 +150,8 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           </TouchableOpacity>
         </View>
 
-        {/* Options List */}
-        <View style={styles.optionsList}>
+        {/* Options Section */}
+        <View style={styles.optionsSection}>
           <TouchableOpacity 
             style={styles.optionItem}
             onPress={() => {
@@ -144,17 +187,42 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
             </View>
           </TouchableOpacity>
 
-          <TouchableOpacity style={styles.optionItem}>
-            <IconButton 
-              icon="dots-horizontal" 
-              size={24}
-              iconColor="#fff"
-            />
-            <View style={styles.optionTextContainer}>
-              <Text style={styles.optionText}>More options</Text>
-              <Text style={styles.optionSubtext}>Block, report, etc.</Text>
-            </View>
-          </TouchableOpacity>
+          {/* More options section with toggle */}
+          <View>
+            <TouchableOpacity 
+              style={styles.optionItem}
+              onPress={() => setShowMoreOptions(!showMoreOptions)}
+            >
+              <IconButton 
+                icon="dots-horizontal" 
+                size={24}
+                iconColor="#fff"
+              />
+              <View style={styles.optionTextContainer}>
+                <Text style={styles.optionText}>More options</Text>
+                <Text style={styles.optionSubtext}>AI settings, block, report</Text>
+              </View>
+            </TouchableOpacity>
+            
+            {/* AI toggle that shows when More options is expanded */}
+            {showMoreOptions && (
+              <View style={styles.expandedOptionItem}>
+                <View style={styles.toggleContainer}>
+                  <View>
+                    <Text style={styles.toggleText}>AI Auto-Response</Text>
+                    <Text style={styles.toggleSubtext}>
+                      When enabled, AI will automatically respond to incoming messages
+                    </Text>
+                  </View>
+                  <Switch
+                    value={aiAutoResponseEnabled}
+                    onValueChange={toggleAiAutoResponse}
+                    color="#8f0b0b"
+                  />
+                </View>
+              </View>
+            )}
+          </View>
         </View>
 
         {/* Media Section */}
@@ -228,7 +296,7 @@ const styles = StyleSheet.create({
   actionButton: {
     alignItems: 'center',
   },
-  optionsList: {
+  optionsSection: {
     paddingVertical: 12,
   },
   optionItem: {
@@ -279,6 +347,26 @@ const styles = StyleSheet.create({
   actionButtonText: {
     color: '#fff',
     marginTop: 4,
+  },
+  // New styles for the toggle
+  expandedOptionItem: {
+    marginLeft: 40,  // Indent to align with text in parent option
+    marginBottom: 16,
+  },
+  toggleContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingRight: 16,
+  },
+  toggleText: {
+    color: '#fff',
+    fontSize: 16,
+  },
+  toggleSubtext: {
+    color: 'rgba(255,255,255,0.6)',
+    fontSize: 12,
+    maxWidth: '90%',
   },
 });
 
