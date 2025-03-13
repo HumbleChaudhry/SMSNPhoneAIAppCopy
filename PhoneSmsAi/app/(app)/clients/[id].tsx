@@ -150,10 +150,7 @@ export default function ClientDetailScreen() {
           mode="contained"
           icon="message"
           onPress={() =>
-            router.push({
-              pathname: '/(app)/messages',
-              params: { clientId: client.id },
-            })
+            router.push(`/messages/${client.id}`)
           }
           style={styles.actionButton}
         >
