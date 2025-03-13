@@ -13,8 +13,7 @@ export default function CompanySettingsScreen() {
   const { setCompany } = useCompanyStore();
 
   const handleGlobalSettings = () => {
-    setCompany(null);
-    router.replace('/(auth)/app-settings');
+    router.push('/app-settings');
   };
 
   const handleBack = () => {

@@ -64,7 +64,7 @@ export default function CompanySelect() {
   };
   
   const navigateToSettings = () => {
-    router.push('/(auth)/app-settings');
+    router.push('/app-settings');
   };
 
   if (companiesLoading && !skipRefresh) {
