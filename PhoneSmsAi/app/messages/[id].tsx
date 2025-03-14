@@ -130,6 +130,8 @@ export default function ChatDetailScreen() {
   // Add these refs to track messages we're handling
   const processedMessageIds = useRef(new Set<string>()).current;
   const pendingMessages = useRef(new Map<string, string>()).current; // Maps temp IDs to content
+  const isLoadingOlderRef = useRef(false); // Track whether we're loading older messages
+  const shouldScrollToBottomRef = useRef(true); // Default to true for initial load
 
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
@@ -310,10 +312,20 @@ export default function ChatDetailScreen() {
               };
               return { messages: [serverMessage, ...state.messages] };
             });
+            
+            // Force scroll to bottom for new messages from other devices
+            setTimeout(() => {
+              scrollToBottom(true);
+            }, 100);
           }
         } else {
-          // For inbound messages, just refresh
+          // For inbound messages, just refresh and scroll to bottom
           fetchMessages();
+          
+          // Force scroll to bottom for incoming messages
+          setTimeout(() => {
+            scrollToBottom(true);
+          }, 100);
         }
       })
       .subscribe();
@@ -406,9 +418,9 @@ export default function ChatDetailScreen() {
         messages: [tempMessage, ...state.messages]
       }));
       
-      // Scroll to bottom to show the new message
+      // Always scroll to bottom when sending a new message, regardless of loading state
       setTimeout(() => {
-        flatListRef.current?.scrollToOffset?.({ offset: 0, animated: true });
+        scrollToBottom(true);
       }, 100);
       
       // Send the message to the server
@@ -662,17 +674,21 @@ export default function ChatDetailScreen() {
     }
   };
 
-  // Add this function at the top level of the component
+  // Modify the scrollToBottom function to always force scroll regardless of loading state
   const scrollToBottom = (animated = true) => {
     if (flatListRef.current && displayMessages.length > 0) {
-      flatListRef.current.scrollToEnd({ animated });
+      console.log('Manually scrolling to bottom of chat');
+      flatListRef.current.scrollToOffset({ 
+        offset: 0, 
+        animated 
+      });
     }
   };
 
-  // Update the useEffect for initial scroll
+  // Update the useEffect for initial scroll 
   useEffect(() => {
-    // Wait for component to mount and messages to be available
-    if (displayMessages.length > 0 && flatListRef.current) {
+    // Only auto-scroll to bottom on initial load or when we explicitly need to (not when loading older messages)
+    if (displayMessages.length > 0 && flatListRef.current && shouldScrollToBottomRef.current && !isLoadingOlderRef.current) {
       // Small timeout to ensure FlatList has rendered
       const timer = setTimeout(() => {
         try {
@@ -681,7 +697,7 @@ export default function ChatDetailScreen() {
             offset: 0, 
             animated: false 
           });
-          console.log('Scrolled to bottom of chat');
+          console.log('Auto-scrolled to bottom of chat');
         } catch (error) {
           console.error('Error scrolling to bottom:', error);
         }
@@ -689,7 +705,7 @@ export default function ChatDetailScreen() {
       
       return () => clearTimeout(timer);
     }
-  }, [displayMessages.length]);
+  }, [displayMessages.length]); 
 
   // Update the initial loading effect
   useEffect(() => {
@@ -742,6 +758,11 @@ export default function ChatDetailScreen() {
     console.log('Loading older messages...');
     setLoadingOlderMessages(true);
     
+    // Set the flag to prevent auto-scrolling after loading older messages
+    isLoadingOlderRef.current = true;
+    // Ensure we don't auto-scroll to bottom for displayMessages changes
+    shouldScrollToBottomRef.current = false;
+    
     try {
       const hasMore = await loadMoreMessages(id, 10);
       setHasMoreMessages(hasMore);
@@ -750,6 +771,7 @@ export default function ChatDetailScreen() {
       console.error('Error loading older messages:', error);
     } finally {
       setLoadingOlderMessages(false);
+      // Keep isLoadingOlderRef.current as true so we don't auto-scroll
     }
   };
 
