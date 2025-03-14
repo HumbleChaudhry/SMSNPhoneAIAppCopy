@@ -9,6 +9,7 @@ import { Badge, Text } from 'react-native-paper';
 import { ScreenErrorBoundary } from '../../src/components/ScreenErrorBoundary';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { useClientStore } from '../../src/stores/ClientStore';
+import { useUnreadMessageCount } from '../../src/hooks/useUnreadMessageCount';
 
 export default function AppLayout() {
   const pathname = usePathname();
@@ -16,7 +17,7 @@ export default function AppLayout() {
   const { companyLoading } = useCompanyStore();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const { clients } = useClientStore();
-  const [unreadChatsCount, setUnreadChatsCount] = useState(0);
+  const unreadCount = useUnreadMessageCount();
 
   // Initialize message subscription
   useEffect(() => {
@@ -46,16 +47,10 @@ export default function AppLayout() {
     }
   }, [companyLoading, fadeAnim]);
 
-  // Calculate unread chats count
-  useEffect(() => {
-    // Filter clients that have unread messages
-    const clientsWithUnread = clients.filter(client => 
-      client.unread_count && client.unread_count > 0
-    );
-    
-    // Set the count of clients with unread messages
-    setUnreadChatsCount(clientsWithUnread.length);
-  }, [clients]);
+  // Calculate unread chats count - clients with at least one unread message
+  const unreadChatsCount = clients.filter(client => 
+    client.unread_count && client.unread_count > 0
+  ).length;
 
   const handleTabPress = (route: string) => {
     if (pathname.startsWith(route)) {
@@ -151,7 +146,6 @@ export default function AppLayout() {
                     )}
                   </View>
                 ),
-                tabBarBadge: unreadChatsCount > 0 ? unreadChatsCount : undefined,
               }}
             />
             <Tabs.Screen

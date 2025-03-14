@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, StyleSheet, FlatList, RefreshControl, TouchableOpacity, TextInput } from 'react-native';
+import { View, StyleSheet, FlatList, RefreshControl, TouchableOpacity, TextInput, Vibration, ToastAndroid, Platform, Alert } from 'react-native';
 import {
   Text,
   Avatar,
@@ -10,14 +10,16 @@ import {
   Divider,
   List,
   IconButton,
+  Snackbar,
 } from 'react-native-paper';
 import { useMessageStore, Message } from '../../../src/stores/MessageStore';
 import { useClientStore, Client } from '../../../src/stores/ClientStore';
-import { router } from 'expo-router';
+import { router, useRouter } from 'expo-router';
 import { formatDistanceToNow } from 'date-fns';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
+import { supabase } from '../../../lib/supabase';
 
 interface Conversation {
   clientId: string;
@@ -39,59 +41,191 @@ export default function MessagesScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const router = useRouter();
+  const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
+  const [snackbarVisible, setSnackbarVisible] = useState(false);
+  const [snackbarMessage, setSnackbarMessage] = useState('');
+  const [handlingRealtimeMessage, setHandlingRealtimeMessage] = useState(false);
+  const [initialDataLoaded, setInitialDataLoaded] = useState(false);
 
   const conversations = useMemo(() => {
     if (!clients.length || !messages.length) return [];
 
-    const clientMap = new Map();
-    clients.forEach(client => {
-      clientMap.set(client.id, {
-        id: client.id,
-        name: client.name || 'Unknown',
-        phone: client.phone,
-        lastMessage: null,
-        lastMessageDate: null,
-        unreadCount: client.unread_count || 0
-      });
-    });
-
-    messages.forEach(message => {
-      const client = clientMap.get(message.client_id);
-      if (client) {
-        if (!client.lastMessageDate || new Date(message.created_at) > new Date(client.lastMessageDate)) {
-          client.lastMessage = message.body;
-          client.lastMessageDate = message.created_at;
-        }
+    const clientMap = new Map(clients.map(c => [c.id, c]));
+    
+    // Group messages by client
+    const messageGroups: Record<string, Message[]> = messages.reduce((acc, msg) => {
+      if (!acc[msg.client_id]) {
+        acc[msg.client_id] = [];
       }
-    });
+      acc[msg.client_id].push(msg);
+      return acc;
+    }, {} as Record<string, Message[]>);
 
-    return Array.from(clientMap.values())
-      .filter(client => client.lastMessage)
-      .sort((a, b) => new Date(b.lastMessageDate).getTime() - new Date(a.lastMessageDate).getTime());
-  }, [clients, messages]);
+    return Object.entries(messageGroups)
+      .map(([clientId, msgs]) => {
+        const client = clientMap.get(clientId) || {
+          id: clientId,
+          name: `Unknown (${clientId})`,
+          phone: clientId,
+          status: 'unverified',
+          company_id: '',
+          created_at: new Date().toISOString(),
+          last_read_at: undefined
+        } as Client;
+
+        // Sort messages by date descending
+        msgs.sort((a, b) => 
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+        
+        const lastMessage = msgs[0];
+        
+        // Calculate unread count based on:
+        // 1. Messages marked as inbound
+        // 2. That arrived after client.last_read_at
+        // 3. Override with any unreadCounts from real-time notifications
+        const calculatedUnreadCount = msgs.filter(msg => 
+          msg.direction === 'inbound' && 
+          (!client.last_read_at || new Date(msg.created_at) > new Date(client.last_read_at))
+        ).length;
+        
+        // Use local state unread count if it exists, otherwise use calculated count
+        // or fall back to client.unread_count from the database
+        const unreadCount = unreadCounts[clientId] || 
+                           calculatedUnreadCount || 
+                           client.unread_count || 0;
+
+        return {
+          clientId,
+          lastMessage,
+          client,
+          unreadCount,
+          lastReadAt: client.last_read_at
+        };
+      })
+      .sort((a, b) => 
+        new Date(b.lastMessage.created_at).getTime() - 
+        new Date(a.lastMessage.created_at).getTime()
+      );
+  }, [messages, clients, unreadCounts]);
 
   const filteredConversations = useMemo(() => {
     if (!searchQuery.trim()) return conversations;
     
     const query = searchQuery.toLowerCase();
     return conversations.filter(item => 
-      item.name.toLowerCase().includes(query) || 
-      item.phone.toLowerCase().includes(query) ||
-      (item.lastMessage && item.lastMessage.toLowerCase().includes(query))
+      item.client.name.toLowerCase().includes(query) || 
+      item.client.phone.toLowerCase().includes(query) ||
+      (item.lastMessage && item.lastMessage.body.toLowerCase().includes(query))
     );
   }, [conversations, searchQuery]);
 
   useEffect(() => {
     if (!company) return;
+
     const loadData = async () => {
-      await Promise.all([
-        fetchMessages(),
-        fetchClients()
-      ]);
+      setIsLoading(true);
+      try {
+        await Promise.all([
+          fetchMessages(),
+          fetchClients()
+        ]);
+        // Mark that we've loaded data at least once
+        setInitialDataLoaded(true);
+      } finally {
+        setIsLoading(false);
+      }
     };
     
-    loadData();
+    // Only do the full load if we haven't loaded data yet
+    if (!initialDataLoaded) {
+      loadData();
+    } else {
+      // If we already have data, just refresh in the background without showing loader
+      Promise.all([fetchMessages(), fetchClients()]).catch(err => 
+        console.error('Error refreshing data:', err)
+      );
+    }
   }, [company?.id, lastUpdated]);
+
+  useEffect(() => {
+    // Only set up subscription once
+    console.log('Setting up messages screen realtime subscription');
+    
+    // Set up real-time subscription for new messages
+    const subscription = supabase
+      .channel('public:messages')
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public',
+        table: 'messages',
+        filter: 'direction=eq.inbound', // Only listen for incoming messages
+      }, payload => {
+        // Process new message and update UI
+        handleNewMessage(payload.new);
+      })
+      .subscribe();
+      
+    // Also listen for read_at changes to update unread counts
+    const readSubscription = supabase
+      .channel('messages:read_updates')
+      .on('postgres_changes', {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'messages',
+        filter: 'direction=eq.inbound', // Only inbound messages can be marked as read
+      }, () => {
+        // Just refresh clients to get updated unread counts
+        fetchClients();
+      })
+      .subscribe();
+      
+    return () => {
+      subscription.unsubscribe();
+      readSubscription.unsubscribe();
+    };
+  }, []);
+  
+  // Create a simple showToast function
+  const showToast = (message: string) => {
+    // Use platform-specific toast implementations
+    if (Platform.OS === 'android') {
+      ToastAndroid.show(message, ToastAndroid.SHORT);
+    } else if (Platform.OS === 'ios') {
+      // For iOS, use Snackbar from react-native-paper
+      setSnackbarMessage(message);
+      setSnackbarVisible(true);
+    } else {
+      // Fallback for web or other platforms
+      console.log(message);
+    }
+  };
+  
+  // Handle new incoming message
+  const handleNewMessage = (newMessage: any) => {
+    // Set the flag to indicate we're handling a realtime message
+    setHandlingRealtimeMessage(true);
+    
+    // Fetch messages to update the list
+    fetchMessages()
+      .then(() => {
+        // The database triggers will handle updating unread counts
+        // We just need to show notifications to the user
+        const clientId = newMessage.client_id;
+        const client = clients.find(c => c.id === clientId);
+        
+        if (client) {
+          // Show toast notification and vibrate
+          showToast(`New message from ${client.name}`);
+          Vibration.vibrate();
+        }
+      })
+      .finally(() => {
+        // Clear the flag when done
+        setHandlingRealtimeMessage(false);
+      });
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -102,63 +236,49 @@ export default function MessagesScreen() {
     setRefreshing(false);
   };
 
-  const renderItem = ({ item }: { item: any }) => {
-    if (!item || !item.name) {
-      console.log('Invalid item:', item);
-      return null;
-    }
-
+  const renderItem = ({ item }) => {
+    const hasUnread = item.unreadCount > 0;
+    
     return (
       <TouchableOpacity
         style={styles.conversationItem}
-        onPress={() => router.push(`/messages/${item.id}`)}
+        onPress={() => router.push(`/messages/${item.clientId}`)}
       >
         <Avatar.Text 
           size={50} 
-          label={(item.name || "").substring(0, 2).toUpperCase()} 
-          style={[styles.avatar, item.unreadCount > 0 && styles.unreadAvatar]}
+          label={item.client.name.substring(0, 2).toUpperCase()} 
+          style={[styles.avatar, hasUnread && styles.unreadAvatar]}
           color="#FFFFFF"
-          backgroundColor={item.unreadCount > 0 ? '#8F0B0B' : '#CCCCCC'}
+          backgroundColor={hasUnread ? '#8f0b0b' : '#CCCCCC'}
         />
         
         <View style={styles.conversationContent}>
           <View style={styles.conversationHeader}>
             <Text 
-              style={[
-                styles.clientName, 
-                ((item.client?.has_unread || item.unreadCount > 0) && styles.unreadText)
-              ]}
+              style={[styles.clientName, hasUnread && styles.unreadText]}
               numberOfLines={1}
             >
-              {item.name}
+              {item.client.name}
             </Text>
             <Text style={styles.timestamp}>
-              {formatDistanceToNow(new Date(item.lastMessageDate || new Date()), { addSuffix: false })}
+              {formatDistanceToNow(new Date(item.lastMessage.created_at), { addSuffix: false })}
             </Text>
           </View>
           
           <View style={styles.messagePreview}>
             <Text 
               numberOfLines={1} 
-              style={[
-                styles.previewText,
-                item.unreadCount > 0 && styles.unreadText
-              ]}
+              style={[styles.previewText, hasUnread && styles.unreadText]}
             >
-              {item.lastMessage?.direction === 'outbound' && '↑ '}
-              {typeof item.lastMessage === 'string' 
-                ? (item.lastMessage.length > 40 
-                    ? `${item.lastMessage.substring(0, 40)}...` 
-                    : item.lastMessage)
-                : item.lastMessage?.body || 'No message content'
-              }
+              {item.lastMessage.direction === 'outbound' && '↑ '}
+              {item.lastMessage.body}
             </Text>
             
-            {item.unreadCount > 0 && (
-              <View 
-                style={[styles.unreadBadge, { backgroundColor: '#8F0B0B' }]}
-              >
-                <Text style={styles.unreadText}>{item.unreadCount}</Text>
+            {hasUnread && (
+              <View style={styles.unreadBadge}>
+                <Text style={styles.unreadCount}>
+                  {item.unreadCount}
+                </Text>
               </View>
             )}
           </View>
@@ -175,11 +295,11 @@ export default function MessagesScreen() {
     );
   }
 
-  if ((clientsLoading || messagesLoading) && !refreshing) {
+  if ((!initialDataLoaded && (clientsLoading || messagesLoading)) && !handlingRealtimeMessage) {
     return (
       <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#8f0b0b" />
-        <Text style={styles.loadingText}>Loading conversations...</Text>
+        <ActivityIndicator color="#8f0b0b" size="large" />
+        <Text style={styles.loadingText}>Loading messages...</Text>
       </View>
     );
   }
@@ -203,29 +323,36 @@ export default function MessagesScreen() {
         </View>
       </View>
       
-      <FlatList
-        data={filteredConversations}
-        renderItem={renderItem}
-        keyExtractor={(item) => item.id}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            colors={['#8f0b0b']}
-          />
-        }
-        ItemSeparatorComponent={() => <Divider style={styles.divider} />}
-        contentContainerStyle={
-          filteredConversations.length === 0 ? styles.emptyList : undefined
-        }
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyText}>
-              {searchQuery ? 'No conversations match your search' : 'No conversations yet'}
-            </Text>
-          </View>
-        }
-      />
+      {messagesLoading && !handlingRealtimeMessage && filteredConversations.length === 0 ? (
+        <View style={styles.centered}>
+          <ActivityIndicator color="#8f0b0b" size="large" />
+          <Text style={styles.loadingText}>Loading messages...</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={filteredConversations}
+          renderItem={renderItem}
+          keyExtractor={(item) => item.clientId}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={['#8f0b0b']}
+            />
+          }
+          ItemSeparatorComponent={() => <Divider style={styles.divider} />}
+          contentContainerStyle={
+            filteredConversations.length === 0 ? styles.emptyList : undefined
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyText}>
+                {searchQuery ? 'No conversations match your search' : 'No conversations yet'}
+              </Text>
+            </View>
+          }
+        />
+      )}
       
       <FAB
         icon="message-plus"
@@ -233,6 +360,18 @@ export default function MessagesScreen() {
         onPress={() => router.push('/messages/compose')}
         color="#FFFFFF"
       />
+      
+      {/* Add Snackbar for iOS toast */}
+      <Snackbar
+        visible={snackbarVisible}
+        onDismiss={() => setSnackbarVisible(false)}
+        duration={3000}
+        action={{
+          label: 'Dismiss',
+          onPress: () => setSnackbarVisible(false),
+        }}>
+        {snackbarMessage}
+      </Snackbar>
     </SafeAreaView>
   );
 }

@@ -87,7 +87,7 @@ export default function ChatDetailScreen() {
   const theme = useTheme();
   const [message, setMessage] = React.useState('');
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
-  const { messages, loading: messagesLoading, sendMessage, retryMessage, loadMoreMessages } = useMessageStore();
+  const { messages, loading: messagesLoading, sendMessage, retryMessage, loadMoreMessages, fetchMessages } = useMessageStore();
   const { clients, updateClient, markConversationAsRead } = useClientStore();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const messageAnimation = useRef(new Animated.Value(0)).current;
@@ -112,7 +112,7 @@ export default function ChatDetailScreen() {
   const [pageSize, setPageSize] = useState(20);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
-  const [lastSentMessage, setLastSentMessage] = useState(null);
+  const [lastSentMessage, setLastSentMessage] = useState<any>(null);
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false);
 
   const client = useMemo(() => {
@@ -271,8 +271,10 @@ export default function ChatDetailScreen() {
       setMessage('');
       
       // Then send the message
-      const result = await sendMessage(messageToSend, id);
-      setLastSentMessage(result);
+      await sendMessage(messageToSend, id);
+      
+      // Show toast after message is sent, without depending on result value
+      setLastSentMessage({}); // Using an empty object instead of null
     } catch (err) {
       const error = err as ApiError;
       console.error('Error sending message:', error);
@@ -602,24 +604,154 @@ export default function ChatDetailScreen() {
         ...(client.preferences || {}) // Spread existing preferences if any
       };
       
-      // Update client in store directly for immediate UI update
-      updateClient({
-        id: client.id,
-        preferences
+      // Update client in store with full client object
+      updateClient(id, { 
+        ...client,
+        preferences: preferences 
       });
       
-      // Also update in database (but we don't need to wait for it)
-      supabase
+      // Update in database with proper error handling
+      const { error } = await supabase
         .from('clients')
         .update({ preferences })
-        .eq('id', client.id)
-        .then(() => console.log('Client mute preferences saved to database'))
-        .catch(err => console.error('Error saving mute preference:', err));
+        .eq('id', client.id);
+        
+      if (error) {
+        console.error('Error saving mute preference:', error);
+      } else {
+        console.log('Client mute preferences saved to database');
+      }
       
     } catch (error) {
       console.error('Error toggling mute:', error);
     }
   };
+
+  // Consolidate the message reading logic into one place and make it more reliable
+  useEffect(() => {
+    if (!id || !client?.id) return;
+    
+    console.log('Setting up message read tracking for client:', id);
+    
+    // Mark messages as read when chat is opened
+    const markMessagesAsRead = async () => {
+      try {
+        console.log('Marking messages as read for client:', id);
+        
+        // First update messages in database
+        const { error: updateError } = await supabase
+          .from('messages')
+          .update({ read_at: new Date().toISOString() })
+          .eq('client_id', id)
+          .eq('direction', 'inbound')
+          .is('read_at', null);
+          
+        if (updateError) {
+          console.error('Error updating message read status:', updateError);
+          return;
+        }
+        
+        // Then reset the client's unread count
+        const { error: clientError } = await supabase
+          .from('clients')
+          .update({ unread_count: 0 })
+          .eq('id', id);
+          
+        if (clientError) {
+          console.error('Error updating client unread count:', clientError);
+        }
+        
+        // Update client locally - use full client object to prevent TypeScript errors
+        updateClient(id, { 
+          ...client,
+          unread_count: 0 
+        });
+        
+        // Refresh messages to update UI
+        fetchMessages();
+        
+      } catch (error) {
+        console.error('Error in markMessagesAsRead:', error);
+      }
+    };
+
+    // Mark messages as read immediately when chat opens
+    markMessagesAsRead();
+    
+    // Set up subscription to mark new messages as read while chat is open
+    const messageSubscription = supabase
+      .channel(`messages_read_${id}`)
+      .on('postgres_changes', {
+        event: 'INSERT',
+        schema: 'public', 
+        table: 'messages',
+        filter: `client_id=eq.${id} AND direction=eq.inbound`,
+      }, async (payload) => {
+        console.log('New message received while chat open, marking as read:', payload.new.id);
+        
+        // Mark new message as read immediately
+        const { error } = await supabase
+          .from('messages')
+          .update({ read_at: new Date().toISOString() })
+          .eq('id', payload.new.id);
+          
+        if (error) {
+          console.error('Error marking new message as read:', error);
+        }
+        
+        // Reset client unread count
+        await supabase
+          .from('clients')
+          .update({ unread_count: 0 })
+          .eq('id', id);
+        
+        // Update client locally
+        updateClient(id, { 
+          ...client,
+          unread_count: 0 
+        });
+        
+        // Refresh messages
+        fetchMessages();
+      })
+      .subscribe();
+      
+    return () => {
+      messageSubscription.unsubscribe();
+    };
+  }, [id, client?.id]); // Only run when client or id changes
+
+  // Fix the fetchClientData function
+  useEffect(() => {
+    const fetchClientData = async () => {
+      if (!id) return;
+      
+      try {
+        const clientResponse = await supabase
+          .from('clients')
+          .select('*')
+          .eq('id', id)
+          .single();
+          
+        // Check for errors
+        if (clientResponse.error) {
+          console.error('Error fetching client data:', clientResponse.error);
+          return;
+        }
+            
+        if (clientResponse.data) {
+          // Use updateClient to update global state
+          updateClient(id, clientResponse.data);
+        }
+      } catch (error) {
+        console.error('Error fetching client:', error);
+      }
+    };
+    
+    if (!client) {
+      fetchClientData();
+    }
+  }, [id, client]);
 
   // Just render the chat component directly without the loading check
   return (
