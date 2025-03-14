@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { View, StyleSheet, FlatList, RefreshControl, TouchableOpacity, TextInput, Vibration, ToastAndroid, Platform, Alert } from 'react-native';
 import {
   Text,
@@ -20,6 +20,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { supabase } from '../../../lib/supabase';
+import { useFocusEffect } from '@react-navigation/native';
 
 interface Conversation {
   clientId: string;
@@ -47,6 +48,27 @@ export default function MessagesScreen() {
   const [snackbarMessage, setSnackbarMessage] = useState('');
   const [handlingRealtimeMessage, setHandlingRealtimeMessage] = useState(false);
   const [initialDataLoaded, setInitialDataLoaded] = useState(false);
+  const isRefreshing = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (isRefreshing.current || !initialDataLoaded) return;
+      
+      console.log('Messages screen focused, refreshing data silently');
+      
+      isRefreshing.current = true;
+      
+      Promise.all([fetchMessages(), fetchClients()])
+        .catch(err => console.error('Error refreshing on focus:', err))
+        .finally(() => {
+          isRefreshing.current = false;
+        });
+      
+      return () => {
+        // Cleanup on blur
+      };
+    }, [initialDataLoaded, fetchMessages, fetchClients])
+  );
 
   const conversations = useMemo(() => {
     if (!clients.length || !messages.length) return [];
@@ -71,7 +93,7 @@ export default function MessagesScreen() {
           status: 'unverified',
           company_id: '',
           created_at: new Date().toISOString(),
-          last_read_at: undefined
+          unread_count: 0
         } as Client;
 
         // Sort messages by date descending
@@ -81,20 +103,9 @@ export default function MessagesScreen() {
         
         const lastMessage = msgs[0];
         
-        // Calculate unread count based on:
-        // 1. Messages marked as inbound
-        // 2. That arrived after client.last_read_at
-        // 3. Override with any unreadCounts from real-time notifications
-        const calculatedUnreadCount = msgs.filter(msg => 
-          msg.direction === 'inbound' && 
-          (!client.last_read_at || new Date(msg.created_at) > new Date(client.last_read_at))
-        ).length;
-        
-        // Use local state unread count if it exists, otherwise use calculated count
-        // or fall back to client.unread_count from the database
-        const unreadCount = unreadCounts[clientId] || 
-                           calculatedUnreadCount || 
-                           client.unread_count || 0;
+        // IMPORTANT: Use unread_count directly from the client object
+        // This is set by database triggers and should be the source of truth
+        const unreadCount = client.unread_count || 0;
 
         return {
           clientId,
@@ -108,7 +119,7 @@ export default function MessagesScreen() {
         new Date(b.lastMessage.created_at).getTime() - 
         new Date(a.lastMessage.created_at).getTime()
       );
-  }, [messages, clients, unreadCounts]);
+  }, [messages, clients]);
 
   const filteredConversations = useMemo(() => {
     if (!searchQuery.trim()) return conversations;
@@ -204,25 +215,23 @@ export default function MessagesScreen() {
   
   // Handle new incoming message
   const handleNewMessage = (newMessage: any) => {
-    // Set the flag to indicate we're handling a realtime message
+    if (handlingRealtimeMessage) return;
+    
     setHandlingRealtimeMessage(true);
     
-    // Fetch messages to update the list
+    console.log('Handling new message from:', newMessage.client_id);
+    
     fetchMessages()
       .then(() => {
-        // The database triggers will handle updating unread counts
-        // We just need to show notifications to the user
         const clientId = newMessage.client_id;
         const client = clients.find(c => c.id === clientId);
         
         if (client) {
-          // Show toast notification and vibrate
           showToast(`New message from ${client.name}`);
           Vibration.vibrate();
         }
       })
       .finally(() => {
-        // Clear the flag when done
         setHandlingRealtimeMessage(false);
       });
   };
@@ -236,7 +245,7 @@ export default function MessagesScreen() {
     setRefreshing(false);
   };
 
-  const renderItem = ({ item }) => {
+  const renderItem = ({ item }: { item: any }) => {
     const hasUnread = item.unreadCount > 0;
     
     return (
@@ -249,7 +258,11 @@ export default function MessagesScreen() {
           label={item.client.name.substring(0, 2).toUpperCase()} 
           style={[styles.avatar, hasUnread && styles.unreadAvatar]}
           color="#FFFFFF"
-          backgroundColor={hasUnread ? '#8f0b0b' : '#CCCCCC'}
+          theme={{
+            colors: {
+              primary: hasUnread ? '#8f0b0b' : '#CCCCCC',
+            }
+          }}
         />
         
         <View style={styles.conversationContent}>

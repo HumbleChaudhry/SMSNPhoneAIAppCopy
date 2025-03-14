@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useCompanyStore } from '../stores/CompanyStore';
 import { useClientStore } from '../stores/ClientStore';
@@ -7,6 +7,7 @@ export function useUnreadMessageCount() {
   const [unreadCount, setUnreadCount] = useState(0);
   const { company } = useCompanyStore();
   const { clients, fetchClients } = useClientStore();
+  const isRefreshing = useRef(false);
   
   // Use a dedicated function to calculate the count from client data
   const calculateUnreadCount = () => {
@@ -14,15 +15,16 @@ export function useUnreadMessageCount() {
       (client.unread_count || 0) > 0
     );
     
-    console.log('Unread chats count:', clientsWithUnread.length);
-    console.log('Clients with unread:', clientsWithUnread);
-    
     return clientsWithUnread.length;
   };
   
   // Set initial count based on loaded clients
   useEffect(() => {
-    setUnreadCount(calculateUnreadCount());
+    // Only update if the count actually changed
+    const newCount = calculateUnreadCount();
+    if (unreadCount !== newCount) {
+      setUnreadCount(newCount);
+    }
   }, [clients]);
   
   // Set up realtime tracking of changes
@@ -40,10 +42,18 @@ export function useUnreadMessageCount() {
         table: 'clients',
         filter: `company_id=eq.${company.id}`,
       }, () => {
+        // Skip if already refreshing
+        if (isRefreshing.current) return;
+        
+        // Set refreshing flag
+        isRefreshing.current = true;
+        
         // Fetch latest client data when any client changes
-        fetchClients().then(() => {
-          setUnreadCount(calculateUnreadCount());
-        });
+        fetchClients()
+          .catch(err => console.error('Error fetching clients for unread count:', err))
+          .finally(() => {
+            isRefreshing.current = false;
+          });
       })
       .subscribe();
       
@@ -56,10 +66,18 @@ export function useUnreadMessageCount() {
         table: 'messages',
         filter: `company_id=eq.${company.id} AND direction=eq.inbound`,
       }, () => {
+        // Skip if already refreshing
+        if (isRefreshing.current) return;
+        
+        // Set refreshing flag
+        isRefreshing.current = true;
+        
         // Fetch latest client data when messages are marked as read
-        fetchClients().then(() => {
-          setUnreadCount(calculateUnreadCount());
-        });
+        fetchClients()
+          .catch(err => console.error('Error fetching clients after message update:', err))
+          .finally(() => {
+            isRefreshing.current = false;
+          });
       })
       .subscribe();
       
