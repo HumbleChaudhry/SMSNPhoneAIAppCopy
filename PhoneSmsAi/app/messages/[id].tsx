@@ -166,6 +166,9 @@ function ChatDetailScreen() {
   const loadAttemptsRef = useRef(0);
   const lastLoadTimeRef = useRef(0);
 
+  // Move animated values to component scope
+  const inputTranslate = useRef(new Animated.Value(0)).current;
+
   const client = useMemo(() => {
     const foundClient = clients.find(c => c.id === id);
     if (!foundClient) return null;
@@ -244,18 +247,41 @@ function ChatDetailScreen() {
     const keyboardWillShow = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
       (e) => {
-        setKeyboardHeight(e.endCoordinates.height);
+        // Store current scroll position BEFORE any changes
+        const currentScrollPosition = scrollPositionRef.current;
+        console.log('Keyboard opening, current scroll position:', currentScrollPosition);
+        
+        // Disable FlatList scrolling IMMEDIATELY to prevent any movement
+        if (flatListRef.current) {
+          flatListRef.current.recordInteraction();
+          flatListRef.current.setNativeProps({
+            scrollEnabled: false
+          });
+        }
+        
+        const height = e.endCoordinates.height;
+        setKeyboardHeight(height);
         
         // CRITICAL FIX: Reset loading flags when keyboard appears
-        // This ensures loading older messages works after keyboard appears
         isLoadingOlderRef.current = false;
         setLoadingOlderMessages(false);
         setHasMoreMessages(true);
         
-        // Add null check here too
-        setTimeout(() => {
-          flatListRef.current?.scrollToEnd?.({ animated: true });
-        }, 100);
+        // IMPORTANT: Don't restore scroll position in the keyboardWillShow handler
+        // as it might interfere with the KeyboardAvoidingView animation
+        // We'll instead just ensure we don't scroll automatically
+      }
+    );
+    
+    const keyboardDidShow = Keyboard.addListener(
+      'keyboardDidShow',
+      () => {
+        // Re-enable scrolling AFTER keyboard is fully shown
+        if (flatListRef.current) {
+          flatListRef.current.setNativeProps({
+            scrollEnabled: true
+          });
+        }
       }
     );
     
@@ -264,19 +290,25 @@ function ChatDetailScreen() {
       () => {
         setKeyboardHeight(0);
         
+        // Make sure scrolling is enabled when keyboard hides
+        if (flatListRef.current) {
+          flatListRef.current.setNativeProps({
+            scrollEnabled: true
+          });
+        }
+        
         // Reset loading flags when keyboard hides too
-        setTimeout(() => {
-          isLoadingOlderRef.current = false;
-          setLoadingOlderMessages(false);
-        }, 100);
+        isLoadingOlderRef.current = false;
+        setLoadingOlderMessages(false);
       }
     );
 
     return () => {
       keyboardWillShow.remove();
+      keyboardDidShow.remove();
       keyboardWillHide.remove();
     };
-  }, []);
+  }, [isAtBottom]);
 
   // Modify the useEffect for real-time subscription to NEVER auto-scroll and to NEVER show toasts/alerts
   const initialMessagesFetchedRef = useRef(false);
@@ -1136,148 +1168,169 @@ function ChatDetailScreen() {
         onOpenColorPicker={openColorPicker}
         toggleMute={toggleMute}
       />
-      <View style={[styles.content, { backgroundColor: chatTheme.background }]}>
-        <FlatList
-          ref={flatListRef}
-          data={displayMessages}
-          keyExtractor={(item: ChatMessage) => item.id}
-          renderItem={renderMessage}
-          contentContainerStyle={styles.messagesContainer}
-          inverted={true}
-          
-          // CRITICAL SCROLL SETTINGS:
-          // Disable all automatic scroll behaviors
-          maintainVisibleContentPosition={null}
-          automaticallyAdjustContentInsets={false}
-          automaticallyAdjustKeyboardInsets={false}
-          
-          // Better handling of scroll events
-          onScroll={handleScroll}
-          scrollEventThrottle={100}
-          
-          // SIMPLIFIED onEndReached - directly call loadOlderMessages without checks
-          onEndReached={() => {
-            console.log("⚡️ onEndReached triggered - DIRECTLY LOADING");
-            loadOlderMessages();
-          }}
-          onEndReachedThreshold={0.1}
-          
-          // Performance settings
-          removeClippedSubviews={true}
-          maxToRenderPerBatch={10}
-          windowSize={10}
-          initialNumToRender={10}
-          
-          // Add Load More button to the FOOTER (which appears at the TOP since list is inverted)
-          ListFooterComponent={
-            <View style={styles.loadMoreContainer}>
-              {loadingOlderMessages ? (
-                <ActivityIndicator color={client?.chat_theme?.bubbleOutgoing || '#007AFF'} size="small" />
-              ) : (
-                <TouchableOpacity
-                  style={styles.loadMoreButton}
-                  onPress={() => {
-                    console.log("⚡️ LOAD MORE BUTTON PRESSED");
-                    loadOlderMessages();
-                  }}
-                >
-                  <Text style={styles.loadMoreText}>Load More Messages</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          }
-        />
-        
-        {/* Instagram-style New Message indicator - position absolute and moved outside FlatList's parent container */}
-        <View pointerEvents="box-none" style={styles.badgeContainer}>
-          {hasNewMessages && (
-            <TouchableOpacity 
-              style={[
-                styles.newMessageIndicator, 
-                { 
-                  backgroundColor: client?.chat_theme?.bubbleOutgoing || '#007AFF',
-                  shadowColor: '#000',
-                  shadowOffset: { width: 0, height: 3 },
-                  shadowOpacity: 0.7,
-                  shadowRadius: 8,
-                  elevation: 10,
-                  paddingVertical: 6,
-                  paddingHorizontal: 12,
-                  borderRadius: 15,
-                  borderWidth: 0
-                }
-              ]}
-              onPress={() => {
-                console.log("New message indicator pressed - scrolling to bottom");
-                // MOST CRITICAL FIX: Reset absolutely ALL loading state
-                isLoadingOlderRef.current = false;
-                setLoadingOlderMessages(false);
-                setHasMoreMessages(true);
-                setIsLoadingMore(false);
-                loadAttemptsRef.current = 0;
-                
-                // Force update state to make sure changes take effect immediately
-                requestAnimationFrame(() => {
-                  // Then scroll to bottom
-                  scrollToBottom(true);
-                  
-                  // Add an aggressive cleanup AFTER scrolling
-                  setTimeout(() => {
-                    console.log("Aggressive reset after badge click");
-                    isLoadingOlderRef.current = false;
-                    setLoadingOlderMessages(false);
-                    setHasMoreMessages(true);
-                    
-                    // IMPORTANT NEW ADDITIONS:
-                    // This essentially mimics what happens when keyboard appears, which user reported fixes the issue
-                    if (flatListRef.current) {
-                      flatListRef.current.recordInteraction();
-                      flatListRef.current.setNativeProps({
-                        scrollEnabled: true
-                      });
-                    }
-                    
-                    // Force a content size update to trigger potential onEndReached correctly
-                    setTimeout(() => {
-                      if (flatListRef.current) {
-                        // This helps the FlatList recalculate its metrics
-                        flatListRef.current.flashScrollIndicators();
-                      }
-                    }, 300);
-                  }, 500);
-                });
-              }}
-              activeOpacity={0.7}
-            >
-              <MaterialCommunityIcons name="chevron-down" size={14} color="#FFFFFF" />
-              <Text style={[
-                styles.newMessageText, 
-                { 
-                  fontSize: 12, 
-                  fontWeight: '600',
-                  marginLeft: 3
-                }
-              ]}>
-                New Messages
-              </Text>
-            </TouchableOpacity>
-          )}
-        </View>
-      </View>
-      
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}
+      <KeyboardAvoidingView 
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 80 : 0}
       >
-        <View style={styles.inputWrapper}>
-          <View style={styles.inputContainer}>
+        <View style={[styles.content, { backgroundColor: chatTheme.background, flex: 1 }]}>
+          <FlatList
+            ref={flatListRef}
+            data={displayMessages}
+            keyExtractor={(item: ChatMessage) => item.id}
+            renderItem={renderMessage}
+            contentContainerStyle={styles.messagesContainer}
+            inverted={true}
+            
+            // CRITICAL SCROLL SETTINGS:
+            maintainVisibleContentPosition={{
+              minIndexForVisible: 0
+            }}
+            automaticallyAdjustContentInsets={false}
+            automaticallyAdjustKeyboardInsets={false}
+            
+            // Better handling of scroll events
+            onScroll={handleScroll}
+            scrollEventThrottle={16}
+            
+            // SIMPLIFIED onEndReached - directly call loadOlderMessages without checks
+            onEndReached={() => {
+              console.log("⚡️ onEndReached triggered - DIRECTLY LOADING");
+              loadOlderMessages();
+            }}
+            onEndReachedThreshold={0.1}
+            
+            // Performance settings
+            removeClippedSubviews={true}
+            maxToRenderPerBatch={10}
+            windowSize={10}
+            initialNumToRender={10}
+            
+            // Add Load More button to the FOOTER (which appears at the TOP since list is inverted)
+            ListFooterComponent={
+              <View style={styles.loadMoreContainer}>
+                {loadingOlderMessages ? (
+                  <ActivityIndicator color={client?.chat_theme?.bubbleOutgoing || '#007AFF'} size="small" />
+                ) : (
+                  <TouchableOpacity
+                    style={styles.loadMoreButton}
+                    onPress={() => {
+                      console.log("⚡️ LOAD MORE BUTTON PRESSED");
+                      loadOlderMessages();
+                    }}
+                  >
+                    <Text style={styles.loadMoreText}>Load More Messages</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            }
+          />
+          
+          {/* Instagram-style New Message indicator - position absolute and moved outside FlatList's parent container */}
+          <View pointerEvents="box-none" style={styles.badgeContainer}>
+            {hasNewMessages && (
+              <TouchableOpacity 
+                style={[
+                  styles.newMessageIndicator, 
+                  { 
+                    backgroundColor: client?.chat_theme?.bubbleOutgoing || '#007AFF',
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 3 },
+                    shadowOpacity: 0.7,
+                    shadowRadius: 8,
+                    elevation: 10,
+                    paddingVertical: 6,
+                    paddingHorizontal: 12,
+                    borderRadius: 15,
+                    borderWidth: 0
+                  }
+                ]}
+                onPress={() => {
+                  console.log("New message indicator pressed - scrolling to bottom");
+                  // MOST CRITICAL FIX: Reset absolutely ALL loading state
+                  isLoadingOlderRef.current = false;
+                  setLoadingOlderMessages(false);
+                  setHasMoreMessages(true);
+                  setIsLoadingMore(false);
+                  loadAttemptsRef.current = 0;
+                  
+                  // Force update state to make sure changes take effect immediately
+                  requestAnimationFrame(() => {
+                    // Then scroll to bottom
+                    scrollToBottom(true);
+                    
+                    // Add an aggressive cleanup AFTER scrolling
+                    setTimeout(() => {
+                      console.log("Aggressive reset after badge click");
+                      isLoadingOlderRef.current = false;
+                      setLoadingOlderMessages(false);
+                      setHasMoreMessages(true);
+                      
+                      // IMPORTANT NEW ADDITIONS:
+                      // This essentially mimics what happens when keyboard appears, which user reported fixes the issue
+                      if (flatListRef.current) {
+                        flatListRef.current.recordInteraction();
+                        flatListRef.current.setNativeProps({
+                          scrollEnabled: true
+                        });
+                      }
+                      
+                      // Force a content size update to trigger potential onEndReached correctly
+                      setTimeout(() => {
+                        if (flatListRef.current) {
+                          // This helps the FlatList recalculate its metrics
+                          flatListRef.current.flashScrollIndicators();
+                        }
+                      }, 300);
+                    }, 500);
+                  });
+                }}
+                activeOpacity={0.7}
+              >
+                <MaterialCommunityIcons name="chevron-down" size={14} color="#FFFFFF" />
+                <Text style={[
+                  styles.newMessageText, 
+                  { 
+                    fontSize: 12, 
+                    fontWeight: '600',
+                    marginLeft: 3
+                  }
+                ]}>
+                  New Messages
+                </Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+        
+        {/* Input bar at bottom */}
+        <View 
+          style={[
+            styles.inputContainer, 
+            { 
+              backgroundColor: '#FFFFFF',
+              shadowColor: '#000000',
+              shadowOffset: { width: 0, height: -1 },
+              shadowOpacity: 0.1,
+              shadowRadius: 1,
+              elevation: 3,
+            }
+          ]}
+        >
+          <View style={styles.inputInnerContainer}>
             <IconButton icon="paperclip" size={24} />
             <TextInput
               style={[styles.input, { maxHeight: 100 }]}
               value={message}
               onChangeText={(text: string) => setMessage(text)}
-              placeholder="iMessage"
+              placeholder="Message"
               multiline
+              onFocus={() => {
+                // When text input is focused, make sure loading is possible
+                isLoadingOlderRef.current = false;
+                setLoadingOlderMessages(false);
+                setHasMoreMessages(true);
+              }}
             />
             <IconButton 
               icon="send"
@@ -1289,6 +1342,8 @@ function ChatDetailScreen() {
               disabled={!message.trim()}
             />
           </View>
+          {/* Extra padding at the bottom for iPhone notch/home bar */}
+          {Platform.OS === 'ios' && <View style={{ height: 5 }} />}
         </View>
       </KeyboardAvoidingView>
 
@@ -1345,10 +1400,27 @@ const styles = StyleSheet.create({
     borderTopColor: '#E0E0E0',
   },
   inputContainer: {
+    width: '100%',
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#DDDDDD',
+    paddingTop: 8,
+    paddingBottom: Platform.OS === 'ios' ? 30 : 8,
+  },
+  inputInnerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    padding: 8,
-    paddingBottom: Platform.OS === 'ios' ? 24 : 8,
+    paddingHorizontal: 8,
+  },
+  input: {
+    flex: 1,
+    backgroundColor: '#F0F0F0',
+    borderRadius: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    marginHorizontal: 8,
+    fontSize: 16,
+    minHeight: 40,
+    maxHeight: 100,
   },
   header: {
     elevation: 4,
@@ -1427,15 +1499,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     opacity: 0.5,
     marginRight: 4,
-  },
-  input: {
-    flex: 1,
-    backgroundColor: '#FFF',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    marginHorizontal: 8,
-    fontSize: 16,
   },
   loading: {
     flex: 1,
