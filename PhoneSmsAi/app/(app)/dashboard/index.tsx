@@ -6,16 +6,16 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { useCompanyUpdates } from '../../../src/hooks/useCompanyUpdates';
 import { CompanyMetrics } from '../../../src/types';  // Import instead of redefining
+import { useRouter } from 'expo-router';
 
 // Metric Card Component
 interface MetricCardProps {
   title: string;
   value: number;
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
-  trend?: number;
 }
 
-function MetricCard({ title, value, icon, trend }: MetricCardProps) {
+function MetricCard({ title, value, icon }: MetricCardProps) {
   return (
     <Card style={styles.metricCard}>
       <Card.Content>
@@ -28,23 +28,6 @@ function MetricCard({ title, value, icon, trend }: MetricCardProps) {
           <Text variant="titleMedium" style={styles.metricTitle}>{title}</Text>
         </View>
         <Text variant="displaySmall" style={styles.metricValue}>{value}</Text>
-        {trend !== undefined && (
-          <View style={styles.trend}>
-            <MaterialCommunityIcons
-              name={trend >= 0 ? 'trending-up' : 'trending-down'}
-              size={20}
-              color={trend >= 0 ? '#00ff00' : '#8F0B0B'}
-            />
-            <Text
-              style={[
-                styles.trendText,
-                { color: trend >= 0 ? '#00ff00' : '#8F0B0B' }
-              ]}
-            >
-              {Math.abs(trend)}%
-            </Text>
-          </View>
-        )}
       </Card.Content>
     </Card>
   );
@@ -113,6 +96,7 @@ export default function DashboardScreen() {
   const { user, signOut } = useAuth();
   const theme = useTheme();
   const { company } = useCompanyStore();
+  const router = useRouter();
   
   const defaultMetrics: CompanyMetrics = {
     clientCount: 0,
@@ -167,10 +151,10 @@ export default function DashboardScreen() {
             }}
           />
           <QuickAction
-            icon="chart-box"
-            title="View Reports"
+            icon="calendar"
+            title="Scheduling"
             onPress={() => {
-              /* TODO: Navigate to reports */
+              router.push('/dashboard/schedule');
             }}
           />
         </View>
@@ -185,25 +169,21 @@ export default function DashboardScreen() {
             title="Clients"
             value={metrics.clientCount}
             icon="account-group"
-            trend={5}
           />
           <MetricCard
             title="Messages"
             value={metrics.messageCount}
             icon="message-text"
-            trend={-2}
           />
           <MetricCard
             title="Generators"
             value={metrics.generatorCount}
             icon="robot"
-            trend={10}
           />
           <MetricCard
             title="Success Rate"
             value={metrics.successRate}
             icon="check-circle"
-            trend={3}
           />
         </View>
       </View>
@@ -309,15 +289,6 @@ const styles = StyleSheet.create({
   },
   metricValue: {
     color: '#000',
-  },
-  trend: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 8,
-  },
-  trendText: {
-    fontSize: 14,
   },
   activityItem: {
     marginBottom: 8,

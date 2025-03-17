@@ -1,178 +1,188 @@
 import { create } from 'zustand';
 import { supabase } from '../../lib/supabase';
+import { useEffect } from 'react';
+import { ChatTheme } from './types';
 
 export interface Client {
   id: string;
-  name: string;
+  name: string | null;
   phone: string;
-  email?: string;
-  status: string;
+  email: string | null;
   company_id: string;
+  created_at: string;
+  updated_at: string;
+  unread_count: number;
+  last_message_at: string | null;
+  notes: string | null;
+  tags: string[] | null;
   chat_theme?: ChatTheme;
   preferences?: {
     muted?: boolean;
+    notifications?: boolean;
     [key: string]: any;
   };
-  created_at: string;
-  notes?: string;
-  last_read_at?: string;
-  unread_count?: number;
-  has_unread?: boolean;
-  last_message?: string;
+  allow_ai_scheduling?: boolean;
+  scheduling_preferences?: {
+    preferred_days?: number[]; // 0-6 for days of week
+    preferred_times?: string[]; // e.g. ["morning", "afternoon"]
+    meeting_type_id?: string;
+    preferred_duration?: number;
+    preferred_location?: string;
+    notes?: string;
+    [key: string]: any;
+  };
 }
 
 interface ClientStore {
   clients: Client[];
   loading: boolean;
-  error: string | null;
+  error: Error | null;
   fetchClients: () => Promise<void>;
-  fetchClient: (id: string) => Promise<Client | null>;
-  addClient: (client: Omit<Client, 'id' | 'created_at'>) => Promise<void>;
-  updateClient: (clientId: string, updates: Partial<Client>) => Promise<void>;
+  addClient: (client: Partial<Client>) => Promise<Client>;
+  updateClient: (id: string, updates: Partial<Client>) => Promise<void>;
   deleteClient: (id: string) => Promise<void>;
-  mergeClients: (primaryId: string, duplicateId: string) => Promise<void>;
-  clearClients: () => void;
+  getClientByPhone: (phone: string) => Client | undefined;
+  getClientById: (id: string) => Client | undefined;
   markConversationAsRead: (clientId: string) => Promise<void>;
+  clearClients: () => void;
 }
 
 export const useClientStore = create<ClientStore>((set, get) => ({
   clients: [],
   loading: false,
   error: null,
-
+  
   fetchClients: async () => {
+    set({ loading: true, error: null });
     try {
-      set({ loading: true, error: null });
-      const { data: clients, error } = await supabase
+      const { data, error } = await supabase
         .from('clients')
-        .select('*')
-        .order('created_at', { ascending: false });
-
+        .select('*');
+        
       if (error) throw error;
-      set({ clients: clients || [], loading: false });
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : 'Failed to fetch clients',
-        loading: false,
-      });
+      
+      set({ clients: data || [], loading: false });
+    } catch (error: any) {
+      console.error('Error fetching clients:', error);
+      set({ error, loading: false });
     }
   },
-
-  fetchClient: async (id: string) => {
+  
+  addClient: async (client) => {
+    set({ loading: true, error: null });
     try {
-      const { data: client, error } = await supabase
+      // Check if client with this phone already exists
+      const existingClient = get().getClientByPhone(client.phone!);
+      if (existingClient) {
+        return existingClient;
+      }
+      
+      const { data, error } = await supabase
         .from('clients')
+        .insert(client)
         .select('*')
-        .eq('id', id)
         .single();
-
+        
       if (error) throw error;
-      return client;
-    } catch (error) {
-      console.error('Error fetching client:', error);
-      return null;
+      
+      set(state => ({
+        clients: [...state.clients, data],
+        loading: false
+      }));
+      
+      return data;
+    } catch (error: any) {
+      console.error('Error adding client:', error);
+      set({ error, loading: false });
+      throw error;
     }
   },
-
-  addClient: async (client: Omit<Client, 'id' | 'created_at'>) => {
+  
+  updateClient: async (id, updates) => {
+    set({ loading: true, error: null });
     try {
-      set({ loading: true, error: null });
-      const { error } = await supabase.from('clients').insert([client]);
-      if (error) throw error;
-      await get().fetchClients();
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : 'Failed to add client',
-        loading: false,
-      });
-    }
-  },
-
-  updateClient: async (clientId: string, updates: Partial<Client>) => {
-    try {
-      set({ loading: true, error: null });
       const { error } = await supabase
         .from('clients')
         .update(updates)
-        .eq('id', clientId);
-
+        .eq('id', id);
+        
       if (error) throw error;
-      await get().fetchClients();
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : 'Failed to update client',
-        loading: false,
-      });
+      
+      set(state => ({
+        clients: state.clients.map(client => 
+          client.id === id ? { ...client, ...updates } : client
+        ),
+        loading: false
+      }));
+    } catch (error: any) {
+      console.error('Error updating client:', error);
+      set({ error, loading: false });
+      throw error;
     }
   },
-
-  deleteClient: async (id: string) => {
+  
+  deleteClient: async (id) => {
+    set({ loading: true, error: null });
     try {
-      set({ loading: true, error: null });
-      const { error } = await supabase.from('clients').delete().eq('id', id);
-      if (error) throw error;
-      await get().fetchClients();
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : 'Failed to delete client',
-        loading: false,
-      });
-    }
-  },
-
-  mergeClients: async (primaryId: string, duplicateId: string) => {
-    try {
-      set({ loading: true, error: null });
       const { error } = await supabase
         .from('clients')
-        .update({ company_id: primaryId })
-        .eq('company_id', duplicateId);
-
+        .delete()
+        .eq('id', id);
+        
       if (error) throw error;
-      await get().fetchClients();
-    } catch (error) {
-      set({
-        error: error instanceof Error ? error.message : 'Failed to merge clients',
-        loading: false,
-      });
+      
+      set(state => ({
+        clients: state.clients.filter(client => client.id !== id),
+        loading: false
+      }));
+    } catch (error: any) {
+      console.error('Error deleting client:', error);
+      set({ error, loading: false });
+      throw error;
     }
   },
-
+  
+  getClientByPhone: (phone) => {
+    return get().clients.find(client => client.phone === phone);
+  },
+  
+  getClientById: (id) => {
+    return get().clients.find(client => client.id === id);
+  },
+  
+  markConversationAsRead: async (clientId) => {
+    try {
+      // Update local state immediately for better UX
+      set(state => ({
+        clients: state.clients.map(client => 
+          client.id === clientId ? { ...client, unread_count: 0 } : client
+        )
+      }));
+      
+      // Send update to server
+      const { error } = await supabase
+        .from('clients')
+        .update({ unread_count: 0 })
+        .eq('id', clientId);
+        
+      if (error) throw error;
+    } catch (error: any) {
+      console.error('Error marking conversation as read:', error);
+      // Revert the change if the API call failed
+      await get().fetchClients();
+    }
+  },
+  
   clearClients: () => {
     set({ clients: [], loading: false, error: null });
-    console.log('Clients cleared');
-  },
+  }
+}));
 
-  markConversationAsRead: async (clientId: string) => {
-    try {
-      // First check if this client actually has unread messages
-      const client = get().clients.find(c => c.id === clientId);
-      if (!client || (client.unread_count === 0 && !client.has_unread)) {
-        return; // Don't do anything if already marked as read
-      }
-      
-      set(state => {
-        const updatedClients = state.clients.map(c => {
-          if (c.id === clientId) {
-            return { ...c, unread_count: 0, has_unread: false };
-          }
-          return c;
-        });
-        return { clients: updatedClients };
-      });
-      
-      await supabase
-        .from('clients')
-        .update({ 
-          unread_count: 0,
-          has_unread: false,
-          last_read_at: new Date().toISOString()
-        })
-        .eq('id', clientId);
-      
-      console.log('Marked conversation as read:', clientId);
-    } catch (error) {
-      console.error('Error marking conversation as read:', error);
-    }
-  },
-})); 
+// Hook to initialize the client store
+export function useInitializeClientStore() {
+  const fetchClients = useClientStore(state => state.fetchClients);
+  
+  useEffect(() => {
+    fetchClients();
+  }, [fetchClients]);
+} 

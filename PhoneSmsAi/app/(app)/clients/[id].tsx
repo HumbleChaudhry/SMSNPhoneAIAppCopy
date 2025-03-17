@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, ScrollView, StyleSheet, Linking } from 'react-native';
+import React, { useState } from 'react';
+import { View, ScrollView, StyleSheet, Linking, TouchableOpacity } from 'react-native';
 import {
   Text,
   Button,
@@ -7,14 +7,24 @@ import {
   Chip,
   Divider,
   IconButton,
+  Switch,
+  TextInput,
 } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useClients } from '../../../contexts/ClientContext';
+import { Portal, Modal } from '@gorhom/portal';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 export default function ClientDetailScreen() {
   const { id } = useLocalSearchParams();
-  const { clients } = useClients();
+  const { clients, updateClient } = useClients();
   const client = clients.find((c) => c.id === id);
+
+  const [editingPreference, setEditingPreference] = useState<{
+    type: string;
+    title: string;
+    value: any;
+  } | null>(null);
 
   if (!client) {
     return (
@@ -41,6 +51,10 @@ export default function ClientDetailScreen() {
 
   const handleBack = () => {
     router.back();
+  };
+
+  const toggleMuteNotifications = () => {
+    // Implementation of toggleMuteNotifications
   };
 
   return (
@@ -145,6 +159,85 @@ export default function ClientDetailScreen() {
         </Card.Content>
       </Card>
 
+      <Card style={styles.card}>
+        <Card.Title title="Conversation Settings" />
+        <Card.Content>
+          <View style={styles.preferenceRow}>
+            <Text>Mute Notifications</Text>
+            <Switch 
+              value={client?.preferences?.muted || false} 
+              onValueChange={toggleMuteNotifications}
+            />
+          </View>
+        </Card.Content>
+      </Card>
+      
+      <Card style={styles.card}>
+        <Card.Title 
+          title="Scheduling Settings" 
+          right={(props) => (
+            <Button
+              mode="contained"
+              onPress={() => router.navigate(`/schedule?clientId=${id}`)}
+            >
+              Schedule Meeting
+            </Button>
+          )}
+        />
+        <Card.Content>
+          <View style={styles.preferenceRow}>
+            <View style={{ flex: 1 }}>
+              <Text>Allow AI to Schedule Meetings</Text>
+              <Text style={styles.schedulingDescription}>
+                When enabled, the AI assistant can schedule meetings with this client
+              </Text>
+            </View>
+            <Switch 
+              value={client?.allow_ai_scheduling || false} 
+              onValueChange={async (value) => {
+                try {
+                  await updateClient(id, { allow_ai_scheduling: value });
+                } catch (error) {
+                  console.error('Failed to update AI scheduling setting:', error);
+                }
+              }}
+            />
+          </View>
+          
+          {client?.allow_ai_scheduling && (
+            <>
+              <Divider style={{ marginVertical: 12 }} />
+              <Text style={styles.sectionTitle}>Scheduling Preferences</Text>
+              
+              <TouchableOpacity 
+                style={styles.preferenceItem}
+                onPress={() => {
+                  const preferredDays = client?.scheduling_preferences?.preferred_days || [];
+                  setEditingPreference({
+                    type: 'preferred_days',
+                    title: 'Preferred Days',
+                    value: preferredDays
+                  });
+                }}
+              >
+                <Text>Preferred Days</Text>
+                <View style={styles.preferenceValueContainer}>
+                  <Text style={styles.preferenceValue}>
+                    {client?.scheduling_preferences?.preferred_days?.map(day => {
+                      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+                      return days[day];
+                    }).join(', ') || 'Not set'}
+                  </Text>
+                  <MaterialCommunityIcons name="chevron-right" size={20} color="#666" />
+                </View>
+              </TouchableOpacity>
+              
+              {/* Continue with other preference options */}
+            </>
+          )}
+        </Card.Content>
+      </Card>
+      
       <View style={styles.actions}>
         <Button
           mode="contained"
@@ -244,5 +337,26 @@ const styles = StyleSheet.create({
   },
   emailButton: {
     backgroundColor: '#8f0b0b',
+  },
+  preferenceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  schedulingDescription: {
+    marginBottom: 8,
+  },
+  sectionTitle: {
+    marginBottom: 12,
+  },
+  preferenceItem: {
+    marginBottom: 8,
+  },
+  preferenceValueContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  preferenceValue: {
+    flex: 1,
   },
 });
