@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
-import { View, StyleSheet, FlatList, RefreshControl, TouchableOpacity, TextInput, Vibration, ToastAndroid, Platform, Alert } from 'react-native';
+import { View, StyleSheet, FlatList, RefreshControl, TouchableOpacity, TextInput, Platform } from 'react-native';
 import {
   Text,
   Avatar,
@@ -198,22 +198,13 @@ export default function MessagesScreen() {
     };
   }, []);
   
-  // Create a simple showToast function
+  // Make the showToast function completely empty
   const showToast = (message: string) => {
-    // Use platform-specific toast implementations
-    if (Platform.OS === 'android') {
-      ToastAndroid.show(message, ToastAndroid.SHORT);
-    } else if (Platform.OS === 'ios') {
-      // For iOS, use Snackbar from react-native-paper
-      setSnackbarMessage(message);
-      setSnackbarVisible(true);
-    } else {
-      // Fallback for web or other platforms
-      console.log(message);
-    }
+    // FULLY DISABLED - don't do anything, not even logging
+    // This ensures it can't accidentally show toasts
   };
   
-  // Handle new incoming message
+  // Make the handleNewMessage function 100% silent
   const handleNewMessage = (newMessage: any) => {
     if (handlingRealtimeMessage) return;
     
@@ -223,13 +214,8 @@ export default function MessagesScreen() {
     
     fetchMessages()
       .then(() => {
-        const clientId = newMessage.client_id;
-        const client = clients.find(c => c.id === clientId);
-        
-        if (client) {
-          showToast(`New message from ${client.name}`);
-          Vibration.vibrate();
-        }
+        // Don't show any notification, don't vibrate, don't toast
+        // Just silently update the messages
       })
       .finally(() => {
         setHandlingRealtimeMessage(false);
@@ -374,7 +360,8 @@ export default function MessagesScreen() {
         color="#FFFFFF"
       />
       
-      {/* Add Snackbar for iOS toast */}
+      {/* DISABLED: No Snackbar notifications */}
+      {/* 
       <Snackbar
         visible={snackbarVisible}
         onDismiss={() => setSnackbarVisible(false)}
@@ -385,6 +372,7 @@ export default function MessagesScreen() {
         }}>
         {snackbarMessage}
       </Snackbar>
+      */}
     </SafeAreaView>
   );
 }

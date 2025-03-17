@@ -112,7 +112,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           if (payload.eventType === 'INSERT') {
             console.log('New message received:', payload.new);
             
-            // Update the messages state with the new message
+            // Add inbound message to store
             set(state => ({
               messages: [payload.new, ...state.messages]
             }));
@@ -121,7 +121,8 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
             if (payload.new.direction === 'inbound') {
               console.log('Processing inbound message notification');
               
-              // Vibrate device (more noticeable pattern)
+              // Vibrate device - DISABLED
+              /* 
               if (Platform.OS !== 'web') {
                 try {
                   Vibration.vibrate([0, 200, 100, 200]);
@@ -130,8 +131,10 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
                   console.error('Vibration error:', err);
                 }
               }
+              */
               
-              // Show toast notification
+              // Toast notification - DISABLED
+              /*
               try {
                 useToastStore.getState().showToast(
                   `New message: ${payload.new.body.substring(0, 30)}${payload.new.body.length > 30 ? '...' : ''}`,
@@ -141,6 +144,10 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
               } catch (err) {
                 console.error('Toast error:', err);
               }
+              */
+              
+              // Just log instead of showing toast or vibrating
+              console.log('New message received - toast notifications disabled');
               
               // Update client with unread status
               try {
