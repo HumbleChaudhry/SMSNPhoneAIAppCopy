@@ -1,57 +1,120 @@
-import React, { useState, useCallback } from 'react';
-import { View, ScrollView, StyleSheet, RefreshControl } from 'react-native';
+import React, { useState, useCallback, useEffect } from 'react';
+import { View, ScrollView, StyleSheet, RefreshControl, TouchableOpacity } from 'react-native';
 import { Text, Card, Button, useTheme } from 'react-native-paper';
 import { useAuth } from '../../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { useCompanyUpdates } from '../../../src/hooks/useCompanyUpdates';
-import { CompanyMetrics } from '../../../src/types';  // Import instead of redefining
-import { useRouter } from 'expo-router';
+import { CompanyMetrics } from '../../../src/types';
+import { router } from 'expo-router';
+import { supabase } from '../../../lib/supabase';
+import { format } from 'date-fns';
 
 // Metric Card Component
 interface MetricCardProps {
   title: string;
   value: number;
   icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  onPress: () => void;
 }
 
-function MetricCard({ title, value, icon }: MetricCardProps) {
+function MetricCard({ title, value, icon, onPress }: MetricCardProps) {
   return (
-    <Card style={styles.metricCard}>
-      <Card.Content>
-        <View style={styles.metricHeader}>
-          <MaterialCommunityIcons
-            name={icon}
-            size={24}
-            color="#8F0B0B"
-          />
-          <Text variant="titleMedium" style={styles.metricTitle}>{title}</Text>
-        </View>
-        <Text variant="displaySmall" style={styles.metricValue}>{value}</Text>
-      </Card.Content>
-    </Card>
+    <TouchableOpacity onPress={onPress} style={{ width: '48%' }}>
+      <Card style={styles.metricCard}>
+        <Card.Content>
+          <View style={styles.metricHeader}>
+            <MaterialCommunityIcons
+              name={icon}
+              size={24}
+              color="#8F0B0B"
+            />
+            <Text variant="titleMedium" style={styles.metricTitle}>{title}</Text>
+          </View>
+          <Text variant="displaySmall" style={styles.metricValue}>{value}</Text>
+        </Card.Content>
+      </Card>
+    </TouchableOpacity>
+  );
+}
+
+// Settings Card Component
+function SettingsCard({ onPress }: { onPress: () => void }) {
+  return (
+    <TouchableOpacity onPress={onPress} style={{ width: '48%' }}>
+      <Card style={styles.metricCard}>
+        <Card.Content>
+          <View style={styles.metricHeader}>
+            <MaterialCommunityIcons
+              name="cog"
+              size={24}
+              color="#8F0B0B"
+            />
+            <Text variant="titleMedium" style={styles.metricTitle}>Settings</Text>
+          </View>
+          <View style={styles.settingsContent}>
+            <MaterialCommunityIcons name="chevron-right" size={30} color="#8F0B0B" />
+          </View>
+        </Card.Content>
+      </Card>
+    </TouchableOpacity>
   );
 }
 
 // Activity Feed Item Component
 interface ActivityItemProps {
-  type: 'message' | 'client' | 'generator';
+  type: string;
   title: string;
   timestamp: string;
+  id: string;
 }
 
-function ActivityItem({ type, title, timestamp }: ActivityItemProps) {
-  const icons: Record<ActivityItemProps['type'], keyof typeof MaterialCommunityIcons.glyphMap> = {
-    message: 'message-text',
-    client: 'account',
-    generator: 'robot',
+function ActivityItem({ type, title, timestamp, id }: ActivityItemProps) {
+  let icon: keyof typeof MaterialCommunityIcons.glyphMap = 'information';
+  
+  switch (type) {
+    case 'message':
+      icon = 'message-text';
+      break;
+    case 'client':
+      icon = 'account';
+      break;
+    case 'generator':
+      icon = 'robot';
+      break;
+    case 'system':
+      icon = 'check-circle';
+      break;
+    default:
+      icon = 'information';
+  }
+
+  const handlePress = () => {
+    switch (type) {
+      case 'client':
+        router.push(`/clients/${id}`);
+        break;
+      case 'message':
+        router.push(`/messages/${id}`);
+        break;
+      case 'generator':
+        router.push(`/generators/${id}`);
+        break;
+      default:
+        // No navigation for system or other activity types
+        break;
+    }
   };
 
   return (
-    <View style={styles.activityItem}>
+    <TouchableOpacity 
+      onPress={handlePress} 
+      style={styles.activityItem}
+      disabled={type === 'system'}
+    >
       <View style={styles.activityContent}>
         <MaterialCommunityIcons
-          name={icons[type]}
+          name={icon}
           size={24}
           color="#8F0B0B"
         />
@@ -60,7 +123,7 @@ function ActivityItem({ type, title, timestamp }: ActivityItemProps) {
           <Text style={styles.timestamp}>{timestamp}</Text>
         </View>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -73,7 +136,7 @@ interface IconProps {
 
 // Add proper typing for QuickAction props
 interface QuickActionProps {
-  icon: keyof typeof MaterialCommunityIcons.glyphMap;  // Properly type the icon prop
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
   title: string;
   onPress: () => void;
 }
@@ -92,11 +155,18 @@ const QuickAction = ({ icon, title, onPress }: QuickActionProps) => (
   </Card>
 );
 
+interface Activity {
+  id: string;
+  type: string;
+  title: string;
+  timestamp: string;
+  reference_id?: string;
+}
+
 export default function DashboardScreen() {
   const { user, signOut } = useAuth();
   const theme = useTheme();
   const { company } = useCompanyStore();
-  const router = useRouter();
   
   const defaultMetrics: CompanyMetrics = {
     clientCount: 0,
@@ -107,15 +177,80 @@ export default function DashboardScreen() {
 
   // Use type assertion to ensure TypeScript knows the shape
   const metrics = (company?.metrics || defaultMetrics) as CompanyMetrics;
+  const [activities, setActivities] = useState<Activity[]>([]);
+  const [loading, setLoading] = useState(false);
 
   // Enable real-time updates
   const [refreshing, setRefreshing] = useState(false);
 
+  const fetchActivities = useCallback(async () => {
+    if (!company?.id || loading) return;
+    
+    try {
+      setLoading(true);
+      // Fetch activities from the activities table
+      const { data, error } = await supabase
+        .from('activities')
+        .select('*')
+        .eq('company_id', company.id)
+        .order('created_at', { ascending: false })
+        .limit(20);
+        
+      if (error) throw error;
+      
+      // Format activities
+      const formattedActivities: Activity[] = data.map((activity: any) => ({
+        id: activity.id,
+        type: activity.activity_type,
+        title: activity.title,
+        timestamp: formatTimestamp(activity.created_at),
+        reference_id: activity.reference_id
+      }));
+      
+      setActivities(formattedActivities);
+    } catch (error) {
+      console.error('Error fetching activities:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [company?.id]);
+  
+  useEffect(() => {
+    if (company?.id && !loading) {
+      fetchActivities();
+    }
+  }, [company?.id]); // Only re-fetch when company changes, not on every render
+
+  // Format timestamp for display
+  const formatTimestamp = (timestamp: string) => {
+    const date = new Date(timestamp);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMins = Math.round(diffMs / 60000);
+    const diffHours = Math.round(diffMs / 3600000);
+    
+    if (diffMins < 60) {
+      return `${diffMins} ${diffMins === 1 ? 'min' : 'mins'} ago`;
+    } else if (diffHours < 24) {
+      return `${diffHours} ${diffHours === 1 ? 'hour' : 'hours'} ago`;
+    } else if (diffHours < 48) {
+      return 'Yesterday';
+    } else {
+      return format(date, 'MMM d, yyyy');
+    }
+  };
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await useCompanyUpdates();  // Use existing fetch hook
-    setRefreshing(false);
-  }, []);
+    try {
+      await useCompanyUpdates();
+      await fetchActivities();
+    } catch (error) {
+      console.error('Error refreshing data:', error);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [company?.id]);
 
   return (
     <ScrollView 
@@ -132,30 +267,22 @@ export default function DashboardScreen() {
           <QuickAction
             icon="account-plus"
             title="New Client"
-            onPress={() => {
-              /* TODO: Navigate to add client */
-            }}
+            onPress={() => router.push('/clients/new')}
           />
           <QuickAction
             icon="robot"
             title="New Generator"
-            onPress={() => {
-              /* TODO: Navigate to create generator */
-            }}
+            onPress={() => router.push('/generators/new')}
           />
           <QuickAction
             icon="message-plus"
             title="Send Message"
-            onPress={() => {
-              /* TODO: Navigate to send message */
-            }}
+            onPress={() => router.push('/messages/compose')}
           />
           <QuickAction
             icon="calendar"
             title="Scheduling"
-            onPress={() => {
-              router.push('/dashboard/schedule');
-            }}
+            onPress={() => router.push('/dashboard/schedule')}
           />
         </View>
       </View>
@@ -169,22 +296,21 @@ export default function DashboardScreen() {
             title="Clients"
             value={metrics.clientCount}
             icon="account-group"
+            onPress={() => router.push('/clients')}
           />
           <MetricCard
             title="Messages"
             value={metrics.messageCount}
             icon="message-text"
+            onPress={() => router.push('/messages')}
           />
           <MetricCard
             title="Generators"
             value={metrics.generatorCount}
             icon="robot"
+            onPress={() => router.push('/generators')}
           />
-          <MetricCard
-            title="Success Rate"
-            value={metrics.successRate}
-            icon="check-circle"
-          />
+          <SettingsCard onPress={() => router.push('/settings')} />
         </View>
       </View>
 
@@ -192,21 +318,27 @@ export default function DashboardScreen() {
         <Text variant="titleLarge" style={styles.sectionTitle}>
           Recent Activity
         </Text>
-        <ActivityItem
-          type="message"
-          title="New message sent to John Doe"
-          timestamp="5 mins ago"
-        />
-        <ActivityItem
-          type="client"
-          title="Added new client: Sarah Smith"
-          timestamp="2 hours ago"
-        />
-        <ActivityItem
-          type="generator"
-          title="Created follow-up generator"
-          timestamp="Yesterday"
-        />
+        <ScrollView 
+          style={styles.activityScroll} 
+          nestedScrollEnabled={true}
+          showsVerticalScrollIndicator={false}
+        >
+          {loading ? (
+            <Text style={styles.noActivity}>Loading activities...</Text>
+          ) : activities.length === 0 ? (
+            <Text style={styles.noActivity}>No recent activity</Text>
+          ) : (
+            activities.map((activity, index) => (
+              <ActivityItem
+                key={`${activity.type}-${activity.id}-${index}`}
+                type={activity.type}
+                title={activity.title}
+                timestamp={activity.timestamp}
+                id={activity.reference_id || activity.id}
+              />
+            ))
+          )}
+        </ScrollView>
       </View>
 
       <Button 
@@ -266,7 +398,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   metricCard: {
-    width: '48%',
+    width: '100%',
     marginBottom: 12,
     backgroundColor: '#f8f8f8',
     elevation: 2,
@@ -289,6 +421,13 @@ const styles = StyleSheet.create({
   },
   metricValue: {
     color: '#000',
+  },
+  settingsContent: {
+    alignItems: 'flex-end',
+    marginTop: 8,
+  },
+  activityScroll: {
+    maxHeight: 300,
   },
   activityItem: {
     marginBottom: 8,
@@ -319,5 +458,10 @@ const styles = StyleSheet.create({
     margin: 20,
     borderColor: '#8F0B0B',
     borderWidth: 2,
+  },
+  noActivity: {
+    textAlign: 'center',
+    padding: 20,
+    color: '#666',
   },
 });
