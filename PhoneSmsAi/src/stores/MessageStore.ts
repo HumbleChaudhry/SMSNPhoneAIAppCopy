@@ -187,7 +187,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   sendMessage: async (content: string, clientId: string) => {
     try {
       console.log('Sending message:', { content, clientId });
-      
+
       // Create a temporary message ID using our custom function
       const tempId = generateTempId();
       

@@ -54,6 +54,12 @@ export default function MessagesLayout() {
           presentation: 'modal',
         }}
       />
+      <Stack.Screen
+        name="profile"
+        options={{
+          headerShown: false
+        }}
+      />
     </Stack>
   );
 }

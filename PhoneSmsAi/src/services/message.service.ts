@@ -11,6 +11,11 @@ interface SendMessageParams {
   clientIds: string[];
 }
 
+interface SendMessageProps {
+  content: string;
+  clientIds: string[];
+}
+
 class MessageService {
   private aiService: CloudAIService;
 
@@ -49,111 +54,35 @@ class MessageService {
     }
   }
 
-  async sendMessage({ content, clientIds }: SendMessageParams) {
+  async sendMessage({ content, clientIds }: SendMessageProps) {
     try {
-      console.log('Sending message:', { content, clientIds });
-      // Limit content length to 160 characters (standard SMS length)
-      const limitedContent = content.slice(0, 160);
+      // First check if client exists
+      if (!clientIds?.length) {
+        throw new Error('No clients specified');
+      }
       
-      // Get current company
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not authenticated');
-
-      // Get client details for phone number
-      const { data: client, error: clientError } = await supabase
-        .from('clients')
-        .select('phone, company_id')
-        .eq('id', clientIds[0])
-        .single();
-
-      if (clientError || !client?.phone) {
-        throw new Error('Client phone not found');
-      }
-
-      // Store message as pending with company_id
-      const { error: messageError } = await supabase.from('messages').insert({
-        body: limitedContent,
-        client_id: clientIds[0],
-        company_id: client.company_id,
-        status: 'pending',
-        direction: 'outbound',
-      });
-
-      if (messageError) throw messageError;
-
-      // Log the exact request we're about to send
-      const requestData = {
-        to: client.phone,
-        body: limitedContent
-      };
-      console.log('Sending to API:', requestData);
-
-      const response = await fetch(`${API_URL}/api/sms/send`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: JSON.stringify(requestData)
-      });
-
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.log('🔍 Detailed Twilio Response:', {
-          status: response.status,
-          headers: Object.fromEntries(response.headers.entries()),
-          body: errorText,
+      const clientId = clientIds[0]; // Just use the first client ID
+      
+      // Call the RPC function we created in migration
+      const { data, error } = await supabase
+        .rpc('api_send_message', {
+          p_body: content,
+          p_client_id: clientId
         });
-
-        // Parse the error properly
-        try {
-          const errorData = JSON.parse(errorText);
-          if (errorData.error?.includes('exceeded the null daily messages limit')) {
-            // Log Twilio account info
-            const twilioAccountInfo = await fetch(`${API_URL}/api/sms/account-info`);
-            const accountData = await twilioAccountInfo.json();
-            console.log('📊 Twilio Account Status:', accountData);
-            
-            throw new Error(`Message limit issue: ${JSON.stringify(errorData)}`);
-          }
-        } catch (e) {
-          console.error('Error parsing response:', e);
-        }
         
-        throw new Error(`API error: ${response.status} ${errorText}`);
-      }
-
-      const data = await response.json();
-      console.log('API Response:', data);
-
-      // Update message status to sent
-      if (data.success) {
-        const updateData: any = { 
-          status: 'sent'
-        };
-        
-        // Only include message_id if it exists in the response
-        if (data.messageId) {
-          updateData.message_id = data.messageId;
-        }
-
-        const { error: updateError } = await supabase
-          .from('messages')
-          .update(updateData)
-          .eq('client_id', clientIds[0])
-          .eq('body', limitedContent);
-
-        if (updateError) {
-          // Log but don't throw - message was still sent successfully
-          console.warn('Error updating message status:', updateError);
-        }
-      }
-
-      return data;
+      if (error) throw new Error(`Failed to send message: ${error.message}`);
+      
+      // If we got here, message was sent successfully
+      return data || { 
+        id: 'temp-' + Date.now(),
+        body: content,
+        client_id: clientId,
+        direction: 'outbound',
+        status: 'sent',
+        created_at: new Date().toISOString()
+      };
     } catch (error) {
-      // Add user-friendly error message
-      const errorMessage = error instanceof Error ? error.message : 'Failed to send message';
-      alert(errorMessage); // Show to user
+      console.error('Error in messageService.sendMessage:', error);
       throw error;
     }
   }

@@ -1163,7 +1163,18 @@ function ChatDetailScreen() {
   return (
     <View style={styles.container}>
       <ChatHeader 
-        client={client}
+        client={client ? {
+          id: client.id,
+          name: client.name || client.phone,
+          phone: client.phone,
+          email: client.email,
+          status: 'active', // Explicitly set status
+          company_id: client.company_id,
+          created_at: client.created_at,
+          chat_theme: client.chat_theme,
+          preferences: client.preferences || {},
+          unread_count: client.unread_count || 0
+        } : null}
         chatTheme={chatTheme}
         onOpenColorPicker={openColorPicker}
         toggleMute={toggleMute}
