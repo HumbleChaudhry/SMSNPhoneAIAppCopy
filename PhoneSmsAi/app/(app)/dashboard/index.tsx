@@ -1,5 +1,5 @@
-import React, { useState, useCallback, useEffect } from 'react';
-import { View, ScrollView, StyleSheet, RefreshControl, TouchableOpacity } from 'react-native';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { View, ScrollView, StyleSheet, RefreshControl, TouchableOpacity, FlatList, Platform, Animated } from 'react-native';
 import { Text, Card, Button, useTheme } from 'react-native-paper';
 import { useAuth } from '../../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -243,14 +243,14 @@ export default function DashboardScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await useCompanyUpdates();
+      // Just refresh activities - don't try to call non-existent company methods
       await fetchActivities();
     } catch (error) {
       console.error('Error refreshing data:', error);
     } finally {
       setRefreshing(false);
     }
-  }, [company?.id]);
+  }, [fetchActivities]);
 
   return (
     <ScrollView 
@@ -318,27 +318,31 @@ export default function DashboardScreen() {
         <Text variant="titleLarge" style={styles.sectionTitle}>
           Recent Activity
         </Text>
-        <ScrollView 
-          style={styles.activityScroll} 
-          nestedScrollEnabled={true}
-          showsVerticalScrollIndicator={false}
-        >
+        <View style={styles.activityContainer}>
           {loading ? (
             <Text style={styles.noActivity}>Loading activities...</Text>
           ) : activities.length === 0 ? (
             <Text style={styles.noActivity}>No recent activity</Text>
           ) : (
-            activities.map((activity, index) => (
-              <ActivityItem
-                key={`${activity.type}-${activity.id}-${index}`}
-                type={activity.type}
-                title={activity.title}
-                timestamp={activity.timestamp}
-                id={activity.reference_id || activity.id}
-              />
-            ))
+            <ScrollView 
+              nestedScrollEnabled={true}
+              style={styles.activityScroll}
+              contentContainerStyle={styles.activityScrollContent}
+              showsVerticalScrollIndicator={false}
+              scrollEnabled={activities.length > 3}
+            >
+              {activities.slice(0, 20).map((item, index) => (
+                <ActivityItem
+                  key={`${item.type}-${item.id}-${index}`}
+                  type={item.type}
+                  title={item.title}
+                  timestamp={item.timestamp}
+                  id={item.reference_id || item.id}
+                />
+              ))}
+            </ScrollView>
           )}
-        </ScrollView>
+        </View>
       </View>
 
       <Button 
@@ -426,21 +430,32 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     marginTop: 8,
   },
+  activityContainer: {
+    height: 260,
+    marginBottom: 16,
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+  },
   activityScroll: {
-    maxHeight: 300,
+    flex: 1,
+  },
+  activityScrollContent: {
+    paddingVertical: 0,
   },
   activityItem: {
-    marginBottom: 8,
+    height: 72,
+    marginVertical: 5,
+    marginHorizontal: 8,
     backgroundColor: '#f8f8f8',
     padding: 12,
     borderRadius: 8,
-    elevation: 2,
+    elevation: 3,
     borderWidth: 1,
-    borderColor: '#8F0B0B20',
+    borderColor: '#8F0B0B10',
     shadowColor: '#8F0B0B',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
   },
   activityContent: {
     flexDirection: 'row',
