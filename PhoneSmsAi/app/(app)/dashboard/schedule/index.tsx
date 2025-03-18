@@ -1,231 +1,516 @@
-import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, Chip } from 'react-native-paper';
-import { router } from 'expo-router';
-import { supabase } from '../../../../lib/supabase';
-import { useCompanyStore } from '../../../../src/stores/CompanyStore';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, FlatList } from 'react-native';
+import { Text, Card, Button, Avatar, Chip, Divider, FAB, useTheme } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { format } from 'date-fns';
+import { supabase } from '../../../../lib/supabase';
+import { router } from 'expo-router';
+import { format, parseISO, isToday, isTomorrow, addDays, isAfter, isBefore, startOfDay } from 'date-fns';
+import { useCompanyStore } from '../../../../src/stores/CompanyStore';
+import CalendarStrip from 'react-native-calendar-strip';
 
-type Meeting = {
+// Meeting type definition
+interface Meeting {
   id: string;
-  title: string;
+  client_id: string;
+  meeting_type_id: string;
   meeting_time: string;
   duration: number;
-  client_name: string;
   status: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
-};
+  notes?: string;
+  client_name?: string;
+  meeting_type_name?: string;
+  meeting_type_duration?: number;
+  meeting_type_color?: string;
+  location?: string;
+  is_virtual?: boolean;
+  meeting_link?: string;
+}
+
+// Meeting type definition
+interface MeetingType {
+  id: string;
+  name: string;
+  duration: number;
+  description?: string;
+  color: string;
+  requires_approval?: boolean;
+}
 
 export default function ScheduleScreen() {
+  const theme = useTheme();
   const { company } = useCompanyStore();
-  const [upcomingMeetings, setUpcomingMeetings] = useState<Meeting[]>([]);
+  const [selectedDate, setSelectedDate] = useState(new Date());
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [meetingTypes, setMeetingTypes] = useState<MeetingType[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [view, setView] = useState<'day' | 'week'>('day');
 
-  useEffect(() => {
-    if (company?.id) {
-      fetchMeetings();
-    }
-  }, [company?.id]);
-
-  const fetchMeetings = async () => {
-    setLoading(true);
+  // Fetch meetings for the selected date
+  const fetchMeetings = useCallback(async () => {
+    if (!company?.id) return;
+    
     try {
+      setLoading(true);
+      const startDate = startOfDay(selectedDate);
+      let endDate;
+      
+      if (view === 'day') {
+        endDate = addDays(startDate, 1);
+      } else {
+        endDate = addDays(startDate, 7);
+      }
+
+      // Fetch meetings with client and meeting type information
       const { data, error } = await supabase
         .from('meetings')
         .select(`
-          id,
-          title,
-          meeting_time,
-          duration,
-          status,
-          clients (
-            name
-          )
+          *,
+          clients(name, phone),
+          meeting_types(name, duration, color)
         `)
-        .eq('company_id', company?.id)
-        .eq('status', 'scheduled')
-        .order('meeting_time', { ascending: true })
-        .limit(5);
+        .eq('company_id', company.id)
+        .gte('meeting_time', startDate.toISOString())
+        .lt('meeting_time', endDate.toISOString())
+        .order('meeting_time', { ascending: true });
 
       if (error) throw error;
 
+      // Format the meetings with client and meeting type info
       const formattedMeetings = data.map(meeting => ({
         id: meeting.id,
-        title: meeting.title,
+        client_id: meeting.client_id,
+        meeting_type_id: meeting.meeting_type_id,
         meeting_time: meeting.meeting_time,
         duration: meeting.duration,
+        status: meeting.status,
+        notes: meeting.notes,
+        location: meeting.location,
+        is_virtual: meeting.is_virtual,
+        meeting_link: meeting.meeting_link,
         client_name: meeting.clients?.name || 'Unknown Client',
-        status: meeting.status
+        meeting_type_name: meeting.meeting_types?.name || 'Unknown Service',
+        meeting_type_duration: meeting.meeting_types?.duration || 60,
+        meeting_type_color: meeting.meeting_types?.color || '#8F0B0B',
       }));
 
-      setUpcomingMeetings(formattedMeetings);
+      setMeetings(formattedMeetings);
     } catch (error) {
       console.error('Error fetching meetings:', error);
     } finally {
       setLoading(false);
     }
+  }, [company?.id, selectedDate, view]);
+
+  // Fetch meeting types
+  const fetchMeetingTypes = useCallback(async () => {
+    if (!company?.id) return;
+    
+    try {
+      const { data, error } = await supabase
+        .from('meeting_types')
+        .select('*')
+        .eq('company_id', company.id)
+        .order('name', { ascending: true });
+
+      if (error) throw error;
+      setMeetingTypes(data);
+    } catch (error) {
+      console.error('Error fetching meeting types:', error);
+    }
+  }, [company?.id]);
+
+  // Initial fetch
+  useEffect(() => {
+    fetchMeetings();
+    fetchMeetingTypes();
+  }, [fetchMeetings, fetchMeetingTypes]);
+
+  // Handle refresh
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([fetchMeetings(), fetchMeetingTypes()]);
+    setRefreshing(false);
+  }, [fetchMeetings, fetchMeetingTypes]);
+
+  // Format time for display
+  const formatTime = (timeString: string) => {
+    return format(parseISO(timeString), 'h:mm a');
   };
 
-  const handleCreateMeeting = () => {
-    router.push('/dashboard/schedule/new');
+  // Format date for section headers
+  const formatDate = (date: Date) => {
+    if (isToday(date)) {
+      return 'Today';
+    } else if (isTomorrow(date)) {
+      return 'Tomorrow';
+    } else {
+      return format(date, 'EEEE, MMMM d');
+    }
   };
 
-  const handleManageAvailability = () => {
-    router.push('/dashboard/schedule/availability');
+  // Render a meeting card
+  const renderMeetingCard = ({ item }: { item: Meeting }) => {
+    const startTime = parseISO(item.meeting_time);
+    const endTime = new Date(startTime.getTime() + item.duration * 60000);
+    
+    return (
+      <Card style={styles.appointmentCard} onPress={() => router.push(`/dashboard/schedule/${item.id}`)}>
+        <Card.Content>
+          <View style={styles.appointmentHeader}>
+            <View style={[styles.colorDot, { backgroundColor: item.meeting_type_color }]} />
+            <Text variant="titleMedium">{item.client_name}</Text>
+            <Chip 
+              mode="outlined" 
+              style={[styles.statusChip, getStatusStyle(item.status)]} 
+              textStyle={{ color: getStatusColor(item.status) }}
+            >
+              {item.status}
+            </Chip>
+          </View>
+          
+          <Divider style={styles.divider} />
+          
+          <View style={styles.appointmentDetails}>
+            <View style={styles.detailRow}>
+              <MaterialCommunityIcons name="clock-outline" size={20} color="#666" />
+              <Text>{formatTime(item.meeting_time)} - {format(endTime, 'h:mm a')}</Text>
+            </View>
+            
+            <View style={styles.detailRow}>
+              <MaterialCommunityIcons name="tag-outline" size={20} color="#666" />
+              <Text>{item.meeting_type_name}</Text>
+            </View>
+            
+            {item.location && (
+              <View style={styles.detailRow}>
+                <MaterialCommunityIcons 
+                  name={item.is_virtual ? "video-outline" : "map-marker-outline"} 
+                  size={20} 
+                  color="#666" 
+                />
+                <Text numberOfLines={1}>{item.is_virtual ? 'Virtual Meeting' : item.location}</Text>
+              </View>
+            )}
+            
+            {item.notes && (
+              <View style={styles.detailRow}>
+                <MaterialCommunityIcons name="note-outline" size={20} color="#666" />
+                <Text numberOfLines={1}>{item.notes}</Text>
+              </View>
+            )}
+          </View>
+        </Card.Content>
+      </Card>
+    );
   };
 
-  const handleMeetingPress = (meeting: Meeting) => {
-    router.push(`/dashboard/schedule/${meeting.id}`);
-  };
-
-  const renderStatusChip = (status: string) => {
-    let color = '';
+  // Get the background color for status chips
+  const getStatusStyle = (status: string) => {
     switch (status) {
       case 'scheduled':
-        color = '#2196F3';
-        break;
+        return { borderColor: '#4CAF50' };
       case 'completed':
-        color = '#4CAF50';
-        break;
+        return { borderColor: '#2196F3' };
       case 'cancelled':
-        color = '#F44336';
-        break;
+        return { borderColor: '#F44336' };
       case 'no_show':
-        color = '#FFC107';
-        break;
+        return { borderColor: '#FF9800' };
       default:
-        color = '#9E9E9E';
+        return { borderColor: '#9E9E9E' };
+    }
+  };
+
+  // Get text color for status
+  const getStatusColor = (status: string) => {
+    switch (status) {
+      case 'scheduled':
+        return '#4CAF50';
+      case 'completed':
+        return '#2196F3';
+      case 'cancelled':
+        return '#F44336';
+      case 'no_show':
+        return '#FF9800';
+      default:
+        return '#9E9E9E';
+    }
+  };
+
+  // Group meetings by time slots (for day view)
+  const renderDayView = () => {
+    if (meetings.length === 0) {
+      return (
+        <View style={styles.emptyState}>
+          <MaterialCommunityIcons name="calendar-blank" size={64} color="#ccc" />
+          <Text style={styles.emptyStateText}>No appointments for this date</Text>
+          <Button 
+            mode="contained" 
+            onPress={() => router.push('/dashboard/schedule/new')}
+            style={{ backgroundColor: '#8F0B0B', marginTop: 20 }}
+          >
+            Add Appointment
+          </Button>
+        </View>
+      );
     }
 
     return (
-      <Chip style={{ backgroundColor: color, marginLeft: 8 }}>
-        <Text style={{ color: 'white', fontSize: 12 }}>
-          {status.charAt(0).toUpperCase() + status.slice(1)}
-        </Text>
-      </Chip>
+      <FlatList
+        data={meetings}
+        renderItem={renderMeetingCard}
+        keyExtractor={item => item.id}
+        contentContainerStyle={styles.appointmentList}
+        showsVerticalScrollIndicator={false}
+      />
     );
   };
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Text variant="headlineMedium">Schedule</Text>
-        <View style={styles.actions}>
-          <Button
-            mode="contained"
-            onPress={handleCreateMeeting}
-            style={styles.button}
-            icon="calendar-plus"
-          >
-            New Meeting
-          </Button>
-          <Button
-            mode="outlined"
-            onPress={handleManageAvailability}
-            style={[styles.button, styles.outlineButton]}
-            icon="clock-outline"
-          >
-            Availability
-          </Button>
+    <View style={styles.container}>
+      <ScrollView
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
+        style={styles.scrollContainer}
+      >
+        {/* Calendar Strip */}
+        <View style={styles.calendarContainer}>
+          <CalendarStrip
+            scrollable
+            style={styles.calendarStrip}
+            calendarColor={'#FFFFFF'}
+            calendarHeaderStyle={styles.calendarHeader}
+            dateNumberStyle={styles.dateNumber}
+            dateNameStyle={styles.dateName}
+            highlightDateNumberStyle={styles.highlightDateNumber}
+            highlightDateNameStyle={styles.highlightDateName}
+            disabledDateNameStyle={styles.disabledDateName}
+            disabledDateNumberStyle={styles.disabledDateNumber}
+            iconContainer={{flex: 0.1}}
+            selectedDate={selectedDate}
+            onDateSelected={date => setSelectedDate(date.toDate())}
+            startingDate={new Date()}
+            useIsoWeekday={false}
+          />
         </View>
-      </View>
-
-      <Card style={styles.card}>
-        <Card.Title title="Upcoming Meetings" />
-        <Card.Content>
-          {loading ? (
-            <Text>Loading meetings...</Text>
-          ) : upcomingMeetings.length === 0 ? (
-            <Text>No upcoming meetings scheduled.</Text>
-          ) : (
-            upcomingMeetings.map(meeting => (
-              <TouchableOpacity
-                key={meeting.id}
-                style={styles.meetingItem}
-                onPress={() => handleMeetingPress(meeting)}
-              >
-                <View style={styles.meetingHeader}>
-                  <Text variant="titleMedium">{meeting.title}</Text>
-                  {renderStatusChip(meeting.status)}
-                </View>
-                <View style={styles.meetingDetails}>
-                  <View style={styles.meetingDetail}>
-                    <MaterialCommunityIcons name="clock-outline" size={16} color="#666" />
-                    <Text style={styles.detailText}>
-                      {format(new Date(meeting.meeting_time), 'MMM d, yyyy - h:mm a')} 
-                      ({meeting.duration} min)
-                    </Text>
-                  </View>
-                  <View style={styles.meetingDetail}>
-                    <MaterialCommunityIcons name="account" size={16} color="#666" />
-                    <Text style={styles.detailText}>{meeting.client_name}</Text>
-                  </View>
-                </View>
-              </TouchableOpacity>
-            ))
-          )}
-
-          <Button
-            mode="text"
-            onPress={() => router.push('/dashboard/schedule')}
-            style={{ marginTop: 16 }}
+        
+        {/* View Toggle */}
+        <View style={styles.viewToggleContainer}>
+          <TouchableOpacity
+            style={[
+              styles.viewToggleButton,
+              view === 'day' && styles.viewToggleButtonActive
+            ]}
+            onPress={() => setView('day')}
           >
-            View All Meetings
-          </Button>
-        </Card.Content>
-      </Card>
-    </ScrollView>
+            <Text style={view === 'day' ? styles.viewToggleTextActive : styles.viewToggleText}>
+              Day
+            </Text>
+          </TouchableOpacity>
+          
+          <TouchableOpacity
+            style={[
+              styles.viewToggleButton,
+              view === 'week' && styles.viewToggleButtonActive
+            ]}
+            onPress={() => setView('week')}
+          >
+            <Text style={view === 'week' ? styles.viewToggleTextActive : styles.viewToggleText}>
+              Week
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Date Header */}
+        <View style={styles.dateHeaderContainer}>
+          <Text style={styles.dateHeaderText}>{formatDate(selectedDate)}</Text>
+          <View style={styles.statsSummary}>
+            <Text style={styles.statsText}>
+              {meetings.length} appointment{meetings.length !== 1 ? 's' : ''}
+            </Text>
+          </View>
+        </View>
+
+        {/* Meetings */}
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <Text>Loading appointments...</Text>
+          </View>
+        ) : (
+          renderDayView()
+        )}
+      </ScrollView>
+      
+      {/* Add Meeting FAB */}
+      <FAB
+        icon="plus"
+        style={styles.fab}
+        color="#FFF"
+        onPress={() => router.push('/dashboard/schedule/new')}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#F5F5F5',
   },
-  header: {
-    padding: 16,
-    backgroundColor: 'white',
+  scrollContainer: {
+    flex: 1,
   },
-  actions: {
+  calendarContainer: {
+    backgroundColor: '#FFFFFF',
+    paddingBottom: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+    elevation: 2,
+    marginBottom: 8,
+  },
+  calendarStrip: {
+    height: 100,
+    paddingTop: 10,
+    paddingBottom: 10,
+  },
+  calendarHeader: {
+    color: '#000',
+    fontSize: 14,
+  },
+  dateNumber: {
+    color: '#000',
+    fontSize: 16,
+  },
+  dateName: {
+    color: '#666',
+    fontSize: 12,
+  },
+  highlightDateNumber: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  highlightDateName: {
+    color: '#FFFFFF',
+    fontSize: 12,
+  },
+  disabledDateName: {
+    color: '#CCCCCC',
+    fontSize: 12,
+  },
+  disabledDateNumberStyle: {
+    color: '#CCCCCC',
+    fontSize: 16,
+  },
+  viewToggleContainer: {
     flexDirection: 'row',
-    marginTop: 16,
-  },
-  button: {
-    marginRight: 8,
-    backgroundColor: '#8F0B0B',
-  },
-  outlineButton: {
-    borderColor: '#8F0B0B',
-    borderWidth: 1,
-  },
-  card: {
-    margin: 16,
-  },
-  meetingItem: {
+    justifyContent: 'center',
+    marginTop: 8,
     marginBottom: 16,
-    padding: 12,
-    backgroundColor: '#f8f8f8',
-    borderRadius: 8,
-    borderLeftWidth: 4,
-    borderLeftColor: '#8F0B0B',
+    paddingHorizontal: 16,
   },
-  meetingHeader: {
+  viewToggleButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 20,
+    marginHorizontal: 4,
+  },
+  viewToggleButtonActive: {
+    backgroundColor: '#8F0B0B20',
+  },
+  viewToggleText: {
+    color: '#666',
+    fontWeight: '500',
+  },
+  viewToggleTextActive: {
+    color: '#8F0B0B',
+    fontWeight: '600',
+  },
+  dateHeaderContainer: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    paddingHorizontal: 16,
+    marginBottom: 16,
   },
-  meetingDetails: {
-    marginTop: 8,
+  dateHeaderText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#000',
   },
-  meetingDetail: {
+  statsSummary: {
+    backgroundColor: '#8F0B0B10',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+  },
+  statsText: {
+    color: '#8F0B0B',
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  appointmentList: {
+    paddingHorizontal: 16,
+    paddingBottom: 80,
+  },
+  appointmentCard: {
+    marginBottom: 12,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  appointmentHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 8,
   },
-  detailText: {
-    marginLeft: 8,
-    color: '#444',
+  colorDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    marginRight: 8,
+  },
+  statusChip: {
+    marginLeft: 'auto',
+    height: 28,
+  },
+  divider: {
+    marginVertical: 8,
+  },
+  appointmentDetails: {
+    gap: 6,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  emptyState: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 40,
+  },
+  emptyStateText: {
+    fontSize: 16,
+    color: '#666',
+    marginTop: 10,
+  },
+  loadingContainer: {
+    padding: 20,
+    alignItems: 'center',
+  },
+  fab: {
+    position: 'absolute',
+    margin: 16,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#8F0B0B',
   },
 }); 
