@@ -11,14 +11,18 @@ export class CloudAIService {
   private huggingfaceApiKey: string;
   private supabaseUrl: string;
   private supabaseKey: string;
+  private cohereApiKey: string;
+  private replicateApiToken: string;
 
   constructor() {
-    this.huggingfaceApiKey = process.env.HUGGINGFACE_API_KEY!;
+    this.huggingfaceApiKey = process.env.EXPO_PUBLIC_HUGGINGFACE_API_KEY!;
     if (!this.huggingfaceApiKey) {
-      throw new Error('HUGGINGFACE_API_KEY is not set');
+      throw new Error('EXPO_PUBLIC_HUGGINGFACE_API_KEY is not set');
     }
     this.supabaseUrl = process.env.SUPABASE_URL!;
     this.supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    this.cohereApiKey = process.env.COHERE_API_KEY!;
+    this.replicateApiToken = process.env.REPLICATE_API_TOKEN!;
   }
 
   private isValidMessage(text: string): boolean {
