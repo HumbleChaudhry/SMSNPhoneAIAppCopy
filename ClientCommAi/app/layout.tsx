@@ -9,31 +9,20 @@ import { Footer } from "@/components/footer"
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'ClientComm AI - Intelligent Client Communication Platform',
-  description: 'Transform your client communications with AI-powered automation. Streamline customer interactions, boost engagement, and drive growth with smart responses and analytics.',
+  title: 'ClientComm AI - Simple, private messaging',
+  description: 'Simple, reliable, private messaging and calling for free, available all over the world.',
   keywords: [
+    'messaging',
+    'private messaging',
+    'secure messaging',
+    'video calls',
+    'voice calls',
+    'free calls',
+    'encrypted messages',
+    'business messaging',
     'client communication',
-    'AI automation',
-    'customer engagement',
-    'email automation',
-    'SMS automation',
-    'business communication',
-    'client management',
-    'AI copilot',
-    'customer service automation',
-    'communication analytics'
+    'message privacy'
   ],
-  openGraph: {
-    title: 'ClientComm AI - Intelligent Client Communication Platform',
-    description: 'Transform your client communications with AI-powered automation.',
-    images: ['/og-image.jpg'], // Add your OG image
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'ClientComm AI - Intelligent Client Communication Platform',
-    description: 'Transform your client communications with AI-powered automation.',
-    images: ['/twitter-image.jpg'], // Add your Twitter card image
-  },
 }
 
 export default function RootLayout({
@@ -52,7 +41,7 @@ export default function RootLayout({
         >
           <div className="flex flex-col min-h-screen">
             <NavHeader />
-            <main className="flex-1 pt-16">
+            <main className="flex-1">
               {children}
             </main>
             <Footer />

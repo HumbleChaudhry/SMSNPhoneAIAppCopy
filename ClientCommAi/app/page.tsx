@@ -3,6 +3,7 @@ import { Card } from "@/components/ui/card"
 import Link from "next/link"
 import { MessageSquareText, Calendar, BarChart3, Zap } from "lucide-react"
 import { AnimatedFeatures } from "@/components/animated-features"
+import Image from "next/image"
 
 export default function Home() {
   return (
@@ -10,155 +11,188 @@ export default function Home() {
       {/* Hero Section */}
       <section className="py-32">
         <div className="container mx-auto px-4">
-          <div className="max-w-4xl mx-auto text-center">
-            <h1 className="text-6xl font-bold mb-6">
-              Transform your Client Communication
-            </h1>
-            <p className="text-xl text-muted-foreground mb-12 max-w-2xl mx-auto">
-              Drive more engagement, faster, with ClientComm's AI-powered solutions.
-            </p>
-            <div className="flex items-center justify-center gap-4">
-              <Button size="lg" className="text-lg px-8" asChild>
-                <Link href="/demo">Get Started</Link>
-              </Button>
-              <Button size="lg" variant="outline" className="text-lg px-8" asChild>
-                <Link href="/try">Try For Free</Link>
-              </Button>
+          <div className="grid md:grid-cols-2 gap-16 items-center">
+            <div>
+              <h1 className="text-5xl font-bold mb-6">
+                Message privately
+              </h1>
+              <p className="text-xl text-muted-foreground mb-12">
+                Simple, reliable, private messaging and calling for free*, available all over the world.
+              </p>
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                <Button size="lg" className="text-lg px-8" asChild>
+                  <Link href="/download">Download</Link>
+                </Button>
+                <Button variant="ghost" size="lg" className="text-lg px-8" asChild>
+                  <Link href="/login">Log in</Link>
+                </Button>
+              </div>
+            </div>
+            <div className="relative aspect-square bg-muted rounded-xl flex items-center justify-center">
+              <p className="text-muted-foreground">Mother and daughter image placeholder</p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* Features Section */}
+      {/* Message Features Section */}
+      <section className="py-16">
+        <div className="container mx-auto px-4">
+          <div className="overflow-hidden">
+            <div className="flex flex-nowrap gap-8 py-8 animate-scroll">
+              <div className="flex-none w-72 h-80 bg-secondary/50 rounded-xl flex items-center justify-center p-6">
+                <p className="text-center text-muted-foreground">Text bubble placeholder</p>
+              </div>
+              <div className="flex-none w-72 h-80 bg-secondary/50 rounded-xl flex items-center justify-center p-6">
+                <p className="text-center text-muted-foreground">Heart emoji reaction placeholder</p>
+              </div>
+              <div className="flex-none w-72 h-80 bg-secondary/50 rounded-xl flex items-center justify-center p-6">
+                <p className="text-center text-muted-foreground">Sticker message placeholder</p>
+              </div>
+              <div className="flex-none w-72 h-80 bg-secondary/50 rounded-xl flex items-center justify-center p-6">
+                <p className="text-center text-muted-foreground">Voice message placeholder</p>
+              </div>
+              <div className="flex-none w-72 h-80 bg-secondary/50 rounded-xl flex items-center justify-center p-6">
+                <p className="text-center text-muted-foreground">Photo message placeholder</p>
+              </div>
+            </div>
+          </div>
+          <div className="text-center mt-4 text-sm text-muted-foreground">
+            * Data charges may apply. Contact your provider for details.
+          </div>
+        </div>
+      </section>
+
+      {/* Connection Section */}
+      <section className="py-24 bg-secondary/20">
+        <div className="container mx-auto px-4">
+          <div className="max-w-4xl mx-auto">
+            <div className="relative aspect-video bg-muted rounded-xl flex items-center justify-center mb-12">
+              <p className="text-muted-foreground">Chat bubbles illustration placeholder</p>
+            </div>
+            <h2 className="text-3xl font-bold text-center mb-6">
+              With private messaging and calling, you can be yourself, speak freely and feel close to the most important people in your life no matter where they are.
+            </h2>
+          </div>
+        </div>
+      </section>
+
+      {/* Video Calls Section */}
       <section className="py-24">
         <div className="container mx-auto px-4">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold mb-4">Why Choose ClientComm</h2>
-            <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-              Transform your customer communication with powerful AI-driven tools
-            </p>
-          </div>
-          <div className="max-w-6xl mx-auto">
-            <AnimatedFeatures />
-          </div>
-        </div>
-      </section>
-
-      {/* Stats Section */}
-      <section className="py-24 bg-secondary/50">
-        <div className="container mx-auto px-4">
-          <div className="grid md:grid-cols-4 gap-8 max-w-5xl mx-auto">
-            <div className="text-center">
-              <h3 className="text-4xl font-bold mb-2">99%</h3>
-              <p className="text-muted-foreground">Customer Satisfaction</p>
-            </div>
-            <div className="text-center">
-              <h3 className="text-4xl font-bold mb-2">24/7</h3>
-              <p className="text-muted-foreground">Support Available</p>
-            </div>
-            <div className="text-center">
-              <h3 className="text-4xl font-bold mb-2">1000+</h3>
-              <p className="text-muted-foreground">Enterprise Clients</p>
-            </div>
-            <div className="text-center">
-              <h3 className="text-4xl font-bold mb-2">50M+</h3>
-              <p className="text-muted-foreground">Messages Processed</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Product Suite Section */}
-      <section className="py-24 bg-secondary/50">
-        <div className="container mx-auto px-4">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl font-bold mb-4">One Platform, Many Functions</h2>
-          </div>
-          <div className="grid md:grid-cols-3 gap-8 max-w-5xl mx-auto">
-            <div className="rounded-xl bg-background p-6 shadow-lg">
-              <h3 className="text-xl font-semibold mb-4">AI Chat</h3>
-              <p className="text-muted-foreground mb-4">
-                Intelligent conversations that drive customer engagement
-              </p>
-              <Button variant="link" className="p-0" asChild>
-                <Link href="/products/chat">Learn more →</Link>
-              </Button>
-            </div>
-            
-            <div className="rounded-xl bg-background p-6 shadow-lg">
-              <h3 className="text-xl font-semibold mb-4">Analytics</h3>
-              <p className="text-muted-foreground mb-4">
-                Deep insights into customer interactions
-              </p>
-              <Button variant="link" className="p-0" asChild>
-                <Link href="/products/analytics">Learn more →</Link>
-              </Button>
-            </div>
-
-            <div className="rounded-xl bg-background p-6 shadow-lg">
-              <h3 className="text-xl font-semibold mb-4">Automation</h3>
-              <p className="text-muted-foreground mb-4">
-                Streamline your communication workflow
-              </p>
-              <Button variant="link" className="p-0" asChild>
-                <Link href="/products/automation">Learn more →</Link>
-              </Button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Social Proof Section */}
-      <section className="py-24">
-        <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-bold text-center mb-16">
-            1000+ Enterprises Trust ClientComm
-          </h2>
-          <div className="grid md:grid-cols-4 gap-8 max-w-5xl mx-auto">
-            {/* Add company logos here */}
-          </div>
-        </div>
-      </section>
-
-      {/* API Section */}
-      <section className="py-24 bg-secondary/50">
-        <div className="container mx-auto px-4">
-          <div className="grid md:grid-cols-2 gap-16 items-center max-w-5xl mx-auto">
+          <div className="grid md:grid-cols-2 gap-16 items-center">
             <div>
               <h2 className="text-3xl font-bold mb-6">
-                Power Up Your Communication
+                Never miss a moment with voice and video calls
               </h2>
-              <p className="text-xl text-muted-foreground mb-8">
-                Our API can transform your entire customer interaction workflow in a click
+              <p className="text-xl text-muted-foreground mb-6">
+                From a group call to classmates to a quick call with mom, feel like you're in the same room with voice and video calls.
               </p>
-              <Button size="lg" asChild>
-                <Link href="/developers">Visit Developer's Hub</Link>
+              <Button variant="link" className="text-primary p-0" asChild>
+                <Link href="/features/calls">Learn more</Link>
               </Button>
             </div>
-            <div className="bg-background rounded-xl p-6 shadow-lg">
-              {/* Add code snippet preview */}
+            <div className="relative aspect-square bg-muted rounded-xl flex items-center justify-center">
+              <p className="text-muted-foreground">Video call placeholder</p>
             </div>
           </div>
         </div>
       </section>
 
-      {/* CTA Section */}
-      <section className="py-24">
+      {/* Privacy Section */}
+      <section className="py-24 bg-secondary/20">
         <div className="container mx-auto px-4">
-          <div className="max-w-3xl mx-auto text-center">
-            <h2 className="text-4xl font-bold mb-6">Ready to Transform Your Communication?</h2>
-            <p className="text-xl text-muted-foreground mb-8">
-              Join thousands of companies already using ClientComm to power their customer interactions
-            </p>
-            <div className="flex items-center justify-center gap-4">
-              <Button size="lg" className="text-lg px-8" asChild>
-                <Link href="/demo">Get Started</Link>
-              </Button>
-              <Button size="lg" variant="outline" className="text-lg px-8" asChild>
-                <Link href="/pricing">View Pricing</Link>
+          <div className="grid md:grid-cols-2 gap-16 items-center">
+            <div className="order-2 md:order-1 relative aspect-square bg-muted rounded-xl flex items-center justify-center">
+              <p className="text-muted-foreground">Encryption illustration placeholder</p>
+            </div>
+            <div className="order-1 md:order-2">
+              <h2 className="text-3xl font-bold mb-6">
+                Speak <span className="block">freely</span>
+              </h2>
+              <p className="text-xl text-muted-foreground mb-6">
+                With end-to-end encryption, your personal messages and calls are secured. Only you and the person you're talking to can read or listen to them, and nobody in between, not even ClientComm.
+              </p>
+              <Button variant="link" className="text-primary p-0" asChild>
+                <Link href="/privacy">Learn more</Link>
               </Button>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Groups Section */}
+      <section className="py-24">
+        <div className="container mx-auto px-4">
+          <div className="grid md:grid-cols-2 gap-16 items-center">
+            <div>
+              <h2 className="text-3xl font-bold mb-6">
+                Keep in touch <span className="block">with your groups</span>
+              </h2>
+              <p className="text-xl text-muted-foreground mb-6">
+                Whether it's planning an outing with friends or simply staying on top of your family chats, group conversations should feel effortless.
+              </p>
+              <Button variant="link" className="text-primary p-0" asChild>
+                <Link href="/features/groups">Learn more</Link>
+              </Button>
+            </div>
+            <div className="relative aspect-square bg-muted rounded-xl flex items-center justify-center">
+              <p className="text-muted-foreground">Group chat placeholder</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Expression Section */}
+      <section className="py-24 bg-secondary/20">
+        <div className="container mx-auto px-4">
+          <div className="grid md:grid-cols-2 gap-16 items-center">
+            <div className="order-2 md:order-1 relative aspect-square bg-muted rounded-xl flex items-center justify-center">
+              <p className="text-muted-foreground">Status update placeholder</p>
+            </div>
+            <div className="order-1 md:order-2">
+              <h2 className="text-3xl font-bold mb-6">
+                Say what <span className="block">you feel</span>
+              </h2>
+              <p className="text-xl text-muted-foreground mb-6">
+                Express yourself without words. Use stickers and GIFs or share everyday moments on Status. Record a voice message for a quick hello or a longer story.
+              </p>
+              <Button variant="link" className="text-primary p-0" asChild>
+                <Link href="/features/express">Learn more</Link>
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Business Section */}
+      <section className="py-24">
+        <div className="container mx-auto px-4">
+          <div className="grid md:grid-cols-2 gap-16 items-center">
+            <div>
+              <h2 className="text-3xl font-bold mb-6">
+                Transform <span className="block">your business</span>
+              </h2>
+              <p className="text-xl text-muted-foreground mb-6">
+                ClientComm Business helps you reach your customers globally to deliver compelling experiences at scale. Showcase your products and services, increase sales, and build relationships all with ClientComm.
+              </p>
+              <Button variant="link" className="text-primary p-0" asChild>
+                <Link href="/business">Learn more</Link>
+              </Button>
+            </div>
+            <div className="relative aspect-square bg-muted rounded-xl flex items-center justify-center">
+              <p className="text-muted-foreground">Business features placeholder</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Download CTA */}
+      <section className="py-16">
+        <div className="container mx-auto px-4 text-center">
+          <Button size="lg" className="text-lg px-8" asChild>
+            <Link href="/download">Download</Link>
+          </Button>
         </div>
       </section>
     </div>
