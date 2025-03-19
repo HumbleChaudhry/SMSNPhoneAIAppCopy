@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, FlatList } from 'react-native';
+import { View, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, FlatList, Pressable, ActivityIndicator, SectionList } from 'react-native';
 import { Text, Card, Button, Avatar, Chip, Divider, FAB, useTheme } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { supabase } from '../../../../lib/supabase';
@@ -7,6 +7,9 @@ import { router } from 'expo-router';
 import { format, parseISO, isToday, isTomorrow, addDays, isAfter, isBefore, startOfDay } from 'date-fns';
 import { useCompanyStore } from '../../../../src/stores/CompanyStore';
 import CalendarStrip from 'react-native-calendar-strip';
+import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useFocusEffect } from '@react-navigation/native';
 
 // Meeting type definition
 interface Meeting {
@@ -85,8 +88,8 @@ export default function ScheduleScreen() {
         .from('meetings')
         .select(`
           *,
-          clients(name, phone),
-          meeting_types(name, duration, color)
+          clients:client_id(id, name, phone),
+          meeting_types:meeting_type_id(id, name, duration, color, description)
         `)
         .eq('company_id', company.id)
         .gte('meeting_time', startDate.toISOString())
@@ -116,6 +119,7 @@ export default function ScheduleScreen() {
       setMeetings(formattedMeetings);
     } catch (error) {
       console.error('Error fetching meetings:', error);
+      Alert.alert('Error', 'Failed to load meetings');
     } finally {
       setLoading(false);
     }
@@ -153,8 +157,13 @@ export default function ScheduleScreen() {
   }, [fetchMeetings, fetchMeetingTypes]);
 
   // Format time for display
-  const formatTime = (timeString: string) => {
-    return format(parseISO(timeString), 'h:mm a');
+  const formatTime = (timeString: string | null | undefined) => {
+    if (!timeString) return '—';
+    try {
+      return format(new Date(timeString), 'h:mm a');
+    } catch (error) {
+      return '—';
+    }
   };
 
   // Format date for section headers
@@ -170,10 +179,16 @@ export default function ScheduleScreen() {
 
   // Group meetings by day for week/month views
   const groupMeetingsByDay = useCallback(() => {
-    const grouped = {};
+    const grouped: { [key: string]: Meeting[] } = {};
+    
+    if (!meetings || meetings.length === 0) {
+      return [];
+    }
     
     meetings.forEach(meeting => {
-      const date = parseISO(meeting.meeting_time);
+      if (!meeting || !meeting.meeting_time) return;
+      
+      const date = new Date(meeting.meeting_time);
       const dayKey = format(date, 'yyyy-MM-dd');
       
       if (!grouped[dayKey]) {
@@ -184,7 +199,7 @@ export default function ScheduleScreen() {
     });
     
     return Object.entries(grouped).map(([dateStr, dayMeetings]) => ({
-      date: parseISO(dateStr),
+      date: new Date(dateStr),
       meetings: dayMeetings,
     }));
   }, [meetings]);
@@ -204,104 +219,81 @@ export default function ScheduleScreen() {
   };
 
   // Render a meeting card
-  const renderMeetingCard = ({ item }: { item: Meeting }) => {
-    const startTime = parseISO(item.meeting_time);
-    const endTime = new Date(startTime.getTime() + item.duration * 60000);
+  const renderMeetingCard = useCallback(({ item }: { item: Meeting }) => {
+    if (!item || !item.meeting_time) {
+      return null; // Skip rendering this card if data is invalid
+    }
+    
+    const startTime = new Date(item.meeting_time);
+    const endTime = new Date(startTime.getTime() + (item.duration || 60) * 60000);
     
     return (
-      <Card style={styles.appointmentCard} onPress={() => router.push(`/dashboard/schedule/${item.id}`)}>
-        <Card.Content>
-          <View style={styles.appointmentHeader}>
-            <View style={[styles.colorDot, { backgroundColor: item.meeting_type_color }]} />
-            <Text variant="titleMedium">{item.client_name}</Text>
-            <Chip 
-              mode="outlined" 
-              style={[styles.statusChip, getStatusStyle(item.status)]} 
-              textStyle={{ color: getStatusColor(item.status) }}
-            >
-              {item.status}
-            </Chip>
+      <Pressable
+        key={item.id}
+        style={({ pressed }) => [
+          styles.meetingCard,
+          pressed ? { opacity: 0.9 } : {}
+        ]}
+        onPress={() => router.push(`/dashboard/schedule/new?id=${item.id}`)}
+      >
+        <View style={styles.meetingHeader}>
+          <View style={styles.meetingTitleRow}>
+            <View style={[styles.statusDot, { backgroundColor: item.meeting_type_color || '#8F0B0B' }]} />
+            <Text style={styles.meetingTitle}>{item.title || item.client_name || 'Untitled'}</Text>
+          </View>
+          <View style={styles.statusBadge}>
+            <Text style={styles.statusText}>{item.status || 'scheduled'}</Text>
+          </View>
+        </View>
+        
+        <View style={styles.meetingDetails}>
+          <View style={styles.meetingDetailRow}>
+            <MaterialCommunityIcons name="clock-outline" size={20} color="#666" />
+            <Text style={styles.meetingDetailText}>
+              {formatTime(item.meeting_time)}
+            </Text>
           </View>
           
-          <Divider style={styles.divider} />
-          
-          <View style={styles.appointmentDetails}>
-            <View style={styles.detailRow}>
-              <MaterialCommunityIcons name="clock-outline" size={20} color="#666" />
-              <Text>{formatTime(item.meeting_time)} - {format(endTime, 'h:mm a')}</Text>
-            </View>
-            
-            <View style={styles.detailRow}>
-              <MaterialCommunityIcons name="tag-outline" size={20} color="#666" />
-              <Text>{item.meeting_type_name}</Text>
-            </View>
-            
-            {item.location && (
-              <View style={styles.detailRow}>
-                <MaterialCommunityIcons 
-                  name={item.is_virtual ? "video-outline" : "map-marker-outline"} 
-                  size={20} 
-                  color="#666" 
-                />
-                <Text numberOfLines={1}>{item.is_virtual ? 'Virtual Meeting' : item.location}</Text>
-              </View>
-            )}
-            
-            {item.notes && (
-              <View style={styles.detailRow}>
-                <MaterialCommunityIcons name="note-outline" size={20} color="#666" />
-                <Text numberOfLines={1}>{item.notes}</Text>
-              </View>
-            )}
+          <View style={styles.meetingDetailRow}>
+            <MaterialCommunityIcons name="tag-outline" size={20} color="#666" />
+            <Text style={styles.meetingDetailText}>{item.meeting_type_name || 'Appointment'}</Text>
           </View>
-        </Card.Content>
-      </Card>
+          
+          <View style={styles.meetingDetailRow}>
+            <MaterialCommunityIcons 
+              name={item.is_virtual ? "video-outline" : "map-marker-outline"} 
+              size={20} 
+              color="#666" 
+            />
+            <Text style={styles.meetingDetailText}>
+              {item.location || (item.is_virtual ? 'Virtual Meeting' : 'Phone Call')}
+            </Text>
+          </View>
+        </View>
+      </Pressable>
     );
-  };
-
-  // Get the background color for status chips
-  const getStatusStyle = (status: string) => {
-    switch (status) {
-      case 'scheduled':
-        return { borderColor: '#4CAF50' };
-      case 'completed':
-        return { borderColor: '#2196F3' };
-      case 'cancelled':
-        return { borderColor: '#F44336' };
-      case 'no_show':
-        return { borderColor: '#FF9800' };
-      default:
-        return { borderColor: '#9E9E9E' };
-    }
-  };
-
-  // Get text color for status
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'scheduled':
-        return '#4CAF50';
-      case 'completed':
-        return '#2196F3';
-      case 'cancelled':
-        return '#F44336';
-      case 'no_show':
-        return '#FF9800';
-      default:
-        return '#9E9E9E';
-    }
-  };
+  }, []);
 
   // Render the day view
   const renderDayView = () => {
-    if (meetings.length === 0) {
+    if (loading) {
       return (
-        <View style={styles.emptyState}>
-          <MaterialCommunityIcons name="calendar-blank" size={64} color="#ccc" />
-          <Text style={styles.emptyStateText}>No appointments for this date</Text>
+        <View style={styles.emptyStateContainer}>
+          <ActivityIndicator size="large" color="#8F0B0B" />
+        </View>
+      );
+    }
+
+    if (!meetings || meetings.length === 0) {
+      return (
+        <View style={styles.emptyStateContainer}>
+          <MaterialCommunityIcons name="calendar-blank" size={48} color="#CCC" />
+          <Text style={styles.emptyStateText}>No appointments scheduled</Text>
           <Button 
             mode="contained" 
             onPress={() => router.push('/dashboard/schedule/new')}
-            style={{ backgroundColor: '#8F0B0B', marginTop: 20 }}
+            buttonColor="#8F0B0B"
+            style={styles.addButton}
           >
             Add Appointment
           </Button>
@@ -312,10 +304,13 @@ export default function ScheduleScreen() {
     return (
       <FlatList
         data={meetings}
+        keyExtractor={(item) => item?.id || Math.random().toString()}
         renderItem={renderMeetingCard}
-        keyExtractor={item => item.id}
-        contentContainerStyle={styles.appointmentList}
-        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.meetingsList}
+        showsVerticalScrollIndicator={true}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
       />
     );
   };
@@ -324,15 +319,24 @@ export default function ScheduleScreen() {
   const renderWeekView = () => {
     const groupedByDay = groupMeetingsByDay();
     
-    if (groupedByDay.length === 0) {
+    if (loading) {
       return (
-        <View style={styles.emptyState}>
-          <MaterialCommunityIcons name="calendar-blank" size={64} color="#ccc" />
-          <Text style={styles.emptyStateText}>No appointments for this week</Text>
+        <View style={styles.emptyStateContainer}>
+          <ActivityIndicator size="large" color="#8F0B0B" />
+        </View>
+      );
+    }
+    
+    if (!groupedByDay || groupedByDay.length === 0) {
+      return (
+        <View style={styles.emptyStateContainer}>
+          <MaterialCommunityIcons name="calendar-blank" size={48} color="#CCC" />
+          <Text style={styles.emptyStateText}>No appointments scheduled this week</Text>
           <Button 
             mode="contained" 
             onPress={() => router.push('/dashboard/schedule/new')}
-            style={{ backgroundColor: '#8F0B0B', marginTop: 20 }}
+            buttonColor="#8F0B0B"
+            style={styles.addButton}
           >
             Add Appointment
           </Button>
@@ -340,54 +344,23 @@ export default function ScheduleScreen() {
       );
     }
     
+    // Use SectionList instead of nested FlatList/ScrollView
     return (
-      <FlatList
-        data={groupedByDay}
-        keyExtractor={item => format(item.date, 'yyyy-MM-dd')}
-        contentContainerStyle={styles.appointmentList}
-        showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <View style={styles.daySection}>
-            <Text style={styles.daySectionHeader}>
-              {format(item.date, 'EEEE, MMMM d')}
-            </Text>
-            {item.meetings.map(meeting => (
-              <Card 
-                key={meeting.id} 
-                style={styles.appointmentCard} 
-                onPress={() => router.push(`/dashboard/schedule/${meeting.id}`)}
-              >
-                <Card.Content>
-                  <View style={styles.appointmentHeader}>
-                    <View style={[styles.colorDot, { backgroundColor: meeting.meeting_type_color }]} />
-                    <Text variant="titleMedium">{meeting.client_name}</Text>
-                    <Chip 
-                      mode="outlined" 
-                      style={[styles.statusChip, getStatusStyle(meeting.status)]} 
-                      textStyle={{ color: getStatusColor(meeting.status) }}
-                    >
-                      {meeting.status}
-                    </Chip>
-                  </View>
-                  
-                  <Divider style={styles.divider} />
-                  
-                  <View style={styles.appointmentDetails}>
-                    <View style={styles.detailRow}>
-                      <MaterialCommunityIcons name="clock-outline" size={20} color="#666" />
-                      <Text>{formatTime(meeting.meeting_time)} - {format(new Date(parseISO(meeting.meeting_time).getTime() + meeting.duration * 60000), 'h:mm a')}</Text>
-                    </View>
-                    
-                    <View style={styles.detailRow}>
-                      <MaterialCommunityIcons name="tag-outline" size={20} color="#666" />
-                      <Text>{meeting.meeting_type_name}</Text>
-                    </View>
-                  </View>
-                </Card.Content>
-              </Card>
-            ))}
-          </View>
+      <SectionList
+        sections={groupedByDay.map(({ date, meetings }) => ({
+          title: format(date, 'EEEE, MMMM d'),
+          data: meetings
+        }))}
+        keyExtractor={(item) => item?.id || Math.random().toString()}
+        renderItem={renderMeetingCard}
+        renderSectionHeader={({ section: { title } }) => (
+          <Text style={styles.dayHeader}>{title}</Text>
         )}
+        contentContainerStyle={styles.meetingsList}
+        showsVerticalScrollIndicator={true}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
       />
     );
   };
@@ -396,15 +369,24 @@ export default function ScheduleScreen() {
   const renderMonthView = () => {
     const groupedByDay = groupMeetingsByDay();
     
-    if (groupedByDay.length === 0) {
+    if (loading) {
       return (
-        <View style={styles.emptyState}>
-          <MaterialCommunityIcons name="calendar-blank" size={64} color="#ccc" />
-          <Text style={styles.emptyStateText}>No appointments for this month</Text>
+        <View style={styles.emptyStateContainer}>
+          <ActivityIndicator size="large" color="#8F0B0B" />
+        </View>
+      );
+    }
+    
+    if (!groupedByDay || groupedByDay.length === 0) {
+      return (
+        <View style={styles.emptyStateContainer}>
+          <MaterialCommunityIcons name="calendar-blank" size={48} color="#CCC" />
+          <Text style={styles.emptyStateText}>No appointments scheduled this month</Text>
           <Button 
             mode="contained" 
             onPress={() => router.push('/dashboard/schedule/new')}
-            style={{ backgroundColor: '#8F0B0B', marginTop: 20 }}
+            buttonColor="#8F0B0B"
+            style={styles.addButton}
           >
             Add Appointment
           </Button>
@@ -412,38 +394,23 @@ export default function ScheduleScreen() {
       );
     }
     
+    // Use SectionList for month view too
     return (
-      <FlatList
-        data={groupedByDay}
-        keyExtractor={item => format(item.date, 'yyyy-MM-dd')}
-        contentContainerStyle={styles.appointmentList}
-        showsVerticalScrollIndicator={false}
-        renderItem={({ item }) => (
-          <View style={styles.daySection}>
-            <Text style={styles.daySectionHeader}>
-              {format(item.date, 'EEEE, MMMM d')}
-            </Text>
-            <Card style={styles.monthViewCard}>
-              <Card.Content>
-                {item.meetings.map(meeting => (
-                  <TouchableOpacity
-                    key={meeting.id}
-                    style={styles.monthViewItem}
-                    onPress={() => router.push(`/dashboard/schedule/${meeting.id}`)}
-                  >
-                    <View style={[styles.colorDot, { backgroundColor: meeting.meeting_type_color }]} />
-                    <View style={styles.monthViewItemContent}>
-                      <Text style={styles.monthViewItemTime}>{formatTime(meeting.meeting_time)}</Text>
-                      <Text style={styles.monthViewItemClient}>{meeting.client_name}</Text>
-                      <Text style={styles.monthViewItemService}>{meeting.meeting_type_name}</Text>
-                    </View>
-                    <MaterialCommunityIcons name="chevron-right" size={20} color="#8F0B0B" />
-                  </TouchableOpacity>
-                ))}
-              </Card.Content>
-            </Card>
-          </View>
+      <SectionList
+        sections={groupedByDay.map(({ date, meetings }) => ({
+          title: format(date, 'EEEE, MMMM d'),
+          data: meetings
+        }))}
+        keyExtractor={(item) => item?.id || Math.random().toString()}
+        renderItem={renderMeetingCard}
+        renderSectionHeader={({ section: { title } }) => (
+          <Text style={styles.dayHeader}>{title}</Text>
         )}
+        contentContainerStyle={styles.meetingsList}
+        showsVerticalScrollIndicator={true}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
       />
     );
   };
@@ -470,14 +437,67 @@ export default function ScheduleScreen() {
     }
   };
 
+  // Add a focus effect to check for data changes and refresh
+  useFocusEffect(
+    useCallback(() => {
+      const checkForDataChanges = async () => {
+        try {
+          const dataChanged = await AsyncStorage.getItem('MEETINGS_DATA_CHANGED');
+          if (dataChanged === 'true') {
+            // Clear the flag
+            await AsyncStorage.setItem('MEETINGS_DATA_CHANGED', 'false');
+            // Refresh the data
+            fetchMeetings();
+            fetchMeetingTypes();
+          }
+        } catch (error) {
+          console.error('Error checking for data changes:', error);
+        }
+      };
+      
+      checkForDataChanges();
+      
+      return () => {
+        // Cleanup if needed
+      };
+    }, [fetchMeetings, fetchMeetingTypes])
+  );
+
+  // Also add Supabase real-time subscription to listen for changes to meetings
+  useEffect(() => {
+    // Subscribe to changes in the meetings table
+    let meetingsSubscription;
+    
+    if (company?.id) {
+      meetingsSubscription = supabase
+        .channel('meetings-changes')
+        .on(
+          'postgres_changes',
+          {
+            event: '*', // Listen for all events (INSERT, UPDATE, DELETE)
+            schema: 'public',
+            table: 'meetings',
+            filter: `company_id=eq.${company.id}`,
+          },
+          (payload) => {
+            // When a change occurs, refresh the meetings data
+            fetchMeetings();
+          }
+        )
+        .subscribe();
+    }
+    
+    // Clean up subscription on unmount
+    return () => {
+      if (meetingsSubscription) {
+        supabase.removeChannel(meetingsSubscription);
+      }
+    };
+  }, [company?.id, fetchMeetings]);
+
   return (
     <View style={styles.container}>
-      <ScrollView
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
-        style={styles.scrollContainer}
-      >
+      <View style={styles.scrollContainer}>
         {/* Calendar Strip */}
         <View style={styles.calendarContainer}>
           <CalendarStrip
@@ -570,7 +590,7 @@ export default function ScheduleScreen() {
 
         {/* Render the current view */}
         {renderCurrentView()}
-      </ScrollView>
+      </View>
       
       {/* Add Meeting FAB */}
       <FAB
@@ -598,7 +618,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
-    elevation: 2,
     marginBottom: 8,
   },
   calendarStrip: {
@@ -794,5 +813,103 @@ const styles = StyleSheet.create({
   monthViewItemService: {
     fontSize: 12,
     color: '#666',
+  },
+  meetingCard: {
+    backgroundColor: 'white',
+    borderRadius: 8,
+    padding: 16,
+    marginBottom: 12,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+  },
+  meetingHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  meetingTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  statusDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    marginRight: 8,
+  },
+  meetingTitle: {
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  statusBadge: {
+    backgroundColor: '#f0f0f0',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 16,
+  },
+  statusText: {
+    fontSize: 12,
+    color: '#666',
+  },
+  meetingDetails: {
+    marginTop: 8,
+  },
+  meetingDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  meetingDetailText: {
+    marginLeft: 8,
+    fontSize: 14,
+    color: '#444',
+  },
+  meetingsList: {
+    padding: 16,
+  },
+  dayGroup: {
+    marginBottom: 16,
+  },
+  dayHeader: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    marginBottom: 8,
+    color: '#333',
+  },
+  emptyStateContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  addButton: {
+    marginTop: 8,
+  },
+  contentContainer: {
+    flex: 1,
+  },
+  dateHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: '#f5f5f5',
+  },
+  todayText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  appointmentCount: {
+    fontSize: 14,
+    color: '#666',
+    backgroundColor: '#eeeeee',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 16,
   },
 }); 
