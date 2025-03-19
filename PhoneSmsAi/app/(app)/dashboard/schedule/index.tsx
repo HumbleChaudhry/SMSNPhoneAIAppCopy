@@ -39,14 +39,27 @@ interface MeetingType {
 export default function ScheduleScreen() {
   const theme = useTheme();
   const { company } = useCompanyStore();
-  const [selectedDate, setSelectedDate] = useState(new Date());
+  // Get today's date on initialization
+  const today = new Date();
+  const [selectedDate, setSelectedDate] = useState(today);
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [meetingTypes, setMeetingTypes] = useState<MeetingType[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [view, setView] = useState<'day' | 'week'>('day');
+  const [view, setView] = useState<'day' | 'week' | 'month'>('day');
+  const [calendarKey, setCalendarKey] = useState(1);
 
-  // Fetch meetings for the selected date
+  // Add this effect to ensure the calendar is interactive on first render
+  useEffect(() => {
+    // Force calendar to re-render after component mounts to fix clickability
+    const timer = setTimeout(() => {
+      setCalendarKey(prevKey => prevKey + 1);
+    }, 100);
+    
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Fetch meetings for the selected date/range
   const fetchMeetings = useCallback(async () => {
     if (!company?.id) return;
     
@@ -57,8 +70,14 @@ export default function ScheduleScreen() {
       
       if (view === 'day') {
         endDate = addDays(startDate, 1);
-      } else {
+      } else if (view === 'week') {
         endDate = addDays(startDate, 7);
+      } else {
+        // Month view - fetch entire month
+        const year = selectedDate.getFullYear();
+        const month = selectedDate.getMonth();
+        const nextMonth = new Date(year, month + 1, 1);
+        endDate = nextMonth;
       }
 
       // Fetch meetings with client and meeting type information
@@ -149,6 +168,41 @@ export default function ScheduleScreen() {
     }
   };
 
+  // Group meetings by day for week/month views
+  const groupMeetingsByDay = useCallback(() => {
+    const grouped = {};
+    
+    meetings.forEach(meeting => {
+      const date = parseISO(meeting.meeting_time);
+      const dayKey = format(date, 'yyyy-MM-dd');
+      
+      if (!grouped[dayKey]) {
+        grouped[dayKey] = [];
+      }
+      
+      grouped[dayKey].push(meeting);
+    });
+    
+    return Object.entries(grouped).map(([dateStr, dayMeetings]) => ({
+      date: parseISO(dateStr),
+      meetings: dayMeetings,
+    }));
+  }, [meetings]);
+
+  // Ensure the date selection handler is properly set up
+  const handleDateSelected = (date) => {
+    setSelectedDate(date.toDate());
+    // Trigger meetings fetch when date changes
+    fetchMeetings();
+  };
+
+  // Handle view change
+  const changeView = (newView) => {
+    setView(newView);
+    // Re-fetch meetings when view changes to get the correct date range
+    fetchMeetings();
+  };
+
   // Render a meeting card
   const renderMeetingCard = ({ item }: { item: Meeting }) => {
     const startTime = parseISO(item.meeting_time);
@@ -237,7 +291,7 @@ export default function ScheduleScreen() {
     }
   };
 
-  // Group meetings by time slots (for day view)
+  // Render the day view
   const renderDayView = () => {
     if (meetings.length === 0) {
       return (
@@ -266,6 +320,156 @@ export default function ScheduleScreen() {
     );
   };
 
+  // Render the week view
+  const renderWeekView = () => {
+    const groupedByDay = groupMeetingsByDay();
+    
+    if (groupedByDay.length === 0) {
+      return (
+        <View style={styles.emptyState}>
+          <MaterialCommunityIcons name="calendar-blank" size={64} color="#ccc" />
+          <Text style={styles.emptyStateText}>No appointments for this week</Text>
+          <Button 
+            mode="contained" 
+            onPress={() => router.push('/dashboard/schedule/new')}
+            style={{ backgroundColor: '#8F0B0B', marginTop: 20 }}
+          >
+            Add Appointment
+          </Button>
+        </View>
+      );
+    }
+    
+    return (
+      <FlatList
+        data={groupedByDay}
+        keyExtractor={item => format(item.date, 'yyyy-MM-dd')}
+        contentContainerStyle={styles.appointmentList}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item }) => (
+          <View style={styles.daySection}>
+            <Text style={styles.daySectionHeader}>
+              {format(item.date, 'EEEE, MMMM d')}
+            </Text>
+            {item.meetings.map(meeting => (
+              <Card 
+                key={meeting.id} 
+                style={styles.appointmentCard} 
+                onPress={() => router.push(`/dashboard/schedule/${meeting.id}`)}
+              >
+                <Card.Content>
+                  <View style={styles.appointmentHeader}>
+                    <View style={[styles.colorDot, { backgroundColor: meeting.meeting_type_color }]} />
+                    <Text variant="titleMedium">{meeting.client_name}</Text>
+                    <Chip 
+                      mode="outlined" 
+                      style={[styles.statusChip, getStatusStyle(meeting.status)]} 
+                      textStyle={{ color: getStatusColor(meeting.status) }}
+                    >
+                      {meeting.status}
+                    </Chip>
+                  </View>
+                  
+                  <Divider style={styles.divider} />
+                  
+                  <View style={styles.appointmentDetails}>
+                    <View style={styles.detailRow}>
+                      <MaterialCommunityIcons name="clock-outline" size={20} color="#666" />
+                      <Text>{formatTime(meeting.meeting_time)} - {format(new Date(parseISO(meeting.meeting_time).getTime() + meeting.duration * 60000), 'h:mm a')}</Text>
+                    </View>
+                    
+                    <View style={styles.detailRow}>
+                      <MaterialCommunityIcons name="tag-outline" size={20} color="#666" />
+                      <Text>{meeting.meeting_type_name}</Text>
+                    </View>
+                  </View>
+                </Card.Content>
+              </Card>
+            ))}
+          </View>
+        )}
+      />
+    );
+  };
+
+  // Render the month view
+  const renderMonthView = () => {
+    const groupedByDay = groupMeetingsByDay();
+    
+    if (groupedByDay.length === 0) {
+      return (
+        <View style={styles.emptyState}>
+          <MaterialCommunityIcons name="calendar-blank" size={64} color="#ccc" />
+          <Text style={styles.emptyStateText}>No appointments for this month</Text>
+          <Button 
+            mode="contained" 
+            onPress={() => router.push('/dashboard/schedule/new')}
+            style={{ backgroundColor: '#8F0B0B', marginTop: 20 }}
+          >
+            Add Appointment
+          </Button>
+        </View>
+      );
+    }
+    
+    return (
+      <FlatList
+        data={groupedByDay}
+        keyExtractor={item => format(item.date, 'yyyy-MM-dd')}
+        contentContainerStyle={styles.appointmentList}
+        showsVerticalScrollIndicator={false}
+        renderItem={({ item }) => (
+          <View style={styles.daySection}>
+            <Text style={styles.daySectionHeader}>
+              {format(item.date, 'EEEE, MMMM d')}
+            </Text>
+            <Card style={styles.monthViewCard}>
+              <Card.Content>
+                {item.meetings.map(meeting => (
+                  <TouchableOpacity
+                    key={meeting.id}
+                    style={styles.monthViewItem}
+                    onPress={() => router.push(`/dashboard/schedule/${meeting.id}`)}
+                  >
+                    <View style={[styles.colorDot, { backgroundColor: meeting.meeting_type_color }]} />
+                    <View style={styles.monthViewItemContent}>
+                      <Text style={styles.monthViewItemTime}>{formatTime(meeting.meeting_time)}</Text>
+                      <Text style={styles.monthViewItemClient}>{meeting.client_name}</Text>
+                      <Text style={styles.monthViewItemService}>{meeting.meeting_type_name}</Text>
+                    </View>
+                    <MaterialCommunityIcons name="chevron-right" size={20} color="#8F0B0B" />
+                  </TouchableOpacity>
+                ))}
+              </Card.Content>
+            </Card>
+          </View>
+        )}
+      />
+    );
+  };
+
+  // Render the appropriate view based on selection
+  const renderCurrentView = () => {
+    if (loading) {
+      return (
+        <View style={styles.loadingContainer}>
+          <Text>Loading appointments...</Text>
+        </View>
+      );
+    }
+
+    switch (view) {
+      case 'day':
+        return renderDayView();
+      case 'week':
+        return renderWeekView();
+      case 'month':
+        return renderMonthView();
+      default:
+        return renderDayView();
+    }
+  };
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -277,6 +481,7 @@ export default function ScheduleScreen() {
         {/* Calendar Strip */}
         <View style={styles.calendarContainer}>
           <CalendarStrip
+            key={calendarKey}
             scrollable
             style={styles.calendarStrip}
             calendarColor={'#FFFFFF'}
@@ -289,9 +494,22 @@ export default function ScheduleScreen() {
             disabledDateNumberStyle={styles.disabledDateNumber}
             iconContainer={{flex: 0.1}}
             selectedDate={selectedDate}
-            onDateSelected={date => setSelectedDate(date.toDate())}
-            startingDate={new Date()}
-            useIsoWeekday={false}
+            onDateSelected={handleDateSelected}
+            
+            // Keep only the essential properties for correct centering and selection
+            startingDate={new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3)}
+            numDaysInWeek={7}
+            showMonth={true}
+            
+            // Styles for better display
+            highlightDateContainerStyle={styles.highlightDateContainer}
+            
+            // Make sure the centered item has enough space around it
+            dayComponentWidth={60}
+            
+            // Allow free scrolling
+            minDate={undefined}
+            maxDate={undefined}
           />
         </View>
         
@@ -302,7 +520,7 @@ export default function ScheduleScreen() {
               styles.viewToggleButton,
               view === 'day' && styles.viewToggleButtonActive
             ]}
-            onPress={() => setView('day')}
+            onPress={() => changeView('day')}
           >
             <Text style={view === 'day' ? styles.viewToggleTextActive : styles.viewToggleText}>
               Day
@@ -314,17 +532,35 @@ export default function ScheduleScreen() {
               styles.viewToggleButton,
               view === 'week' && styles.viewToggleButtonActive
             ]}
-            onPress={() => setView('week')}
+            onPress={() => changeView('week')}
           >
             <Text style={view === 'week' ? styles.viewToggleTextActive : styles.viewToggleText}>
               Week
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.viewToggleButton,
+              view === 'month' && styles.viewToggleButtonActive
+            ]}
+            onPress={() => changeView('month')}
+          >
+            <Text style={view === 'month' ? styles.viewToggleTextActive : styles.viewToggleText}>
+              Month
             </Text>
           </TouchableOpacity>
         </View>
 
         {/* Date Header */}
         <View style={styles.dateHeaderContainer}>
-          <Text style={styles.dateHeaderText}>{formatDate(selectedDate)}</Text>
+          <Text style={styles.dateHeaderText}>
+            {view === 'day' 
+              ? formatDate(selectedDate)
+              : view === 'week'
+                ? `Week of ${format(selectedDate, 'MMMM d')}`
+                : format(selectedDate, 'MMMM yyyy')}
+          </Text>
           <View style={styles.statsSummary}>
             <Text style={styles.statsText}>
               {meetings.length} appointment{meetings.length !== 1 ? 's' : ''}
@@ -332,14 +568,8 @@ export default function ScheduleScreen() {
           </View>
         </View>
 
-        {/* Meetings */}
-        {loading ? (
-          <View style={styles.loadingContainer}>
-            <Text>Loading appointments...</Text>
-          </View>
-        ) : (
-          renderDayView()
-        )}
+        {/* Render the current view */}
+        {renderCurrentView()}
       </ScrollView>
       
       {/* Add Meeting FAB */}
@@ -372,13 +602,14 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   calendarStrip: {
-    height: 100,
+    height: 110,
     paddingTop: 10,
     paddingBottom: 10,
   },
   calendarHeader: {
     color: '#000',
-    fontSize: 14,
+    fontSize: 16,
+    fontWeight: 'bold',
   },
   dateNumber: {
     color: '#000',
@@ -389,13 +620,20 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   highlightDateNumber: {
-    color: '#FFFFFF',
-    fontSize: 16,
+    color: '#8F0B0B',
+    fontSize: 22,
     fontWeight: 'bold',
   },
   highlightDateName: {
-    color: '#FFFFFF',
-    fontSize: 12,
+    color: '#8F0B0B',
+    fontSize: 14,
+    fontWeight: 'bold',
+  },
+  highlightDateContainer: {
+    backgroundColor: '#8F0B0B10',
+    borderRadius: 8,
+    borderWidth: 2,
+    borderColor: '#8F0B0B',
   },
   disabledDateName: {
     color: '#CCCCCC',
@@ -512,5 +750,49 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     backgroundColor: '#8F0B0B',
+  },
+  daySection: {
+    marginBottom: 20,
+  },
+  daySectionHeader: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: '#666',
+    marginBottom: 10,
+    paddingHorizontal: 4,
+  },
+  monthViewCard: {
+    marginBottom: 8,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  monthViewItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f0f0f0',
+  },
+  monthViewItemContent: {
+    flex: 1,
+    marginLeft: 10,
+  },
+  monthViewItemTime: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#333',
+  },
+  monthViewItemClient: {
+    fontSize: 14,
+    color: '#333',
+  },
+  monthViewItemService: {
+    fontSize: 12,
+    color: '#666',
   },
 }); 
