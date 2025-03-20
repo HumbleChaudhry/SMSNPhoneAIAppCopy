@@ -19,7 +19,17 @@ export const linking: LinkingOptions<any> = {
       },
       '(app)': {
         screens: {
-          'dashboard': 'dashboard',
+          'dashboard': {
+            screens: {
+              'index': 'dashboard',
+              'schedule': {
+                screens: {
+                  'index': 'schedule',
+                  'new': 'schedule/new'
+                }
+              }
+            }
+          },
           'clients': 'clients',
           'messages/compose': 'compose',
           'messages/index': 'messages',

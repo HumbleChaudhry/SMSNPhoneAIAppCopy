@@ -13,7 +13,6 @@
     "@expo/vector-icons": "^14.0.4",
     "@openspacelabs/react-native-zoomable-view": "^2.3.1",
     "@react-native-async-storage/async-storage": "^2.1.2",
-    "@react-native-community/datetimepicker": "^8.3.0",
     "@react-navigation/bottom-tabs": "^7.2.0",
     "@react-navigation/elements": "^2.2.5",
     "@react-navigation/native": "^7.0.14",
@@ -47,7 +46,8 @@
     "react-native-web": "~0.19.6",
     "react-native-zoomable-view": "^0.3.1",
     "twilio": "^5.4.3",
-    "zustand": "^4.5.0"
+    "zustand": "^4.5.0",
+    "@react-native-community/datetimepicker": "8.2.0"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",

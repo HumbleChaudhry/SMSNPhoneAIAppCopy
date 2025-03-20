@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import { supabase } from '../../lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useMeetingsStore } from './MeetingsStore';
+import { addMonths } from 'date-fns';
 
 interface CompanyMetrics {
   clientCount: number;
@@ -37,7 +39,7 @@ interface CompanyState {
   loading: boolean;
   error: string | null;
   lastUpdated: number;
-  setCompany: (company: Company | null) => void;
+  setCompany: (company: Company | null) => Promise<void>;
   setCompanies: (companies: Company[]) => void;
   fetchCompanies: () => Promise<void>;
   loadCompanyOrder: () => Promise<void>;
@@ -48,6 +50,7 @@ interface CompanyState {
   updateMetrics: (metrics: CompanyMetrics) => void;
   addCompany: (company: Omit<Company, 'id' | 'created_at'>) => Promise<Company | null>;
   deleteCompany: (id: string) => Promise<void>;
+  loadCompany: () => Promise<void>;
 }
 
 export const useCompanyStore = create<CompanyState>((set, get) => ({
@@ -58,8 +61,30 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   error: null,
   lastUpdated: 0,
 
-  setCompany: (company) => {
-    set({ company });
+  setCompany: async (company) => {
+    try {
+      if (company) {
+        await AsyncStorage.setItem('SELECTED_COMPANY', JSON.stringify(company));
+        
+        // Preload meetings data for the next 3 months
+        const startDate = new Date();
+        const endDate = addMonths(startDate, 3);
+        const { fetchMeetings, subscribeToMeetings } = useMeetingsStore.getState();
+        
+        // Start subscription first
+        subscribeToMeetings(company.id);
+        // Then fetch initial data
+        await fetchMeetings(company.id, startDate, endDate);
+      } else {
+        await AsyncStorage.removeItem('SELECTED_COMPANY');
+        // Cleanup meetings data when company is unselected
+        const { unsubscribeFromMeetings } = useMeetingsStore.getState();
+        unsubscribeFromMeetings();
+      }
+      set({ company });
+    } catch (error) {
+      console.error('Error setting company:', error);
+    }
   },
   
   setCompanies: (companies) => {
@@ -370,5 +395,27 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
         loading: false
       });
     }
-  }
+  },
+
+  loadCompany: async () => {
+    try {
+      const storedCompany = await AsyncStorage.getItem('SELECTED_COMPANY');
+      if (storedCompany) {
+        const company = JSON.parse(storedCompany);
+        set({ company });
+        
+        // Preload meetings data for the next 3 months
+        const startDate = new Date();
+        const endDate = addMonths(startDate, 3);
+        const { fetchMeetings, subscribeToMeetings } = useMeetingsStore.getState();
+        
+        // Start subscription first
+        subscribeToMeetings(company.id);
+        // Then fetch initial data
+        await fetchMeetings(company.id, startDate, endDate);
+      }
+    } catch (error) {
+      console.error('Error loading company:', error);
+    }
+  },
 })); 

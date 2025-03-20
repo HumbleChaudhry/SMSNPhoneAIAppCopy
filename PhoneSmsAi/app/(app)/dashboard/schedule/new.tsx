@@ -48,6 +48,7 @@ export default function NewMeetingScreen() {
   const [status, setStatus] = useState('scheduled');
   const [notes, setNotes] = useState('');
   const [isVirtual, setIsVirtual] = useState(false);
+  const [hasDataChanged, setHasDataChanged] = useState(false);
 
   // UI state
   const [loading, setLoading] = useState(false);
@@ -183,9 +184,6 @@ export default function NewMeetingScreen() {
       }
     };
   }, [hasDataChanged]);
-
-  // Add a state to track if data has changed
-  const [hasDataChanged, setHasDataChanged] = useState(false);
 
   // Validation functions
   const validateForm = () => {
@@ -881,13 +879,14 @@ export default function NewMeetingScreen() {
       {/* Date Picker Modal */}
       {showDatePicker && (
         <DateTimePicker
+          testID="datePicker"
           value={date}
           mode="date"
+          is24Hour={false}
           display="default"
-          minimumDate={!isEditing ? new Date() : undefined}
           onChange={(event, selectedDate) => {
             setShowDatePicker(false);
-            if (selectedDate) {
+            if (selectedDate && event.type !== 'dismissed') {
               setDate(selectedDate);
             }
           }}
@@ -897,21 +896,19 @@ export default function NewMeetingScreen() {
       {/* Start Time Picker Modal */}
       {showStartTimePicker && (
         <DateTimePicker
+          testID="startTimePicker"
           value={startTime}
           mode="time"
+          is24Hour={false}
           display="default"
           onChange={(event, selectedTime) => {
             setShowStartTimePicker(false);
-            if (selectedTime) {
+            if (selectedTime && event.type !== 'dismissed') {
               setStartTime(selectedTime);
-              
               // Update end time to maintain duration
               const newEndTime = new Date(selectedTime);
               newEndTime.setMinutes(newEndTime.getMinutes() + duration);
               setEndTime(newEndTime);
-              
-              // Update duration based on start and end times
-              updateDurationFromTimes(selectedTime, endTime);
             }
           }}
         />
@@ -920,16 +917,19 @@ export default function NewMeetingScreen() {
       {/* End Time Picker Modal */}
       {showEndTimePicker && (
         <DateTimePicker
+          testID="endTimePicker"
           value={endTime}
           mode="time"
+          is24Hour={false}
           display="default"
           onChange={(event, selectedTime) => {
             setShowEndTimePicker(false);
-            if (selectedTime) {
+            if (selectedTime && event.type !== 'dismissed') {
               setEndTime(selectedTime);
-              
-              // Update duration based on start and end times
-              updateDurationFromTimes(startTime, selectedTime);
+              // Update duration based on new end time
+              const durationMs = selectedTime.getTime() - startTime.getTime();
+              const newDuration = Math.round(durationMs / (60 * 1000));
+              setDuration(newDuration > 0 ? newDuration : 60);
             }
           }}
         />
