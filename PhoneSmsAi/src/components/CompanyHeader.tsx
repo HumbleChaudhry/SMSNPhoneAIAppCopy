@@ -23,7 +23,7 @@ export function CompanyHeader() {
     });
     
     // Use the most direct navigation method available in expo-router
-    router.replace('/(auth)/company-select');
+    router.replace('/(auth)/company/select');
   };
   
   const toggleMenu = () => {

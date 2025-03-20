@@ -95,7 +95,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
     console.log('Navigating back to hub');
     onDismiss();
     useCompanyStore.setState({ company: null, loading: false });
-    router.navigate('/(auth)/company-select');
+    router.navigate('/(auth)/company/select');
   };
   
   const toggleEditMode = () => {

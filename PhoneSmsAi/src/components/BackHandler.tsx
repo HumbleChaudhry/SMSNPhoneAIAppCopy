@@ -13,7 +13,7 @@ export function useBackHandler() {
       const currentPath = segments.join('/');
 
       // Don't allow back navigation from company select if user has no company
-      if (currentPath === '(auth)/company-select' && !company) {
+      if (currentPath === '(auth)/company/select' && !company) {
         return true; // Prevent default back behavior
       }
 
