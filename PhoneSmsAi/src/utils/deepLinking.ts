@@ -6,22 +6,27 @@ export const linking: LinkingOptions<any> = {
     screens: {
       '(auth)': {
         screens: {
-          'sign-in': 'sign-in',
-          'sign-up': 'sign-up',
-          'company-select': 'companies',
+          'index': '',
+          'login': 'login',
+          'register': 'register',
+          'company': {
+            screens: {
+              'select': 'select',
+              'register': 'register'
+            }
+          }
         },
       },
       '(app)': {
         screens: {
-          dashboard: 'dashboard',
-          clients: 'clients',
+          'dashboard': 'dashboard',
+          'clients': 'clients',
           'messages/compose': 'compose',
           'messages/index': 'messages',
           'generators/index': 'generators',
-          settings: 'settings',
+          'settings': 'settings',
         },
       },
-      'company/register': 'register-company',
     },
   },
 }; 

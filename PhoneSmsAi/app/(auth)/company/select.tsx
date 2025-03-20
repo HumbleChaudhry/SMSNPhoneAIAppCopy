@@ -2,20 +2,20 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { View, FlatList, StyleSheet, Image, TouchableOpacity } from 'react-native';
 import { Text, Card, Button, Divider, ActivityIndicator, Surface, IconButton } from 'react-native-paper';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { useCompanyStore } from '../../src/stores/CompanyStore';
-import { useAuth } from '../../contexts/AuthContext';
-import { supabase } from '../../lib/supabase';
-import { selectCompany } from '../../src/utils/companyUtils';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
+import { useAuth } from '../../../contexts/AuthContext';
+import { supabase } from '../../../lib/supabase';
+import { selectCompany } from '../../../src/utils/companyUtils';
 import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ReorderCompaniesSheet } from '../../src/components/ReorderCompaniesSheet';
-import { useClientStore } from '../../src/stores/ClientStore';
-import { useMessageStore } from '../../src/stores/MessageStore';
+import { ReorderCompaniesSheet } from '../../../src/components/ReorderCompaniesSheet';
+import { useClientStore } from '../../../src/stores/ClientStore';
+import { useMessageStore } from '../../../src/stores/MessageStore';
 
 export default function CompanySelect() {
   const router = useRouter();
   const { user, signOut } = useAuth();
-  const { companies, fetchCompanies, loading: companiesLoading, setCompany } = useCompanyStore();
+  const { companies, fetchCompanies, companyLoading, loading, setCompany } = useCompanyStore();
   const [reorderVisible, setReorderVisible] = useState(false);
   const { skipRefresh } = useLocalSearchParams();
   
@@ -23,7 +23,7 @@ export default function CompanySelect() {
     // Immediately force loading to false
     useCompanyStore.setState({ 
       loading: false, 
-      companiesLoading: false 
+      companyLoading: false 
     });
   }, []);
 
@@ -67,7 +67,7 @@ export default function CompanySelect() {
     router.push('/app-settings');
   };
 
-  if (companiesLoading && !skipRefresh) {
+  if ((loading || companyLoading) && !skipRefresh) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#8F0B0B" />
@@ -76,7 +76,7 @@ export default function CompanySelect() {
     );
   }
 
-  const renderCompanyItem = ({ item }) => (
+  const renderCompanyItem = ({ item }: { item: any }) => (
     <Card 
       style={styles.card} 
       onPress={() => handleCompanySelect(item.id)}

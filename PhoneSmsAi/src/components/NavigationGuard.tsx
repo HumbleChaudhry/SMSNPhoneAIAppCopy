@@ -5,7 +5,7 @@ import { useCompanyStore } from '../stores/CompanyStore';
 
 // Define public routes that don't require company context
 const PUBLIC_ROUTES = [
-  'company-select',
+  'company/select',
   'company/register',
   'app-settings',
   'sign-in',
@@ -27,17 +27,17 @@ export function NavigationGuard() {
     // Delay navigation to next tick to ensure layout is mounted
     const timer = setTimeout(() => {
       if (!user && !currentPath.includes('(auth)')) {
-        router.replace('/(auth)/sign-in');
+        router.replace('/(auth)/login');
         return;
       }
 
       if (user && !company) {
         if (
-          !currentPath.includes('company-select') &&
+          !currentPath.includes('company/select') &&
           !currentPath.includes('company/register') &&
-          !currentPath.includes('app-settings')  // Add this exception
+          !currentPath.includes('app-settings')
         ) {
-          router.replace('/(auth)/company-select');
+          router.replace('/(auth)/company/select');
         }
         return;
       }

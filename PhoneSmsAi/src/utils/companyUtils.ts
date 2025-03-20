@@ -27,8 +27,8 @@ export const selectCompany = async (companyId: string, router: any) => {
       lastUpdated: Date.now() 
     });
     
-    // Use push to navigate
-    router.push('/(app)/dashboard');
+    // Navigate to the dashboard tab which is set as initialRouteName
+    router.replace('/(app)/dashboard');
     
     // Refresh data in the background after navigation
     setTimeout(() => {
@@ -43,5 +43,12 @@ export const selectCompany = async (companyId: string, router: any) => {
   } catch (error) {
     console.error('Error selecting company:', error);
     useCompanyStore.setState({ companyLoading: false });
+    
+    // Show error message
+    if (Platform.OS === 'android') {
+      ToastAndroid.show('Failed to select company', ToastAndroid.SHORT);
+    } else {
+      Alert.alert('Error', 'Failed to select company');
+    }
   }
 }; 

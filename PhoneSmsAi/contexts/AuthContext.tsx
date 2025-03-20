@@ -59,21 +59,33 @@ function useProtectedRoute(user: User | null) {
 
         const isAuthPath = currentPath.startsWith('(auth)');
         const isCompanyPath = currentPath.includes('company');
-        const isCompanySelect = currentPath === 'company-select';
+        const isCompanySelect = currentPath === '(auth)/company/select';
 
         // Determine target path
         let targetPath = currentPath;
 
+        console.log('Navigation Debug:', {
+          currentPath,
+          isAuthPath,
+          isCompanyPath,
+          isCompanySelect,
+          hasUser: !!user,
+          hasCompany: !!company
+        });
+
         if (!user && !isAuthPath) {
-          targetPath = '/(auth)/sign-in';
+          targetPath = '/(auth)/login';
         } else if (user && !company && !isCompanyPath) {
-          targetPath = '/company-select';
+          targetPath = '/(auth)/company/select';
         } else if (user && company && isAuthPath && !isCompanyPath) {
           targetPath = '/(app)/dashboard';
         }
 
+        console.log('Target path:', targetPath);
+
         // Only navigate if path needs to change
         if (targetPath !== currentPath) {
+          console.log('Navigating to:', targetPath);
           lastPathRef.current = targetPath;
           await router.replace(targetPath);
         } else {
