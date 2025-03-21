@@ -44,6 +44,7 @@ export interface Company {
   status: 'active' | 'archived';
   metrics?: CompanyMetrics;
   knowledge?: CompanyKnowledge;
+  twilio_phone_number?: string;
 }
 
 export interface UpdateCompanyData {

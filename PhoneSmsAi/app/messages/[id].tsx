@@ -2,38 +2,40 @@ import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react'
 import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated, Image, Dimensions, TouchableOpacity } from 'react-native';
 import { Text, IconButton, useTheme, ActivityIndicator, Menu, Portal, Modal, Button, Surface, SegmentedButtons } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useMessageStore } from '../../src/stores/MessageStore';
-import { useClientStore } from '../../src/stores/ClientStore';
+import { useMessageStore, Message } from '../../src/stores/MessageStore';
+import { useClientStore, Client, ChatTheme } from '../../src/stores/ClientStore';
 import { formatDistanceToNow } from 'date-fns';
 import { Keyboard } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '../../lib/supabase';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Message } from '../../src/stores/MessageStore';
 import { Header } from '@react-navigation/elements';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { Client } from '../../src/stores/ClientStore';
 import ChatHeader from './components/ChatHeader';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
+import { useCompanyStore } from '@/stores/CompanyStore';
 
-// Add these types at the top
+// Message types
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
 
-interface ChatTheme {
-  headerBackground: string;
-  bubbleOutgoing: string;
-  bubbleIncoming: string;
-  textOutgoing: string;
-  textIncoming: string;
-  background: string;
-}
-
-interface ChatMessage extends Message {
+interface ChatMessage extends Omit<Message, 'status'> {
   scrollToEnd?: () => void;
   isTemp?: boolean;
-  status: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
+  status: MessageStatus;
+  from_number?: string;
+  to_number?: string;
+  metadata?: {
+    from?: string;
+    to?: string;
+  };
+}
+
+interface UnknownClient extends Omit<Client, 'chat_theme' | 'unread_count'> {
+  chat_theme: ChatTheme;
+  unread_count: number;
+  created_at: string;
 }
 
 interface ColorPreset {
@@ -169,8 +171,57 @@ function ChatDetailScreen() {
   // Move animated values to component scope
   const inputTranslate = useRef(new Animated.Value(0)).current;
 
-  const client = useMemo(() => {
-    const foundClient = clients.find(c => c.id === id);
+  type ChatClient = Client | UnknownClient;
+
+  const client = useMemo<UnknownClient | null>(() => {
+    const defaultTheme: ChatTheme = {
+      headerBackground: '#007AFF',
+      bubbleOutgoing: '#007AFF',
+      bubbleIncoming: '#E9E9EB',
+      textOutgoing: '#FFFFFF',
+      textIncoming: '#000000',
+      background: '#FFFFFF'
+    };
+
+    // If id is a phone number (starts with +), treat as unknown client
+    if (id.startsWith('+')) {
+      // Find messages for this phone number
+      const phoneMessages = messages.filter(m => {
+        if (!m.direction) return false;
+        const fromNumber = String(m.from_number || m.metadata?.from || '');
+        const toNumber = String(m.to_number || m.metadata?.to || '');
+        return (m.direction === 'inbound' && fromNumber === id) || 
+               (m.direction === 'outbound' && toNumber === id);
+      });
+
+      if (phoneMessages.length > 0) {
+        const companyId = useCompanyStore.getState().company?.id;
+        if (!companyId) return null;
+
+        // Create an unknown client object with the phone number
+        const unknownClient: UnknownClient = {
+          id: id,
+          name: id,
+          phone: id,
+          company_id: companyId,
+          status: 'active',
+          unread_count: 0,
+          created_at: new Date().toISOString(),
+          chat_theme: defaultTheme,
+          preferences: {
+            muted: false
+          }
+        };
+        return unknownClient;
+      }
+      return null;
+    }
+
+    // Otherwise, look for a saved client
+    const foundClient = clients.find(c => {
+      const companyId = useCompanyStore.getState().company?.id;
+      return c.id === id && c.company_id === companyId;
+    });
     if (!foundClient) return null;
 
     // Initialize MESSAGE_COLORS from stored theme if it exists
@@ -181,41 +232,58 @@ function ChatDetailScreen() {
       MESSAGE_COLORS.inbound.text = foundClient.chat_theme.textIncoming;
     }
 
-    return {
+    const clientWithTheme: UnknownClient = {
       ...foundClient,
-      chat_theme: foundClient.chat_theme || {
-        headerBackground: '#007AFF',
-        bubbleOutgoing: '#007AFF',
-        bubbleIncoming: '#E9E9EB',
-        textOutgoing: '#FFFFFF',
-        textIncoming: '#000000',
-        background: '#FFFFFF'
-      }
+      chat_theme: foundClient.chat_theme || defaultTheme,
+      unread_count: foundClient.unread_count || 0
     };
-  }, [clients, id]);
+
+    return clientWithTheme;
+  }, [clients, id, messages]);
 
   const displayMessages = useMemo(() => {
-    // Only include messages for this client
+    const companyId = useCompanyStore.getState().company?.id;
+    if (!companyId) return [];
+
+    // For unsaved clients (phone numbers)
+    if (id.startsWith('+')) {
+      return messages.filter(m => {
+        // Check company ID first
+        if (m.company_id !== companyId) return false;
+
+        // Get the numbers from the message, with proper type handling
+        const twilioNumber = m.direction === 'inbound' 
+          ? String(m.to_number || m.metadata?.to || '')
+          : String(m.from_number || m.metadata?.from || '');
+        
+        const clientNumber = m.direction === 'inbound'
+          ? String(m.from_number || m.metadata?.from || '')
+          : String(m.to_number || m.metadata?.to || '');
+
+        // Match either the Twilio number or the client number
+        return clientNumber === id || twilioNumber === id;
+      }).sort((a, b) => 
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+    }
+
+    // For saved clients, use client_id as before
     const clientMessages = messages.filter(m => m.client_id === id);
     
-    // Create a map to track unique messages - using message content as a key for pending messages
+    // Create a map to track unique messages
     const messageMap = new Map<string, ChatMessage>();
     
-    // First, process server-confirmed messages
+    // Process server-confirmed messages
     clientMessages.forEach(message => {
-      // For non-temporary messages, use ID as the key
       if (!message.id.startsWith('temp-')) {
         messageMap.set(message.id, message);
       }
     });
     
-    // Then, add temporary messages only if we don't have a server version
+    // Add temporary messages only if no server version exists
     clientMessages.forEach(message => {
       if (message.id.startsWith('temp-')) {
-        // Check if we have content-matching messages
         let hasConfirmedVersion = false;
-        
-        // See if there's a non-temporary message with the same content
         messageMap.forEach((confirmedMsg) => {
           if (confirmedMsg.body === message.body && 
               confirmedMsg.direction === 'outbound' &&
@@ -223,15 +291,12 @@ function ChatDetailScreen() {
             hasConfirmedVersion = true;
           }
         });
-        
-        // Only include this temp message if we don't have a confirmed version
         if (!hasConfirmedVersion) {
           messageMap.set(message.id, message);
         }
       }
     });
     
-    // Convert back to array and sort by timestamp
     return Array.from(messageMap.values()).sort((a, b) => 
       new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
@@ -1167,7 +1232,6 @@ function ChatDetailScreen() {
           id: client.id,
           name: client.name || client.phone,
           phone: client.phone,
-          email: client.email,
           status: 'active', // Explicitly set status
           company_id: client.company_id,
           created_at: client.created_at,

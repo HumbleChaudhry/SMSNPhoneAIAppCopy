@@ -5,27 +5,32 @@ import { useToastStore } from '../components/Toast';
 import { Platform, Vibration } from 'react-native';
 import { useClientStore } from './ClientStore';
 import { useCompanyStore } from './CompanyStore';
+import { PostgrestError } from '@supabase/supabase-js';
 
 export interface Message {
   id: string;
-  company_id: string;
   client_id: string;
   body: string;
-  status: 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
   direction: 'inbound' | 'outbound';
   created_at: string;
+  from_number?: string;
+  to_number?: string;
+  read_at?: string;
   metadata?: {
-    twilioSid?: string;
-    error?: string;
+    from?: string;
+    to?: string;
   };
-  error?: string;
-  retry_count?: number;
+  company_id: string;
+  status?: 'pending' | 'sent' | 'delivered' | 'failed';
 }
 
-interface MessageStore {
-  messages: any[];
+interface MessageState {
+  messages: Message[];
   loading: boolean;
   error: string | null;
+}
+
+interface MessageActions {
   fetchMessages: (limit?: number, offset?: number, clientId?: string) => Promise<boolean>;
   sendMessage: (content: string, clientId: string) => Promise<void>;
   subscribeToMessages: () => () => void;
@@ -35,6 +40,8 @@ interface MessageStore {
   loadMoreMessages: (clientId: string, limit?: number) => Promise<boolean>;
   clearMessages: () => void;
 }
+
+type MessageStore = MessageState & MessageActions;
 
 export const useMessageStore = create<MessageStore>((set, get) => ({
   messages: [],
@@ -341,43 +348,136 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
 
   // Add a function to load more messages for a specific client
   loadMoreMessages: async (clientId: string, limit = 10) => {
-    const { messages } = get();
-    const clientMessages = messages.filter(m => m.client_id === clientId);
+    const store = get();
+    const { messages } = store;
+    const companyId = useCompanyStore.getState().company?.id;
+    if (!companyId) return false;
+
+    // Handle phone numbers
+    if (clientId.startsWith('+')) {
+      // Filter messages for this phone number
+      const clientMessages = messages.filter((msg: Message) => {
+        const fromNumber = String(msg.from_number || msg.metadata?.from || '');
+        const toNumber = String(msg.to_number || msg.metadata?.to || '');
+        return (msg.direction === 'inbound' && fromNumber === clientId) || 
+               (msg.direction === 'outbound' && toNumber === clientId);
+      });
+
+      // If we have no messages yet, just load the first page
+      if (clientMessages.length === 0) {
+        try {
+          const { data, error } = await supabase
+            .from('messages')
+            .select('*')
+            .eq('company_id', companyId)
+            .or(`from_number.eq.${clientId},to_number.eq.${clientId}`)
+            .order('created_at', { ascending: false })
+            .limit(limit);
+
+          if (error) throw error as PostgrestError;
+
+          if (data) {
+            // Deduplicate and sort messages
+            const messageMap = new Map<string, Message>();
+            [...messages, ...data].forEach(msg => {
+              if (!messageMap.has(msg.id)) {
+                messageMap.set(msg.id, msg as Message);
+              }
+            });
+            const sortedMessages = Array.from(messageMap.values()).sort((a, b) => 
+              new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+            );
+            set(state => ({ ...state, messages: sortedMessages }));
+          }
+
+          return (data || []).length === limit;
+        } catch (error: unknown) {
+          console.error('Error loading initial messages for phone number:', error);
+          return false;
+        }
+      }
+
+      // Sort by created_at to find the oldest message
+      clientMessages.sort((a, b) => 
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+
+      const oldestMessage = clientMessages[0];
+
+      try {
+        const { data, error } = await supabase
+          .from('messages')
+          .select('*')
+          .eq('company_id', companyId)
+          .or(`from_number.eq.${clientId},to_number.eq.${clientId}`)
+          .lt('created_at', oldestMessage.created_at)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (error) throw error as PostgrestError;
+
+        if (data) {
+          // Deduplicate and sort messages
+          const messageMap = new Map<string, Message>();
+          [...messages, ...data].forEach(msg => {
+            if (!messageMap.has(msg.id)) {
+              messageMap.set(msg.id, msg as Message);
+            }
+          });
+          const sortedMessages = Array.from(messageMap.values()).sort((a, b) => 
+            new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+          );
+          set(state => ({ ...state, messages: sortedMessages }));
+        }
+
+        return (data || []).length === limit;
+      } catch (error: unknown) {
+        console.error('Error loading more messages for phone number:', error);
+        return false;
+      }
+    }
+
+    // Handle saved clients (existing logic)
+    const clientMessages = messages.filter((msg: Message) => msg.client_id === clientId);
     
-    // If we have no messages yet, just load the first page
     if (clientMessages.length === 0) {
-      return await get().fetchMessages(limit, 0, clientId);
+      return await store.fetchMessages(limit, 0, clientId);
     }
     
-    // Sort by created_at to find the oldest message
     clientMessages.sort((a, b) => 
       new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
     );
     
     const oldestMessage = clientMessages[0];
     
-    // Use a timestamp-based query instead of offset
     try {
-      // Don't set loading state to avoid UI jumps
-      
       const { data, error } = await supabase
         .from('messages')
         .select('*')
         .eq('client_id', clientId)
+        .eq('company_id', companyId)
         .lt('created_at', oldestMessage.created_at)
         .order('created_at', { ascending: false })
         .limit(limit);
       
-      if (error) throw error;
+      if (error) throw error as PostgrestError;
       
-      // Add the new messages to the store without triggering loading state
-      set(state => ({ 
-        messages: [...state.messages, ...(data || [])],
-      }));
+      if (data) {
+        // Deduplicate and sort messages
+        const messageMap = new Map<string, Message>();
+        [...messages, ...data].forEach(msg => {
+          if (!messageMap.has(msg.id)) {
+            messageMap.set(msg.id, msg as Message);
+          }
+        });
+        const sortedMessages = Array.from(messageMap.values()).sort((a, b) => 
+          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+        set(state => ({ ...state, messages: sortedMessages }));
+      }
       
-      // Return whether there are more messages
       return (data || []).length === limit;
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Error loading more messages:', error);
       return false;
     }

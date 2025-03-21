@@ -23,11 +23,13 @@ import { supabase } from '../../../lib/supabase';
 import { useFocusEffect } from '@react-navigation/native';
 
 interface Conversation {
-  clientId: string;
+  phoneNumber: string;
   lastMessage: Message;
-  client: Client;
+  client: Client | null;
+  clientId: string | null;
   unreadCount: number;
-  lastReadAt?: string;
+  lastReadAt: string | null;
+  messages: Message[];
 }
 
 export default function MessagesScreen() {
@@ -71,64 +73,141 @@ export default function MessagesScreen() {
   );
 
   const conversations = useMemo(() => {
-    if (!clients.length || !messages.length) return [];
+    if (!messages.length || !company?.id || !company?.twilio_phone_number) {
+      console.log('Early return due to:', {
+        messagesLength: messages.length,
+        companyId: company?.id,
+        twilio_number: company?.twilio_phone_number
+      });
+      return [] as Conversation[];
+    }
 
-    const clientMap = new Map(clients.map(c => [c.id, c]));
+    console.log('Starting message grouping with:', {
+      totalMessages: messages.length,
+      companyId: company.id,
+      twilio_number: company.twilio_phone_number,
+      sampleMessages: messages.slice(0, 2).map(m => ({
+        id: m.id,
+        direction: m.direction,
+        from_number: m.from_number || m.metadata?.from,
+        to_number: m.to_number || m.metadata?.to
+      }))
+    });
+
+    const clientMap = new Map(clients.map(c => [c.phone, c]));
     
-    // Group messages by client
-    const messageGroups: Record<string, Message[]> = messages.reduce((acc, msg) => {
-      if (!acc[msg.client_id]) {
-        acc[msg.client_id] = [];
+    // First group messages by the non-company phone number
+    const messageGroups = messages.reduce((acc, msg) => {
+      // For inbound messages: 'from_number' is the client/unknown number, 'to_number' is our Twilio number
+      // For outbound messages: 'to_number' is the client/unknown number, 'from_number' is our Twilio number
+      const fromNumber = msg.from_number || msg.metadata?.from;
+      const toNumber = msg.to_number || msg.metadata?.to;
+      
+      // Get the non-company phone number
+      let contactNumber = msg.direction === 'inbound' ? fromNumber : toNumber;
+      
+      // Verify this message involves our Twilio number
+      const twilioNumber = msg.direction === 'inbound' ? toNumber : fromNumber;
+      if (twilioNumber !== company.twilio_phone_number) {
+        console.log('Skipping message - wrong Twilio number:', {
+          id: msg.id,
+          direction: msg.direction,
+          from_number: fromNumber,
+          to_number: toNumber,
+          twilioNumber,
+          companyTwilioNumber: company.twilio_phone_number
+        });
+        return acc;
       }
-      acc[msg.client_id].push(msg);
+
+      // Normalize the contact's phone number
+      if (contactNumber) {
+        // Remove any non-digit characters
+        contactNumber = contactNumber.replace(/\D/g, '');
+        // Ensure it starts with a plus if it's a valid number
+        if (contactNumber.length >= 10) {
+          contactNumber = contactNumber.startsWith('+') ? contactNumber : `+${contactNumber}`;
+        }
+      }
+
+      if (!contactNumber) {
+        console.log('Skipping message - no contact number:', {
+          id: msg.id,
+          direction: msg.direction,
+          from_number: fromNumber,
+          to_number: toNumber
+        });
+        return acc;
+      }
+
+      if (!acc[contactNumber]) {
+        acc[contactNumber] = [];
+      }
+      acc[contactNumber].push(msg);
       return acc;
     }, {} as Record<string, Message[]>);
 
-    return Object.entries(messageGroups)
-      .map(([clientId, msgs]) => {
-        const client = clientMap.get(clientId) || {
-          id: clientId,
-          name: `Unknown (${clientId})`,
-          phone: clientId,
-          status: 'unverified',
-          company_id: '',
-          created_at: new Date().toISOString(),
-          unread_count: 0
-        } as Client;
+    console.log('Message groups created:', {
+      totalGroups: Object.keys(messageGroups).length,
+      phoneNumbers: Object.keys(messageGroups),
+      sampleGroup: Object.entries(messageGroups)[0] ? {
+        phoneNumber: Object.keys(messageGroups)[0],
+        messageCount: (Object.values(messageGroups)[0] as Message[]).length,
+        sampleMessage: {
+          id: (Object.values(messageGroups)[0] as Message[])[0].id,
+          direction: (Object.values(messageGroups)[0] as Message[])[0].direction,
+          from_number: (Object.values(messageGroups)[0] as Message[])[0].from_number,
+          to_number: (Object.values(messageGroups)[0] as Message[])[0].to_number
+        }
+      } : 'No groups created'
+    });
 
-        // Sort messages by date descending
-        msgs.sort((a, b) => 
+    // Type assertion to help TypeScript understand the structure
+    return (Object.entries(messageGroups) as [string, Message[]][])
+      .map(([phoneNumber, msgs]) => {
+        // Sort messages by date descending first to get the latest message
+        msgs.sort((a: Message, b: Message) => 
           new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
         );
         
         const lastMessage = msgs[0];
+        // Find client by phone number
+        const client = clientMap.get(phoneNumber);
         
-        // IMPORTANT: Use unread_count directly from the client object
-        // This is set by database triggers and should be the source of truth
-        const unreadCount = client.unread_count || 0;
-
-        return {
-          clientId,
+        const conversation = {
+          phoneNumber,
           lastMessage,
-          client,
-          unreadCount,
-          lastReadAt: client.last_read_at
-        };
+          client: client || null,
+          clientId: client?.id || null,
+          unreadCount: msgs.filter((m: Message) => !m.read_at && m.direction === 'inbound').length,
+          lastReadAt: client?.last_read_at || null,
+          messages: msgs
+        } as Conversation;
+
+        console.log('Created conversation:', {
+          phoneNumber,
+          hasClient: !!client,
+          messageCount: msgs.length,
+          lastMessageDate: lastMessage.created_at
+        });
+
+        return conversation;
       })
-      .sort((a, b) => 
+      .sort((a: Conversation, b: Conversation) => 
         new Date(b.lastMessage.created_at).getTime() - 
         new Date(a.lastMessage.created_at).getTime()
       );
-  }, [messages, clients]);
+  }, [messages, clients, company?.id, company?.twilio_phone_number]);
 
   const filteredConversations = useMemo(() => {
     if (!searchQuery.trim()) return conversations;
     
     const query = searchQuery.toLowerCase();
-    return conversations.filter(item => 
-      item.client.name.toLowerCase().includes(query) || 
-      item.client.phone.toLowerCase().includes(query) ||
-      (item.lastMessage && item.lastMessage.body.toLowerCase().includes(query))
+    return conversations.filter((convo: Conversation) => 
+      // Search in all messages of the conversation
+      convo.messages.some((msg: Message) => msg.body.toLowerCase().includes(query)) ||
+      // Also allow searching by phone number
+      convo.phoneNumber.toLowerCase().includes(query)
     );
   }, [conversations, searchQuery]);
 
@@ -233,23 +312,39 @@ export default function MessagesScreen() {
 
   const renderItem = ({ item }: { item: any }) => {
     const hasUnread = item.unreadCount > 0;
+    const isUnknownClient = !item.client;
     
     return (
       <TouchableOpacity
         style={styles.conversationItem}
-        onPress={() => router.push(`/messages/${item.clientId}`)}
+        onPress={() => router.push(`/messages/${item.clientId || item.phoneNumber}`)}
       >
-        <Avatar.Text 
-          size={50} 
-          label={item.client.name.substring(0, 2).toUpperCase()} 
-          style={[styles.avatar, hasUnread && styles.unreadAvatar]}
-          color="#FFFFFF"
-          theme={{
-            colors: {
-              primary: hasUnread ? '#8f0b0b' : '#CCCCCC',
+        <TouchableOpacity 
+          style={styles.avatarContainer}
+          onPress={() => {
+            if (isUnknownClient) {
+              // For unknown clients, redirect to new client page with phone pre-filled
+              router.push({
+                pathname: '/clients/new',
+                params: { phone: item.phoneNumber }
+              });
+            } else {
+              router.push(`/messages/${item.clientId}`);
             }
           }}
-        />
+        >
+          <Avatar.Text 
+            size={50} 
+            label={isUnknownClient ? '?' : (item.client?.name?.substring(0, 2) || '?').toUpperCase()} 
+            style={[styles.avatar, hasUnread && styles.unreadAvatar]}
+            color="#FFFFFF"
+            theme={{
+              colors: {
+                primary: hasUnread ? '#8f0b0b' : '#CCCCCC',
+              }
+            }}
+          />
+        </TouchableOpacity>
         
         <View style={styles.conversationContent}>
           <View style={styles.conversationHeader}>
@@ -257,7 +352,7 @@ export default function MessagesScreen() {
               style={[styles.clientName, hasUnread && styles.unreadText]}
               numberOfLines={1}
             >
-              {item.client.name}
+              {isUnknownClient ? item.phoneNumber : item.client.name}
             </Text>
             <Text style={styles.timestamp}>
               {formatDistanceToNow(new Date(item.lastMessage.created_at), { addSuffix: false })}
@@ -293,6 +388,11 @@ export default function MessagesScreen() {
       </View>
     );
   }
+
+  // Check if we have any messages for the current company
+  const hasMessagesInCompany = useMemo(() => {
+    return messages.some(msg => msg.company_id === company.id);
+  }, [messages, company?.id]);
 
   if ((!initialDataLoaded && (clientsLoading || messagesLoading)) && !handlingRealtimeMessage) {
     return (
@@ -331,7 +431,7 @@ export default function MessagesScreen() {
         <FlatList
           data={filteredConversations}
           renderItem={renderItem}
-          keyExtractor={(item) => item.clientId}
+          keyExtractor={(item) => item.phoneNumber}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -346,7 +446,9 @@ export default function MessagesScreen() {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyText}>
-                {searchQuery ? 'No conversations match your search' : 'No conversations yet'}
+                {searchQuery ? 'No conversations match your search' : 
+                 !hasMessagesInCompany ? 'No messages in this company yet' : 
+                 'No conversations found'}
               </Text>
             </View>
           }
@@ -415,6 +517,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: 12,
     backgroundColor: '#FFFFFF',
+  },
+  avatarContainer: {
+    marginRight: 12,
   },
   avatar: {
     marginRight: 12,

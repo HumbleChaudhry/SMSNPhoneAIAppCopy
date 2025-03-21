@@ -1,7 +1,16 @@
 import { create } from 'zustand';
 import { supabase } from '../../lib/supabase';
 import { useEffect } from 'react';
-import { ChatTheme } from './types';
+import { useCompanyStore } from './CompanyStore';
+
+export interface ChatTheme {
+  headerBackground?: string;
+  bubbleOutgoing?: string;
+  bubbleIncoming?: string;
+  textOutgoing?: string;
+  textIncoming?: string;
+  background?: string;
+}
 
 export interface Client {
   id: string;
@@ -45,17 +54,27 @@ export const useClientStore = create<ClientStore>((set, get) => ({
   fetchClients: async () => {
     try {
       set({ loading: true, error: null });
-      const { data: clients, error } = await supabase
+      const companyId = useCompanyStore.getState().company?.id;
+      
+      if (!companyId) {
+        console.error('No company selected');
+        set({ error: 'Please select a company first', loading: false });
+        return;
+      }
+
+      const { data, error } = await supabase
         .from('clients')
         .select('*')
-        .order('created_at', { ascending: false });
+        .eq('company_id', companyId);
 
       if (error) throw error;
-      set({ clients: clients || [], loading: false });
+
+      set({ clients: data || [], loading: false });
     } catch (error) {
-      set({
+      console.error('Error fetching clients:', error);
+      set({ 
         error: error instanceof Error ? error.message : 'Failed to fetch clients',
-        loading: false,
+        loading: false 
       });
     }
   },

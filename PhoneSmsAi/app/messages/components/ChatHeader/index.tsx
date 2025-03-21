@@ -5,6 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { styles } from './styles';
 import ProfileModal from './ProfileModal';
+import UnsavedContactModal from './UnsavedContactModal';
 import { ChatTheme, Client } from '../../types';
 
 interface ChatHeaderProps {
@@ -12,19 +13,32 @@ interface ChatHeaderProps {
   chatTheme: ChatTheme;
   onOpenColorPicker: (colorType: keyof ChatTheme) => void;
   toggleMute: (clientId: string) => void;
+  lastMessage?: any;
 }
 
 const ChatHeader: React.FC<ChatHeaderProps> = ({ 
   client, 
   chatTheme, 
   onOpenColorPicker,
-  toggleMute
+  toggleMute,
+  lastMessage
 }) => {
   const [showProfileModal, setShowProfileModal] = useState(false);
-  const isUnknownClient = client?.name?.startsWith('Unknown');
+  const [showUnsavedModal, setShowUnsavedModal] = useState(false);
+  
+  // Determine if this is an unsaved contact (phone number)
+  const isUnsavedContact = client?.id?.startsWith('+') || false;
+  
+  // Get phone number for unknown clients
+  const phoneNumber = isUnsavedContact ? client?.id : (
+    lastMessage?.direction === 'inbound' ? 
+      (lastMessage?.from_number || lastMessage?.metadata?.from) : 
+      (lastMessage?.to_number || lastMessage?.metadata?.to)
+  );
 
-  const headerTitle = isUnknownClient ? client?.phone : client?.name;
-  const headerSubtitle = !isUnknownClient && client?.phone;
+  // For unknown clients, use phone number as the title
+  const headerTitle = isUnsavedContact ? phoneNumber : (client?.name || 'Unknown');
+  const headerSubtitle = isUnsavedContact ? null : client?.phone;
 
   return (
     <SafeAreaView style={[styles.header, { backgroundColor: chatTheme.headerBackground || '#000000' }]}>
@@ -37,11 +51,17 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
         
         <TouchableOpacity 
           style={styles.headerTextContainer}
-          onPress={() => client && setShowProfileModal(true)}
+          onPress={() => {
+            if (isUnsavedContact) {
+              setShowUnsavedModal(true);
+            } else if (client && !isUnsavedContact) {
+              setShowProfileModal(true);
+            }
+          }}
         >
           <Text style={styles.headerTitle}>{headerTitle}</Text>
           {headerSubtitle && (
-            <Text style={styles.headerSubtitle}>{client.phone}</Text>
+            <Text style={styles.headerSubtitle}>{headerSubtitle}</Text>
           )}
         </TouchableOpacity>
 
@@ -52,14 +72,26 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
         />
       </View>
 
-      <ProfileModal 
-        visible={showProfileModal}
-        onDismiss={() => setShowProfileModal(false)}
-        client={client}
-        chatTheme={chatTheme}
-        onOpenColorPicker={onOpenColorPicker}
-        onToggleMute={toggleMute}
-      />
+      {/* Only show profile modal for saved clients */}
+      {client && !isUnsavedContact && (
+        <ProfileModal 
+          visible={showProfileModal}
+          onDismiss={() => setShowProfileModal(false)}
+          client={client}
+          chatTheme={chatTheme}
+          onOpenColorPicker={onOpenColorPicker}
+          onToggleMute={toggleMute}
+        />
+      )}
+
+      {/* Show unsaved contact modal for phone numbers */}
+      {phoneNumber && (isUnsavedContact || !client) && (
+        <UnsavedContactModal
+          visible={showUnsavedModal}
+          onDismiss={() => setShowUnsavedModal(false)}
+          phoneNumber={phoneNumber}
+        />
+      )}
     </SafeAreaView>
   );
 };

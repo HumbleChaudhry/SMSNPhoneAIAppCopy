@@ -1,13 +1,14 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
 import { Text, IconButton, Button } from 'react-native-paper';
 import { TextInput } from 'react-native-paper';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { supabase } from '../../lib/supabase';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 
 export default function NewClientScreen() {
+  const params = useLocalSearchParams<{ phone?: string }>();
   const { company } = useCompanyStore();
   const [formData, setFormData] = useState({
     name: '',
@@ -21,6 +22,12 @@ export default function NewClientScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [activeField, setActiveField] = useState('');
+
+  useEffect(() => {
+    if (params.phone) {
+      setFormData(prev => ({ ...prev, phone: params.phone || '' }));
+    }
+  }, [params.phone]);
 
   const handleSubmit = async () => {
     if (!formData.name || !formData.phone) {
