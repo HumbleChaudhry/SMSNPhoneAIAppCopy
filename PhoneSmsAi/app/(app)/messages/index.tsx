@@ -74,129 +74,51 @@ export default function MessagesScreen() {
 
   const conversations = useMemo(() => {
     if (!messages.length || !company?.id || !company?.twilio_phone_number) {
-      console.log('Early return due to:', {
-        messagesLength: messages.length,
-        companyId: company?.id,
-        twilio_number: company?.twilio_phone_number
-      });
       return [] as Conversation[];
     }
 
-    console.log('Starting message grouping with:', {
-      totalMessages: messages.length,
-      companyId: company.id,
-      twilio_number: company.twilio_phone_number,
-      sampleMessages: messages.slice(0, 2).map(m => ({
-        id: m.id,
-        direction: m.direction,
-        from_number: m.from_number || m.metadata?.from,
-        to_number: m.to_number || m.metadata?.to
-      }))
-    });
+    return messages.reduce((acc: Conversation[], msg) => {
+      const fromNumber = String(msg.from_number || msg.metadata?.from || '');
+      const toNumber = String(msg.to_number || msg.metadata?.to || '');
+      
+      // Skip if missing required data
+      if (!fromNumber || !toNumber) return acc;
 
-    const clientMap = new Map(clients.map(c => [c.phone, c]));
-    
-    // First group messages by the non-company phone number
-    const messageGroups = messages.reduce((acc, msg) => {
-      // For inbound messages: 'from_number' is the client/unknown number, 'to_number' is our Twilio number
-      // For outbound messages: 'to_number' is the client/unknown number, 'from_number' is our Twilio number
-      const fromNumber = msg.from_number || msg.metadata?.from;
-      const toNumber = msg.to_number || msg.metadata?.to;
-      
-      // Get the non-company phone number
-      let contactNumber = msg.direction === 'inbound' ? fromNumber : toNumber;
-      
       // Verify this message involves our Twilio number
       const twilioNumber = msg.direction === 'inbound' ? toNumber : fromNumber;
-      if (twilioNumber !== company.twilio_phone_number) {
-        console.log('Skipping message - wrong Twilio number:', {
-          id: msg.id,
-          direction: msg.direction,
-          from_number: fromNumber,
-          to_number: toNumber,
-          twilioNumber,
-          companyTwilioNumber: company.twilio_phone_number
-        });
-        return acc;
-      }
+      if (twilioNumber !== company.twilio_phone_number) return acc;
 
-      // Normalize the contact's phone number
-      if (contactNumber) {
-        // Remove any non-digit characters
-        contactNumber = contactNumber.replace(/\D/g, '');
-        // Ensure it starts with a plus if it's a valid number
-        if (contactNumber.length >= 10) {
-          contactNumber = contactNumber.startsWith('+') ? contactNumber : `+${contactNumber}`;
-        }
-      }
-
-      if (!contactNumber) {
-        console.log('Skipping message - no contact number:', {
-          id: msg.id,
-          direction: msg.direction,
-          from_number: fromNumber,
-          to_number: toNumber
-        });
-        return acc;
-      }
-
-      if (!acc[contactNumber]) {
-        acc[contactNumber] = [];
-      }
-      acc[contactNumber].push(msg);
-      return acc;
-    }, {} as Record<string, Message[]>);
-
-    console.log('Message groups created:', {
-      totalGroups: Object.keys(messageGroups).length,
-      phoneNumbers: Object.keys(messageGroups),
-      sampleGroup: Object.entries(messageGroups)[0] ? {
-        phoneNumber: Object.keys(messageGroups)[0],
-        messageCount: (Object.values(messageGroups)[0] as Message[]).length,
-        sampleMessage: {
-          id: (Object.values(messageGroups)[0] as Message[])[0].id,
-          direction: (Object.values(messageGroups)[0] as Message[])[0].direction,
-          from_number: (Object.values(messageGroups)[0] as Message[])[0].from_number,
-          to_number: (Object.values(messageGroups)[0] as Message[])[0].to_number
-        }
-      } : 'No groups created'
-    });
-
-    // Type assertion to help TypeScript understand the structure
-    return (Object.entries(messageGroups) as [string, Message[]][])
-      .map(([phoneNumber, msgs]) => {
-        // Sort messages by date descending first to get the latest message
-        msgs.sort((a: Message, b: Message) => 
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-        );
-        
-        const lastMessage = msgs[0];
-        // Find client by phone number
-        const client = clientMap.get(phoneNumber);
-        
-        const conversation = {
+      // Get the client's phone number
+      const phoneNumber = msg.direction === 'inbound' ? fromNumber : toNumber;
+      
+      // Find existing conversation or create new one
+      let conversation = acc.find(c => c.phoneNumber === phoneNumber);
+      if (!conversation) {
+        const client = clients.find(c => c.phone === phoneNumber);
+        conversation = {
           phoneNumber,
-          lastMessage,
-          client: client || null,
+          lastMessage: msg,
+          client,
           clientId: client?.id || null,
-          unreadCount: msgs.filter((m: Message) => !m.read_at && m.direction === 'inbound').length,
-          lastReadAt: client?.last_read_at || null,
-          messages: msgs
-        } as Conversation;
+          unreadCount: 0,
+          lastReadAt: null,
+          messages: []
+        };
+        acc.push(conversation);
+      }
 
-        console.log('Created conversation:', {
-          phoneNumber,
-          hasClient: !!client,
-          messageCount: msgs.length,
-          lastMessageDate: lastMessage.created_at
-        });
-
-        return conversation;
-      })
-      .sort((a: Conversation, b: Conversation) => 
-        new Date(b.lastMessage.created_at).getTime() - 
-        new Date(a.lastMessage.created_at).getTime()
-      );
+      // Update conversation data
+      if (new Date(msg.created_at) > new Date(conversation.lastMessage.created_at)) {
+        conversation.lastMessage = msg;
+      }
+      conversation.messages.push(msg);
+      
+      return acc;
+    }, [])
+    .sort((a, b) => 
+      new Date(b.lastMessage.created_at).getTime() - 
+      new Date(a.lastMessage.created_at).getTime()
+    );
   }, [messages, clients, company?.id, company?.twilio_phone_number]);
 
   const filteredConversations = useMemo(() => {
@@ -285,20 +207,24 @@ export default function MessagesScreen() {
   
   // Make the handleNewMessage function 100% silent
   const handleNewMessage = (newMessage: any) => {
-    if (handlingRealtimeMessage) return;
+    if (!newMessage || !company?.id) return;
     
-    setHandlingRealtimeMessage(true);
+    const fromNumber = String(newMessage.from_number || newMessage.metadata?.from || '');
+    const toNumber = String(newMessage.to_number || newMessage.metadata?.to || '');
     
-    console.log('Handling new message from:', newMessage.client_id);
+    if (!fromNumber || !toNumber) return;
     
-    fetchMessages()
-      .then(() => {
-        // Don't show any notification, don't vibrate, don't toast
-        // Just silently update the messages
-      })
-      .finally(() => {
-        setHandlingRealtimeMessage(false);
-      });
+    const twilioNumber = newMessage.direction === 'inbound' ? toNumber : fromNumber;
+    if (twilioNumber !== company.twilio_phone_number) return;
+    
+    const phoneNumber = newMessage.direction === 'inbound' ? fromNumber : toNumber;
+    const client = clients.find(c => c.phone === phoneNumber);
+    
+    if (client) {
+      router.push(`/messages/${client.id}`);
+    } else {
+      router.push(`/messages/${phoneNumber}`);
+    }
   };
 
   const onRefresh = async () => {

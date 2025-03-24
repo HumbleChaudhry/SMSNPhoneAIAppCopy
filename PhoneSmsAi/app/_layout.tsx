@@ -18,6 +18,7 @@ import { Asset } from 'expo-asset';
 import * as Font from 'expo-font';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as SplashScreen from 'expo-splash-screen';
+import { useMessageStore } from '../src/stores/MessageStore';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -28,6 +29,7 @@ async function preloadFonts() {
   await Font.loadAsync(MaterialCommunityIcons.font);
 }
 
+
 export default function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
 
@@ -36,6 +38,13 @@ export default function RootLayout() {
       try {
         // Pre-load fonts and other assets
         await preloadFonts();
+        
+        // Set up the real-time message subscription
+        const unsubscribe = useMessageStore.getState().subscribeToMessages();
+        
+        // Preload all messages in the background
+        preloadMessages().catch(err => console.error('Background message preload error:', err));
+        
         // You can also preload images here if needed
       } catch (e) {
         console.warn(e);

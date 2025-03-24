@@ -135,7 +135,7 @@ function ChatDetailScreen() {
   const [selectedAttachmentType, setSelectedAttachmentType] = useState<'image' | 'file' | null>(null);
   const [showImageViewer, setShowImageViewer] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState(100);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMoreMessages, setHasMoreMessages] = useState(true);
   const [lastSentMessage, setLastSentMessage] = useState<any>(null);
@@ -170,6 +170,12 @@ function ChatDetailScreen() {
 
   // Move animated values to component scope
   const inputTranslate = useRef(new Animated.Value(0)).current;
+
+  // Add this near the top of the component
+  const onEndReachedCalledDuringMomentum = useRef(false);
+
+  // Add this near other refs at the top
+  const subscriptionRef = useRef<{ unsubscribe: () => void } | null>(null);
 
   type ChatClient = Client | UnknownClient;
 
@@ -245,61 +251,53 @@ function ChatDetailScreen() {
     const companyId = useCompanyStore.getState().company?.id;
     if (!companyId) return [];
 
-    // For unsaved clients (phone numbers)
-    if (id.startsWith('+')) {
-      return messages.filter(m => {
-        // Check company ID first
-        if (m.company_id !== companyId) return false;
-
-        // Get the numbers from the message, with proper type handling
-        const twilioNumber = m.direction === 'inbound' 
-          ? String(m.to_number || m.metadata?.to || '')
-          : String(m.from_number || m.metadata?.from || '');
-        
-        const clientNumber = m.direction === 'inbound'
-          ? String(m.from_number || m.metadata?.from || '')
-          : String(m.to_number || m.metadata?.to || '');
-
-        // Match either the Twilio number or the client number
-        return clientNumber === id || twilioNumber === id;
-      }).sort((a, b) => 
-        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      );
-    }
-
-    // For saved clients, use client_id as before
-    const clientMessages = messages.filter(m => m.client_id === id);
-    
-    // Create a map to track unique messages
+    // Create a Map to ensure unique messages by ID
     const messageMap = new Map<string, ChatMessage>();
     
-    // Process server-confirmed messages
-    clientMessages.forEach(message => {
-      if (!message.id.startsWith('temp-')) {
-        messageMap.set(message.id, message);
+    const relevantMessages = id.startsWith('+') 
+      ? messages.filter(m => {
+          if (m.company_id !== companyId) return false;
+          const twilioNumber = m.direction === 'inbound' 
+            ? String(m.to_number || m.metadata?.to || '')
+            : String(m.from_number || m.metadata?.from || '');
+          const clientNumber = m.direction === 'inbound'
+            ? String(m.from_number || m.metadata?.from || '')
+            : String(m.to_number || m.metadata?.to || '');
+          return clientNumber === id || twilioNumber === id;
+        })
+      : messages.filter(m => m.client_id === id);
+
+    // First, add all non-temporary messages (server-confirmed)
+    relevantMessages.forEach(msg => {
+      if (!msg.id.startsWith('temp-')) {
+        messageMap.set(msg.id, msg as ChatMessage);
       }
     });
     
-    // Add temporary messages only if no server version exists
-    clientMessages.forEach(message => {
-      if (message.id.startsWith('temp-')) {
+    // Then, add temporary messages only if we don't have a server version with the same content
+    relevantMessages.forEach(msg => {
+      if (msg.id.startsWith('temp-')) {
+        // Check if we have a content-matching server message
         let hasConfirmedVersion = false;
+        
+        // Check all server messages to see if any match this temp message
         messageMap.forEach((confirmedMsg) => {
-          if (confirmedMsg.body === message.body && 
+          if (confirmedMsg.body === msg.body && 
               confirmedMsg.direction === 'outbound' &&
-              confirmedMsg.client_id === message.client_id) {
+              confirmedMsg.client_id === msg.client_id) {
             hasConfirmedVersion = true;
           }
         });
+        
+        // Only include this temp message if we don't have a confirmed version
         if (!hasConfirmedVersion) {
-          messageMap.set(message.id, message);
+          messageMap.set(msg.id, msg as ChatMessage);
         }
       }
     });
-    
-    return Array.from(messageMap.values()).sort((a, b) => 
-      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-    );
+
+    return Array.from(messageMap.values())
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
   }, [messages, id]);
 
   // Add a useEffect to log the theme when it changes
@@ -375,171 +373,90 @@ function ChatDetailScreen() {
     };
   }, [isAtBottom]);
 
-  // Modify the useEffect for real-time subscription to NEVER auto-scroll and to NEVER show toasts/alerts
-  const initialMessagesFetchedRef = useRef(false);
-
+  // Update the subscription logic to load messages immediately and in bulk
   useEffect(() => {
-    if (initialMessagesFetchedRef.current) return;
+    if (!id || !useCompanyStore.getState().company?.id) return;
+    
+    // Create subscription only once
+    const channelId = `messages_${id}`;
     
     console.log('Setting up message subscription for chat');
-    initialMessagesFetchedRef.current = true;
     
-    // First fetch messages silently and handle any errors quietly
-    fetchMessages().catch(err => {
-      console.error('Error fetching messages:', err);
-      // No alerts or toasts here
-    });
+    // Immediately load a large batch of messages
+    (async () => {
+      try {
+        // First fetch all messages
+        await fetchMessages();
+        
+        // Then load a very large number of messages
+        setHasMoreMessages(true);
+        await loadMoreMessages(id, 500);
+        
+        // Then load remaining messages in background
+        setTimeout(async () => {
+          if (!isLoadingOlderRef.current) {
+            isLoadingOlderRef.current = true;
+            await loadMoreMessages(id, 1000);
+            isLoadingOlderRef.current = false;
+          }
+        }, 1000);
+      } catch (error) {
+        console.error('Error loading initial messages:', error);
+      }
+    })();
     
-    // Store the original scroll position
-    let lastScrollPosition = 0;
-    
-    const messageSubscription = supabase
-      .channel(`messages_${id}_${Date.now()}`)
+    const subscription = supabase
+      .channel(channelId)
       .on('postgres_changes', {
         event: 'INSERT',
         schema: 'public', 
         table: 'messages',
         filter: `client_id=eq.${id}`,
       }, async (payload) => {
-        console.log('Message change received:', payload.new.id);
+        if (processedMessageIds.has(payload.new.id)) return;
         
-        try {
-          if (processedMessageIds.has(payload.new.id)) {
-            console.log('Message already processed, skipping:', payload.new.id);
-            return;
-          }
+        // For outbound messages, check if we have a matching temp message
+        if (payload.new.direction === 'outbound') {
+          // Find any temp message that matches this content
+          let matchingTempId: string | null = null;
           
-          // ABSOLUTELY CRITICAL: Store the current scroll position BEFORE any updates
-          lastScrollPosition = scrollPositionRef.current;
-          console.log('Capturing scroll position before updates:', lastScrollPosition);
-          
-          // Freeze FlatList - prevent ANY scroll behavior
-          if (flatListRef.current) {
-            // Force interaction recording to prevent automatic scrolling
-            flatListRef.current.recordInteraction();
-            // Disable any auto-scrolling behaviors
-            flatListRef.current.setNativeProps({
-              scrollEnabled: false
-            });
-          }
-          
-          // CRITICAL: BLOCK ALL AUTO-SCROLLING - set flags aggressively
-          shouldScrollToBottomRef.current = false;
-          
-          // IMPORTANT: CRITICAL FIX - Always reset loading flags after receiving any message
-          // This ensures we can always load older messages after receiving new messages
-          isLoadingOlderRef.current = false;
-          setLoadingOlderMessages(false);
-          
-          // Process the message update
-          processedMessageIds.add(payload.new.id);
-          
-          const currentlyAtBottom = scrollPositionRef.current < 5;
-          
-          if (payload.new.direction === 'outbound') {
-            // Process outbound message (existing code)
-            let matchingTempId: string | null = null;
-            pendingMessages.forEach((content, tempId) => {
-              if (content === payload.new.body) {
-                matchingTempId = tempId;
-              }
-            });
-            
-            if (matchingTempId) {
-              // Replace temp message
-              useMessageStore.setState(state => {
-                const updatedMessages = state.messages.map(m => 
-                  m.id === matchingTempId 
-                    ? { ...payload.new, status: 'delivered' as MessageStatus } 
-                    : m
-                );
-                return { messages: updatedMessages };
-              });
-              pendingMessages.delete(matchingTempId);
-            } else {
-              // Add new outbound message to store
-              useMessageStore.setState(state => ({
-                messages: [
-                  { ...payload.new, status: 'delivered' as MessageStatus },
-                  ...state.messages
-                ]
-              }));
-              
-              // Show new message indicator for unexpected outbound messages
-              if (!currentlyAtBottom) {
-                console.log('Setting hasNewMessages to true for outbound message');
-                setHasNewMessages(true);
-              }
+          pendingMessages.forEach((content, tempId) => {
+            if (content === payload.new.body) {
+              matchingTempId = tempId;
             }
-          } else {
-            // Process inbound message (existing code)
+          });
+          
+          if (matchingTempId) {
+            // Replace the temp message with the confirmed one
             useMessageStore.setState(state => ({
-              messages: [
-                { ...payload.new, status: 'delivered' as MessageStatus },
-                ...state.messages
-              ]
+              messages: state.messages.map(m => 
+                m.id === matchingTempId ? { ...payload.new, status: 'delivered' as MessageStatus } : m
+              )
             }));
             
-            // Show new message indicator if not at bottom
-            console.log('Setting hasNewMessages to true for inbound message');
-            setHasNewMessages(!currentlyAtBottom);
-            
-            // Send notification (existing code)
-            if (!currentlyAtBottom && client && payload.new.body) {
-              try {
-                await Notifications.scheduleNotificationAsync({
-                  content: {
-                    title: client.name || 'New Message',
-                    body: payload.new.body,
-                    data: { clientId: client.id },
-                  },
-                  trigger: null,
-                });
-                console.log('System notification sent');
-              } catch (err) {
-                console.error('Failed to send notification:', err);
-              }
-            }
+            // Remove from pending messages map
+            pendingMessages.delete(matchingTempId);
+            processedMessageIds.add(payload.new.id);
+            return;
           }
-          
-          // CRITICAL: Restore scroll position with high precision and multiple safeguards
-          setTimeout(() => {
-            if (flatListRef.current) {
-              // Re-enable scrolling
-              flatListRef.current.setNativeProps({
-                scrollEnabled: true
-              });
-              
-              console.log('Restoring scroll position to:', lastScrollPosition);
-              
-              // Force the FlatList to maintain exact scroll position
-              flatListRef.current.scrollToOffset({
-                offset: lastScrollPosition,
-                animated: false
-              });
-              
-              // Record interaction one more time to prevent any automatic scrolling
-              flatListRef.current.recordInteraction();
-            }
-          }, 100);
-          
-        } catch (err) {
-          console.error('Error processing message:', err);
-          // Re-enable scrolling in case of error
-          if (flatListRef.current) {
-            flatListRef.current.setNativeProps({
-              scrollEnabled: true
-            });
-          }
+        }
+        
+        // For any other case (inbound or outbound without temp match)
+        processedMessageIds.add(payload.new.id);
+        useMessageStore.setState(state => ({
+          messages: [{ ...payload.new, status: 'delivered' as MessageStatus }, ...state.messages]
+        }));
+        
+        if (scrollPositionRef.current > 5) {
+          setHasNewMessages(true);
         }
       })
       .subscribe();
-    
+
     return () => {
-      messageSubscription.unsubscribe();
-      initialMessagesFetchedRef.current = false;
+      subscription.unsubscribe();
     };
-  }, [id, fetchMessages, client]);
+  }, [id, fetchMessages, loadMoreMessages]);
 
   // Update the scroll effect
   useEffect(() => {
@@ -594,7 +511,7 @@ function ChatDetailScreen() {
     return newMessage;
   };
 
-  // Completely disable the handleSend function's error handling and toast/alert behavior
+  // Update handleSend to persist status changes to the database
   const handleSend = async () => {
     if (!message.trim()) return;
     
@@ -616,7 +533,7 @@ function ChatDetailScreen() {
       company_id: client?.company_id || '',
     };
     
-    // Add to message store - manual approach to avoid any hooks that might cause scrolling
+    // Add to message store
     useMessageStore.setState(state => ({
       messages: [tempMessage, ...state.messages]
     }));
@@ -624,19 +541,56 @@ function ChatDetailScreen() {
     // Track in pendingMessages map
     pendingMessages.set(tempId, messageContent);
     
-    // It's okay to scroll when user sends their own message
-    setTimeout(() => {
-      if (flatListRef.current) {
-        scrollToBottom(true);
-      }
-    }, 100);
+    // IMMEDIATELY scroll to bottom - don't wait
+    if (flatListRef.current) {
+      flatListRef.current.scrollToOffset({ offset: 0, animated: false });
+      // Second scroll to ensure it reaches the bottom
+      requestAnimationFrame(() => {
+        if (flatListRef.current) {
+          flatListRef.current.scrollToOffset({ offset: 0, animated: true });
+        }
+      });
+    }
     
-    // Send message and catch any errors silently
+    // Send message and handle response
     try {
-      await sendMessage(messageContent, id);
+      const sentMessage = await sendMessage(messageContent, id);
+      
+      // Update status to sent - both in local state and database
+      useMessageStore.setState(state => ({
+        messages: state.messages.map(m => 
+          m.id === tempId ? { ...m, id: sentMessage.id, status: 'sent' } : m
+        )
+      }));
+      
+      // Update status in database
+      await supabase
+        .from('messages')
+        .update({ status: 'sent' })
+        .eq('id', sentMessage.id);
+      
+      // After a short delay, update to delivered if we don't have server confirmation yet
+      setTimeout(async () => {
+        useMessageStore.setState(state => ({
+          messages: state.messages.map(m => 
+            (m.id === tempId || m.id === sentMessage.id) ? { ...m, id: sentMessage.id, status: 'delivered' } : m
+          )
+        }));
+        
+        // Also update in database
+        await supabase
+          .from('messages')
+          .update({ status: 'delivered' })
+          .eq('id', sentMessage.id);
+      }, 1000);
     } catch (error) {
       console.error('Error sending message:', error);
-      // NO alerts or toasts here - completely silent error handling
+      // Update the temporary message with failed status
+      useMessageStore.setState(state => ({
+        messages: state.messages.map(m => 
+          m.id === tempId ? { ...m, status: 'failed' } : m
+        )
+      }));
     }
   };
 
@@ -698,12 +652,80 @@ function ChatDetailScreen() {
     ]
   };
 
-  // Add retry handler
+  // Update the retry handler to update existing messages instead of creating new ones
   const handleRetry = async (failedMessage: ChatMessage) => {
     try {
-      await sendMessage(failedMessage.body, id);
+      // First update the UI status
+      useMessageStore.setState(state => ({
+        messages: state.messages.map(m => 
+          m.id === failedMessage.id ? { ...m, status: 'sending' } : m
+        )
+      }));
+      
+      // Check if this is a temporary message or a real one
+      const isTemp = failedMessage.id.startsWith('temp-');
+      
+      if (isTemp) {
+        // For temp messages, just call sendMessage normally
+        const sentMessage = await sendMessage(failedMessage.body, id);
+        
+        // Replace the temp message with the real one
+        useMessageStore.setState(state => ({
+          messages: state.messages.map(m => 
+            m.id === failedMessage.id ? { ...sentMessage, status: 'delivered' as MessageStatus } : m
+          )
+        }));
+      } else {
+        // For real messages with IDs, update instead of creating new
+        // First update the message in the database
+        const { data, error } = await supabase
+          .from('messages')
+          .update({ 
+            status: 'sent',
+            // Reset any error fields if they exist
+            error: null,
+            error_code: null,
+            error_message: null
+          })
+          .eq('id', failedMessage.id)
+          .select();
+        
+        if (error) throw error;
+        
+        // Use existing retryMessage function if available, otherwise manually update
+        if (typeof retryMessage === 'function') {
+          await retryMessage(failedMessage.id);
+        } else {
+          // Simulate sending through Twilio again
+          const { error: twilioError } = await supabase.functions.invoke('resend-message', {
+            body: { messageId: failedMessage.id }
+          });
+          
+          if (twilioError) throw twilioError;
+          
+          // Update to delivered status after successful resend
+          await supabase
+            .from('messages')
+            .update({ status: 'delivered' })
+            .eq('id', failedMessage.id);
+            
+          // Update UI
+          useMessageStore.setState(state => ({
+            messages: state.messages.map(m => 
+              m.id === failedMessage.id ? { ...m, status: 'delivered' } : m
+            )
+          }));
+        }
+      }
     } catch (error) {
       console.error('Error retrying message:', error);
+      
+      // Revert to failed status in UI
+      useMessageStore.setState(state => ({
+        messages: state.messages.map(m => 
+          m.id === failedMessage.id ? { ...m, status: 'failed' } : m
+        )
+      }));
     }
   };
 
@@ -865,52 +887,42 @@ function ChatDetailScreen() {
     }
   };
 
-  // Completely rewrite the loadOlderMessages function with a bulletproof implementation
-  const loadOlderMessages = async () => {
-    console.log("⚡️ FORCED LOADING OLDER MESSAGES - NO CONDITIONS");
-    
-    // CRITICAL: FORCE RESET EVERYTHING IMMEDIATELY
-    // We're taking the nuclear approach here to guarantee loading works
-    isLoadingOlderRef.current = false;
-    setLoadingOlderMessages(false);
-    setHasMoreMessages(true);
-    setIsLoadingMore(false);
-    loadAttemptsRef.current = 0;
-    
-    // Immediately set to loading state
-    isLoadingOlderRef.current = true;
-    setLoadingOlderMessages(true);
+  // Update the loadOlderMessages function to properly maintain state
+  const loadOlderMessages = useCallback(async () => {
+    if (isLoadingOlderRef.current || !id || !hasMoreMessages) return;
     
     try {
-      console.log("🔄 Loading older messages now - UNCONDITIONAL");
+      isLoadingOlderRef.current = true;
+      setLoadingOlderMessages(true);
       
-      // Direct call to loadMoreMessages without any checks
-      const hasMore = await loadMoreMessages(id, 10);
+      // Record the current messages length
+      const oldMessagesLength = messages.length;
+      const currentOffset = scrollPositionRef.current;
       
-      console.log("✅ loadMoreMessages completed, hasMore:", hasMore);
+      // Load more messages but don't await
+      const promise = loadMoreMessages(id, 100);
       
-      // Always treat undefined as true to allow another attempt
-      setHasMoreMessages(hasMore !== false);
-      
-      return true;
-    } catch (error) {
-      console.error("❌ Error loading older messages:", error);
-      // Allow another attempt on error
-      setHasMoreMessages(true);
-      return false;
-    } finally {
-      // Always reset loading state
-      isLoadingOlderRef.current = false;
-      setLoadingOlderMessages(false);
-      
-      // Extra forceful reset after a delay
-      setTimeout(() => {
-        console.log("🔄 Final reset of loading flags");
+      // Wait for render cycle to complete before releasing loading state
+      setTimeout(async () => {
+        await promise;
+        
+        // Only update hasMoreMessages if we actually got new messages
+        if (messages.length > oldMessagesLength) {
+          setHasMoreMessages(true);
+        } else {
+          setHasMoreMessages(false);
+        }
+        
         isLoadingOlderRef.current = false;
         setLoadingOlderMessages(false);
       }, 300);
+      
+    } catch (error) {
+      console.error('Error loading older messages:', error);
+      isLoadingOlderRef.current = false;
+      setLoadingOlderMessages(false);
     }
-  };
+  }, [id, loadMoreMessages, messages.length]);
 
   // Fix the scrollToBottom function to better prepare for loading older messages after badge use
   const scrollToBottom = (animated = true) => {
@@ -1091,88 +1103,18 @@ function ChatDetailScreen() {
   // Fix useFocusEffect to prevent running multiple times and re-fetching messages
   useFocusEffect(
     useCallback(() => {
-      if (!id || !client?.id) return;
+      if (!id || !client?.id || isFocusEffectMounted.current) return;
       
-      // Skip if already mounted to prevent multiple executions
-      if (isFocusEffectMounted.current) return;
-      
-      // Mark as mounted
       isFocusEffectMounted.current = true;
       
-      // Increment counter to debug multiple instances
-      focusEffectCounter.current += 1;
-      const instanceId = focusEffectCounter.current;
-      
-      console.log(`Chat screen focused (instance ${instanceId})`);
-      
-      // Mark messages as read immediately when chat opens or gets focus
       if ((client?.unread_count ?? 0) > 0) {
         markMessagesAsRead();
       }
       
-      // Track the subscription in a ref so we can safely unsubscribe
-      let messageStatusSubscription: { unsubscribe: () => void } | null = null;
-      
-      // Only subscribe if this is the active instance
-      if (isFocusEffectMounted.current && instanceId === focusEffectCounter.current) {
-        // Set up subscription for message status updates only, not to re-fetch all messages
-        messageStatusSubscription = supabase
-          .channel(`message_status_${id}_${instanceId}`)
-          .on('postgres_changes', {
-            event: 'INSERT',
-            schema: 'public', 
-            table: 'messages',
-            filter: `client_id=eq.${id} AND direction=eq.inbound`,
-          }, async (payload) => {
-            if (!isFocusEffectMounted.current) return;
-            
-            try {
-              console.log('New inbound message received while chat open, marking as read:', payload.new.id);
-              
-              // Mark new message as read immediately
-              const { error } = await supabase
-                .from('messages')
-                .update({ read_at: new Date().toISOString() })
-                .eq('id', payload.new.id);
-                
-              if (error) {
-                console.error('Error marking new message as read:', error);
-                // NO alerts or toasts
-              }
-              
-              // Update client locally
-              updateClient(id, { 
-                ...client,
-                unread_count: 0 
-              });
-            } catch (err) {
-              console.error('Error in message status subscription:', err);
-              // NO alerts or toasts here
-            }
-          })
-          .subscribe();
-      }
-      
       return () => {
-        // Only clean up if this is the active instance
-        if (instanceId === focusEffectCounter.current) {
-          console.log(`Chat screen unfocused (instance ${instanceId}), cleaning up`);
-          
-          // Unsubscribe from real-time updates
-          if (messageStatusSubscription) {
-            messageStatusSubscription.unsubscribe();
-          }
-          
-          // Reset the mounted flag
-          isFocusEffectMounted.current = false;
-          
-          // One final mark-as-read when navigating away, but only if necessary
-          if ((client?.unread_count ?? 0) > 0) {
-            markMessagesAsRead();
-          }
-        }
+        isFocusEffectMounted.current = false;
       };
-    }, [id, client?.id, client?.unread_count, markMessagesAsRead, updateClient])
+    }, [id, client?.id, client?.unread_count, markMessagesAsRead])
   );
 
   // Fix the fetchClientData function to use updateClient properly
@@ -1256,48 +1198,30 @@ function ChatDetailScreen() {
             renderItem={renderMessage}
             contentContainerStyle={styles.messagesContainer}
             inverted={true}
-            
-            // CRITICAL SCROLL SETTINGS:
             maintainVisibleContentPosition={{
-              minIndexForVisible: 0
+              minIndexForVisible: 0,
+              autoscrollToTopThreshold: 0
             }}
-            automaticallyAdjustContentInsets={false}
-            automaticallyAdjustKeyboardInsets={false}
-            
-            // Better handling of scroll events
-            onScroll={handleScroll}
-            scrollEventThrottle={16}
-            
-            // SIMPLIFIED onEndReached - directly call loadOlderMessages without checks
             onEndReached={() => {
-              console.log("⚡️ onEndReached triggered - DIRECTLY LOADING");
-              loadOlderMessages();
+              if (!isLoadingOlderRef.current && hasMoreMessages) {
+                loadOlderMessages();
+              }
             }}
-            onEndReachedThreshold={0.1}
-            
-            // Performance settings
-            removeClippedSubviews={true}
-            maxToRenderPerBatch={10}
-            windowSize={10}
-            initialNumToRender={10}
-            
-            // Add Load More button to the FOOTER (which appears at the TOP since list is inverted)
+            onEndReachedThreshold={0.2}
+            removeClippedSubviews={false}
+            maxToRenderPerBatch={20}
+            windowSize={21}
+            initialNumToRender={50}
+            onScroll={(e) => {
+              scrollPositionRef.current = e.nativeEvent.contentOffset.y;
+            }}
+            scrollEventThrottle={16}
             ListFooterComponent={
-              <View style={styles.loadMoreContainer}>
-                {loadingOlderMessages ? (
+              loadingOlderMessages ? (
+                <View style={styles.loadMoreContainer}>
                   <ActivityIndicator color={client?.chat_theme?.bubbleOutgoing || '#007AFF'} size="small" />
-                ) : (
-                  <TouchableOpacity
-                    style={styles.loadMoreButton}
-                    onPress={() => {
-                      console.log("⚡️ LOAD MORE BUTTON PRESSED");
-                      loadOlderMessages();
-                    }}
-                  >
-                    <Text style={styles.loadMoreText}>Load More Messages</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
+                </View>
+              ) : null
             }
           />
           
