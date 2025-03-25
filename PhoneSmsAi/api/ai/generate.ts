@@ -1,72 +1,67 @@
 import { CloudAIService } from './cloudAI';
 import { MessageType, PROMPT_TEMPLATES } from '../../src/services/ai/messageTypes';
+import { VercelRequest, VercelResponse } from '@vercel/node';
 
+// Fixed configuration: Use Node.js runtime instead of Edge
 export const config = {
-  runtime: 'edge',
+  api: {
+    bodyParser: true,
+  },
 };
 
-export default async function handler(req: Request) {
+export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
-    return new Response('Method not allowed', { status: 405 });
+    return res.status(405).json({ error: 'Method not allowed' });
   }
 
   const aiService = new CloudAIService();
   
   try {
-    let { prompt, messageType, context, companyKnowledge } = await req.json();
+    const { prompt, messageType, context, companyKnowledge } = req.body;
     
     // Add safeguards for null or undefined context values
-    if (!context) {
-      context = {};
-    }
+    const safeContext = context || {};
     
     // Ensure companyKnowledge exists
-    if (!companyKnowledge) {
-      companyKnowledge = {
-        about: '',
-        services: [],
-        policies: '',
-        faqs: [],
-        tone: 'professional'
-      };
-    }
+    const safeCompanyKnowledge = companyKnowledge || {
+      about: '',
+      services: [],
+      policies: '',
+      faqs: [],
+      tone: 'professional'
+    };
     
     // If messageType is provided, use template, otherwise use raw prompt
     let finalPrompt = prompt;
-    if (messageType && context) {
+    if (messageType && safeContext) {
       const template = PROMPT_TEMPLATES[messageType as MessageType];
       if (!template) {
         throw new Error(`Invalid message type: ${messageType}`);
       }
-      finalPrompt = template(context);
+      finalPrompt = template(safeContext);
     }
 
     console.log('🤖 AI Request:', { 
       messageType, 
-      context,
+      context: safeContext,
       finalPrompt: finalPrompt.substring(0, 100) + '...'
     });
 
     const response = await aiService.generateResponse(finalPrompt, {
-      companyKnowledge,
-      messageHistory: context?.messageHistory || [],
-      clientTone: context?.clientTone || 'professional'
+      companyKnowledge: safeCompanyKnowledge,
+      messageHistory: safeContext?.messageHistory || [],
+      clientTone: safeContext?.clientTone || 'professional'
     });
     console.log('✅ AI Response:', { 
       response: response.response.substring(0, 100) + '...' 
     });
 
-    return new Response(JSON.stringify({ response }), {
-      headers: { 'Content-Type': 'application/json' },
-    });
-  } catch (error) {
+    return res.status(200).json({ response });
+  } catch (error: any) {
     console.error('❌ AI Error:', error);
-    return new Response(JSON.stringify({ 
+    return res.status(500).json({ 
       error: error instanceof Error ? error.message : 'Failed to generate response',
       needsHuman: true 
-    }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
     });
   }
 } 

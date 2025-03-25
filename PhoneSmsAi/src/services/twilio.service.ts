@@ -34,7 +34,7 @@ export const sendSMS = async (to: string, body: string) => {
       timestamp: new Date().toISOString()
     });
 
-    const response = await fetch(`${API_URL}/api/sms/send`, {
+    const response = await fetch(`${API_URL}/api/webhook/send-sms`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -43,7 +43,8 @@ export const sendSMS = async (to: string, body: string) => {
       body: JSON.stringify({
         to,
         body,
-        source: 'direct_send'
+        source: 'direct_send',
+        apiKey: process.env.EXPO_PUBLIC_TWILIO_API_KEY || 'default-key'
       }),
     });
 
@@ -77,6 +78,34 @@ export const sendSMS = async (to: string, body: string) => {
     };
   } catch (error) {
     console.error('Error sending SMS:', error);
+    throw error;
+  }
+};
+
+// Add testTwilioSetup function using fetch API instead of direct Twilio SDK
+export const testTwilioSetup = async (): Promise<boolean> => {
+  try {
+    // Test message content
+    const testMessage = `Test message from Phone SMS AI app: ${new Date().toLocaleTimeString()}`;
+    
+    // Use the test phone number from environment variables
+    const testPhone = process.env.EXPO_PUBLIC_TWILIO_TEST_PHONE_NUMBER;
+    
+    if (!testPhone) {
+      throw new Error('Test phone number not configured in environment variables');
+    }
+    
+    console.log('Testing Twilio setup with:', {
+      phone: testPhone,
+      message: testMessage
+    });
+    
+    // Use our sendSMS function which now uses the server-side API endpoint
+    const result = await sendSMS(testPhone, testMessage);
+    
+    return result && result.success;
+  } catch (error) {
+    console.error('Twilio setup test failed:', error);
     throw error;
   }
 }; 

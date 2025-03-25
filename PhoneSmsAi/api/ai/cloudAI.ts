@@ -1,10 +1,34 @@
 import { CompanyKnowledge } from '../src/types';
 import { MessageContext } from '../../src/services/ai/messageTypes';
+import { supabase } from '../../lib/supabase-api';
+import twilio from 'twilio';
+import { AIResponse } from './types';
 
-// Add interface for return type
-interface AIResponse {
-  response: string;
-  newTone?: string;
+interface CompanyContext {
+  companySettings: any;
+  services: Array<{
+    name: string;
+    description: string;
+    duration: number;
+    price: number;
+  }>;
+  availability: {
+    existingMeetings: Array<{
+      date: string;
+      time: string;
+      service: string;
+      duration: number;
+    }>;
+    unavailableDates: string[];
+    businessHours: {
+      [key: string]: {
+        open: string;
+        close: string;
+        is_closed: boolean;
+      };
+    };
+  };
+  relevantKnowledge?: any[];
 }
 
 export class CloudAIService {
@@ -53,28 +77,40 @@ export class CloudAIService {
       // Add safety checks for context structure
       if (!context) context = {};
       
-      const companyInfo = context.companyKnowledge || {};
+      // Fetch comprehensive company context including availability
+      const companyContext = await this.getCompanyContext(prompt, context.companyId);
       
-      // Add defensive handling for business_hours
-      let hours = null;
-      try {
-        if (companyInfo.business_hours) {
-          hours = JSON.parse(companyInfo.business_hours);
-        }
-      } catch (err) {
-        console.log('Error parsing business hours:', err);
-        hours = null;
-      }
-      
-      // Format business hours nicely with null check
-      const formattedHours = hours ? `
-Monday-Friday: ${hours.monday?.open || 'N/A'} - ${hours.monday?.close || 'N/A'}
-Saturday: ${hours.saturday?.open || 'N/A'} - ${hours.saturday?.close || 'N/A'}
-Sunday: ${hours.sunday?.closed ? 'Closed' : `${hours.sunday?.open || 'N/A'} - ${hours.sunday?.close || 'N/A'}`}
-` : 'Not specified';
-
-      const systemPrompt = `<system>You are texting like a human employee for ${companyInfo.name || 'a company'}. IMPORTANT: Act like you're texting from your phone, not a business AI.
+      const systemPrompt = `<system>You are texting like a human employee for ${companyContext?.companySettings?.name || 'a company'}. IMPORTANT: Act like you're texting from your phone, not a business AI.
 Here is the current tone we have selected: ${context.clientTone || 'professional'}. Change it if needed. 
+
+SCHEDULING AND AVAILABILITY CONTEXT:
+Available Services:
+${companyContext?.services?.map(s => `- ${s.name}: ${s.description} (${s.duration} mins, $${s.price})`).join('\n')}
+
+Business Hours:
+${Object.entries(companyContext?.availability?.businessHours || {}).map(([day, hours]) => 
+  `${day}: ${hours.is_closed ? 'Closed' : `${hours.open} - ${hours.close}`}`
+).join('\n')}
+
+Existing Appointments:
+${companyContext?.availability?.existingMeetings?.map(m => 
+  `- ${m.date} at ${m.time}: ${m.service} (${m.duration} mins)`
+).join('\n')}
+
+Unavailable Dates:
+${companyContext?.availability?.unavailableDates?.join(', ') || 'None specified'}
+
+SCHEDULING GUIDELINES:
+- Check if requested service exists in our service list
+- Verify if requested time falls within business hours
+- Check for conflicts with existing appointments
+- Consider service duration when checking availability
+- If requested time is unavailable, suggest nearest available slots
+- Collect all necessary information: service type, date, time
+- Confirm all details before finalizing booking
+
+${context.clientTone === 'professional' ? '- Keep responses formal and direct' : '- Text like you normally would with friends'}
+
 CRITICAL RULES:
 - NEVER prefix responses with tone labels like "Professional:" or "Casual:" or "Friendly:"
 - NO "Sent from" or taglines
@@ -94,7 +130,6 @@ CRITICAL RULES:
 - If someone asks "how's it going", just answer naturally
 - Don't try to sell unless they specifically ask
 - Don't mention the business unless they ask
-${context.clientTone === 'professional' ? '- Keep responses formal and direct' : '- Text like you normally would with friends'}
 - MOST IMPORTANT: Reply exactly like a human would in a text message
 - NO automated/AI-like responses
 - NEVER give business info unless specifically asked
@@ -156,27 +191,29 @@ ${context.messageHistory ? context.messageHistory.map((m: {direction: string, bo
 Use all of the information below as the knowledge base for the company:
 
 COMPANY INFO:
-${companyInfo.about || 'Not specified'}
-Email: ${companyInfo.email || 'Not specified'}
-Phone: ${companyInfo.phone || 'Not specified'}
+${companyContext?.companySettings?.about || 'Not specified'}
+Email: ${companyContext?.companySettings?.email || 'Not specified'}
+Phone: ${companyContext?.companySettings?.phone || 'Not specified'}
 
 SERVICES:
-${companyInfo.services?.join('\n') || 'Not specified'}
+${companyContext?.companySettings?.services?.join('\n') || 'Not specified'}
 
 CUSTOM INSTRUCTIONS:
-${companyInfo.customInstructions || 'Not specified'}
+${companyContext?.companySettings?.customInstructions || 'Not specified'}
 
 BUSINESS DETAILS:
-Hours: ${formattedHours}
-Service Areas: ${companyInfo.service_areas?.map((area: {name: string}) => area.name).join(', ') || 'Not specified'}
+Hours: ${Object.entries(companyContext?.availability?.businessHours || {}).map(([day, hours]) => 
+  `${day}: ${hours.is_closed ? 'Closed' : `${hours.open} - ${hours.close}`}`
+).join('\n')}
+Service Areas: ${companyContext?.companySettings?.service_areas?.map((area: {name: string}) => area.name).join(', ') || 'Not specified'}
 
 FAQS:
-${companyInfo.faqs?.map((faq: {question: string, answer: string}) => 
+${companyContext?.companySettings?.faqs?.map((faq: {question: string, answer: string}) => 
   `Q: ${faq.question}\nA: ${faq.answer}`
 ).join('\n\n') || ''}
 
 RELEVANT MATCHES FROM KNOWLEDGE BASE:
-${companyInfo.relevantChunks?.map((chunk: {chunk_text: string}) => chunk.chunk_text).join('\n') || 'No relevant matches found'}
+${companyContext?.relevantKnowledge?.map((chunk: {chunk_text: string}) => chunk.chunk_text).join('\n') || 'No relevant matches found'}
 
 Here is either what the client said, based on what was mentioned above, and in the message history, or it is 
 a template to write to the client. Respond or start a convo accordingly: ${prompt}</system>
@@ -187,7 +224,7 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
       console.log('Relevant chunks search:', {
         query: prompt,
         companyId: context.companyId,
-        chunks: companyInfo.relevantChunks
+        chunks: companyContext?.relevantKnowledge
       });
 
       const response = await fetch(
@@ -289,6 +326,16 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
   }
 
   private isTooSimilar(newResponse: string, lastResponse: string): boolean {
+    // Skip similarity check for scheduling responses
+    if (newResponse.toLowerCase().includes('appointment') || 
+        lastResponse.toLowerCase().includes('appointment') ||
+        newResponse.toLowerCase().includes('book') ||
+        lastResponse.toLowerCase().includes('book') ||
+        newResponse.toLowerCase().includes('schedule') ||
+        lastResponse.toLowerCase().includes('schedule')) {
+      return false;
+    }
+
     // Remove common phrases and normalize text
     const clean = (text: string) => text
       .toLowerCase()
@@ -298,7 +345,7 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
       .trim();
 
     const similarity = this.calculateSimilarity(clean(newResponse), clean(lastResponse));
-    return similarity > 0.3; // Lower threshold - require more uniqueness
+    return similarity > 0.6; // Increased threshold to be more lenient
   }
 
   private calculateSimilarity(str1: string, str2: string): number {
@@ -384,9 +431,99 @@ ${knowledge.customInstructions || ''}
     }
   }
 
-  private async getCompanyContext(prompt: string): Promise<string | null> {
-    // TODO: Implement company knowledge retrieval from Supabase
-    return null;
+  private async getCompanyContext(prompt: string, companyId: string): Promise<CompanyContext | null> {
+    try {
+      // Fetch company settings and AI knowledge
+      const { data: companySettings, error: settingsError } = await supabase
+        .from('company_settings')
+        .select('*')
+        .eq('company_id', companyId)
+        .single();
+
+      if (settingsError) {
+        console.error('Error fetching company settings:', settingsError);
+      }
+
+      // Fetch available services
+      const { data: services } = await supabase
+        .from('services')
+        .select('*')
+        .eq('company_id', companyId);
+
+      // Fetch existing appointments/meetings
+      const { data: meetings } = await supabase
+        .from('meetings')
+        .select('*')
+        .eq('company_id', companyId)
+        .gte('date', new Date().toISOString()); // Only future meetings
+
+      // Fetch unavailable dates
+      const { data: unavailableDates } = await supabase
+        .from('unavailable_dates')
+        .select('*')
+        .eq('company_id', companyId)
+        .gte('date', new Date().toISOString()); // Only future dates
+
+      // Fetch business hours
+      const { data: businessHours } = await supabase
+        .from('business_hours')
+        .select('*')
+        .eq('company_id', companyId);
+
+      // Format the data for AI consumption
+      const context: CompanyContext = {
+        companySettings: companySettings || {},
+        services: services?.map(s => ({
+          name: String(s.name),
+          description: String(s.description),
+          duration: Number(s.duration),
+          price: Number(s.price)
+        })) || [],
+        availability: {
+          existingMeetings: meetings?.map(m => ({
+            date: String(m.date),
+            time: String(m.time),
+            service: String(m.service),
+            duration: Number(m.duration)
+          })) || [],
+          unavailableDates: unavailableDates?.map(d => String(d.date)) || [],
+          businessHours: businessHours?.reduce((acc, curr) => {
+            acc[curr.day.toLowerCase()] = {
+              open: String(curr.open_time),
+              close: String(curr.close_time),
+              is_closed: Boolean(curr.is_closed)
+            };
+            return acc;
+          }, {} as Record<string, { open: string; close: string; is_closed: boolean; }>)
+        }
+      };
+
+      // Add semantic search for relevant knowledge chunks
+      if (prompt) {
+        try {
+          const { data: relevantKnowledge, error: searchError } = await supabase
+            .rpc('match_company_knowledge', {
+              query_embedding: prompt,
+              company_id: companyId,
+              match_threshold: 0.2,
+              match_count: 5
+            });
+
+          if (searchError) {
+            console.error('Error searching company knowledge:', searchError);
+          } else {
+            context.relevantKnowledge = relevantKnowledge || [];
+          }
+        } catch (error) {
+          console.error('Error executing knowledge search:', error);
+        }
+      }
+
+      return context;
+    } catch (error) {
+      console.error('Error fetching company context:', error);
+      return null;
+    }
   }
 
   private clean(text: string): string {
@@ -419,5 +556,39 @@ ${knowledge.customInstructions || ''}
     } catch (error) {
       console.error('Failed to log interaction:', error);
     }
+  }
+
+  // NEW: Add proper formatting for readability
+  private formatResponseForReadability(text: string): string {
+    // Fix spaces after punctuation
+    let formatted = text
+      .replace(/([.!?])([A-Za-z])/g, '$1 $2')
+      .replace(/,([A-Za-z])/g, ', $1')
+      .replace(/\s{2,}/g, ' '); // Replace multiple spaces with a single space
+      
+    // Fix run-together words by adding spaces between camelCase
+    formatted = formatted.replace(/([a-z])([A-Z])/g, '$1 $2');
+    
+    // Fix missing spaces between sentences
+    formatted = formatted.replace(/([.!?])([A-Z])/g, '$1 $2');
+    
+    // Ensure there's one space after colons
+    formatted = formatted.replace(/:\s*([A-Za-z])/g, ': $1');
+    
+    // Check for long words that might be run together
+    const words = formatted.split(' ');
+    let fixedWords = words.map(word => {
+      // If word is very long (likely multiple words run together)
+      if (word.length > 15 && !/^\S+@\S+\.\S+$/.test(word)) { // Skip emails
+        // Try to split at logical points
+        return word
+          .replace(/([a-z])([A-Z])/g, '$1 $2')
+          .replace(/([a-zA-Z])(\d)/g, '$1 $2')
+          .replace(/(\d)([a-zA-Z])/g, '$1 $2');
+      }
+      return word;
+    });
+    
+    return fixedWords.join(' ');
   }
 }

@@ -31,6 +31,15 @@ export interface MessageContext {
     color?: string;
   };
   last_run?: Date;
+  
+  // Additional company properties
+  companyName?: string;
+  companyPhone?: string;
+  companyEmail?: string;
+  companyAddress?: string;
+  businessHours?: string;
+  serviceAreas?: any[];
+  previousInteractions?: string[];
 }
 
 export const PROMPT_TEMPLATES = {
