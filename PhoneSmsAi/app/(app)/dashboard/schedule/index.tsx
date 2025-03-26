@@ -11,6 +11,7 @@ import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { useMeetingsStore } from '../../../../src/stores/MeetingsStore';
+import { getTimezoneForLocation, formatTimeForTimezone, convertToLocalTime } from '../../../../src/utils/countries';
 
 // Meeting type definition
 interface Meeting {
@@ -54,6 +55,11 @@ export default function ScheduleScreen() {
   const [view, setView] = useState<'day' | 'week' | 'month'>('day');
   const [calendarKey, setCalendarKey] = useState(1);
 
+  // Get company timezone once
+  const companyTimezone = useMemo(() => {
+    return getTimezoneForLocation(company?.city || '', company?.country || 'US');
+  }, [company?.city, company?.country]);
+
   // Filter meetings based on selected date and view
   const filteredMeetings = useMemo(() => {
     const startDate = startOfDay(selectedDate);
@@ -70,10 +76,13 @@ export default function ScheduleScreen() {
     }
 
     return meetings.filter(meeting => {
-      const meetingDate = new Date(meeting.meeting_time);
-      return meetingDate >= startDate && meetingDate < endDate;
+      if (!meeting.meeting_time) return false;
+      const meetingDate = convertToLocalTime(new Date(meeting.meeting_time), companyTimezone);
+      const localStartDate = convertToLocalTime(startDate, companyTimezone);
+      const localEndDate = convertToLocalTime(endDate, companyTimezone);
+      return meetingDate >= localStartDate && meetingDate < localEndDate;
     });
-  }, [meetings, selectedDate, view]);
+  }, [meetings, selectedDate, view, companyTimezone]);
 
   // Fetch meeting types
   const fetchMeetingTypes = useCallback(async () => {
@@ -186,7 +195,8 @@ export default function ScheduleScreen() {
       return null;
     }
     
-    const startTime = new Date(item.meeting_time);
+    // Convert UTC time to company's timezone
+    const startTime = convertToLocalTime(new Date(item.meeting_time), companyTimezone);
     const endTime = new Date(startTime.getTime() + (item.duration || 60) * 60000);
     
     return (
@@ -217,7 +227,7 @@ export default function ScheduleScreen() {
           <View style={styles.meetingDetailRow}>
             <MaterialCommunityIcons name="clock-outline" size={20} color="#666" />
             <Text style={styles.meetingDetailText}>
-              {format(startTime, 'h:mm a')}
+              {formatTimeForTimezone(startTime, companyTimezone)}
             </Text>
           </View>
           
@@ -239,7 +249,7 @@ export default function ScheduleScreen() {
         </View>
       </Pressable>
     );
-  }, []);
+  }, [companyTimezone]);
 
   // Render the week view
   const renderWeekView = () => {
@@ -343,21 +353,28 @@ export default function ScheduleScreen() {
     meetings.forEach(meeting => {
       if (!meeting || !meeting.meeting_time) return;
       
-      const date = new Date(meeting.meeting_time);
-      const dayKey = format(date, 'yyyy-MM-dd');
+      // Convert UTC time to company's timezone for grouping
+      const meetingDate = convertToLocalTime(new Date(meeting.meeting_time), companyTimezone);
+      const dateKey = format(meetingDate, 'yyyy-MM-dd');
       
-      if (!grouped[dayKey]) {
-        grouped[dayKey] = [];
+      if (!grouped[dateKey]) {
+        grouped[dateKey] = [];
       }
-      
-      grouped[dayKey].push(meeting);
+      grouped[dateKey].push(meeting);
     });
     
-    return Object.entries(grouped).map(([dateStr, dayMeetings]) => ({
-      date: new Date(dateStr),
-      meetings: dayMeetings,
-    }));
-  }, [meetings]);
+    // Sort by date and convert to array format
+    return Object.entries(grouped)
+      .map(([dateStr, meetings]) => ({
+        date: parseISO(dateStr),
+        meetings: meetings.sort((a, b) => {
+          const aTime = convertToLocalTime(new Date(a.meeting_time), companyTimezone).getTime();
+          const bTime = convertToLocalTime(new Date(b.meeting_time), companyTimezone).getTime();
+          return aTime - bTime;
+        })
+      }))
+      .sort((a, b) => a.date.getTime() - b.date.getTime());
+  }, [meetings, companyTimezone]);
 
   // Add a focus effect to check for data changes and refresh
   useFocusEffect(

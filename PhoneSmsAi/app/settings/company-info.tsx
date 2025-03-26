@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Text, TextInput, Button, IconButton, Portal, Dialog } from 'react-native-paper';
+import { Text, TextInput, Button, IconButton, Portal, Dialog, HelperText } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { supabase } from '../../lib/supabase';
 import { appColors } from '../../src/theme';
+import { countries } from '../../src/utils/countries'; // You'll need to create this
 
 export default function CompanyInfoScreen() {
   const router = useRouter();
@@ -14,6 +15,8 @@ export default function CompanyInfoScreen() {
     phone: company?.phone || '',
     email: company?.email || '',
     address: company?.address || '',
+    city: company?.city || '',
+    country: company?.country || 'US',
   });
   const [loading, setLoading] = useState(false);
   const [showSuccess, setShowSuccess] = useState(false);
@@ -21,6 +24,11 @@ export default function CompanyInfoScreen() {
 
   const handleSave = async () => {
     if (!company) return;
+    
+    if (!formData.city?.trim()) {
+      setError('City is required for proper timezone handling');
+      return;
+    }
     
     setLoading(true);
     try {
@@ -74,13 +82,35 @@ export default function CompanyInfoScreen() {
         />
 
         <TextInput
-          label="Address"
+          label="Street Address"
           value={formData.address}
           onChangeText={(text) => setFormData(prev => ({ ...prev, address: text }))}
           style={styles.input}
           mode="outlined"
           multiline
-          numberOfLines={3}
+          numberOfLines={2}
+        />
+
+        <TextInput
+          label="City"
+          value={formData.city}
+          onChangeText={(text) => setFormData(prev => ({ ...prev, city: text }))}
+          style={styles.input}
+          mode="outlined"
+          error={!!error && !formData.city?.trim()}
+        />
+        {!!error && !formData.city?.trim() && (
+          <HelperText type="error" visible={true}>
+            {error}
+          </HelperText>
+        )}
+
+        <TextInput
+          label="Country"
+          value={formData.country}
+          onChangeText={(text) => setFormData(prev => ({ ...prev, country: text }))}
+          style={styles.input}
+          mode="outlined"
         />
 
         <Button

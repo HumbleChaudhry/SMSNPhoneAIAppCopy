@@ -8,6 +8,7 @@ import { EmbeddingService } from '../../src/services/embeddings';
 import AISchedulingService from '../../src/services/AISchedulingService';
 import { createClient } from '@supabase/supabase-js';
 import { CloudAIService } from '../../api/ai/cloudAI';
+import { getTimezoneForLocation, convertToUTC } from '../../src/utils/countries';
 
 // Disable Vercel's automatic body parsing
 export const config = {
@@ -165,6 +166,20 @@ async function storeAppointment(clientId: string, companyId: string, message: st
     meetingTypeId = existingTypes.id;
   }
 
+  // Get company timezone
+  const { data: companyData } = await supabase
+    .from('companies')
+    .select('city, country')
+    .eq('id', companyId)
+    .single();
+
+  if (!companyData?.city) {
+    console.error('Company city not set, timezone handling may be incorrect');
+  }
+
+  const timezone = getTimezoneForLocation(companyData?.city || '', companyData?.country || 'US');
+  console.log(`Using timezone: ${timezone} for company in ${companyData?.city}, ${companyData?.country}`);
+
   // Calculate appointment date/time
   const today = new Date();
   const daysOfWeek = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -193,11 +208,22 @@ async function storeAppointment(clientId: string, companyId: string, message: st
   } else if (period === 'am' && hour === 12) {
     hourAdjusted = 0;
   }
+
+  // Create the appointment date in the company's timezone
+  const localDate = new Date(
+    targetDate.getFullYear(),
+    targetDate.getMonth(),
+    targetDate.getDate(),
+    hourAdjusted,
+    minute,
+    0,
+    0
+  );
+
+  // Convert to UTC for storage
+  const formattedDate = convertToUTC(localDate, timezone).toISOString();
   
-  targetDate.setHours(hourAdjusted, minute, 0, 0);
-  const formattedDate = targetDate.toISOString();
-  
-  console.log(`Calculated appointment date: ${formattedDate}`);
+  console.log(`Calculated appointment date: ${formattedDate} (local time: ${localDate.toLocaleString()} ${timezone})`);
   
   try {
     // Insert the meeting

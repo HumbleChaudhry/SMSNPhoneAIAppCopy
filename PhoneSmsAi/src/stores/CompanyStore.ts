@@ -30,6 +30,11 @@ export interface Company {
   archived_reason?: string;
   knowledge?: any;
   service_areas?: any[];
+  city: string;
+  country: string;
+  subscription_tier: string;
+  total_unread_count?: number;
+  twilio_phone_number?: string;
 }
 
 interface CompanyState {

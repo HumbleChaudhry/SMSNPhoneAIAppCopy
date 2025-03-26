@@ -13,10 +13,12 @@
     "@expo/vector-icons": "^14.0.4",
     "@openspacelabs/react-native-zoomable-view": "^2.3.1",
     "@react-native-async-storage/async-storage": "^2.1.2",
+    "@react-native-community/datetimepicker": "8.2.0",
     "@react-navigation/bottom-tabs": "^7.2.0",
     "@react-navigation/elements": "^2.2.5",
     "@react-navigation/native": "^7.0.14",
     "@supabase/supabase-js": "^2.48.1",
+    "@types/luxon": "^3.4.2",
     "date-fns": "^4.1.0",
     "expo": "^52.0.16",
     "expo-av": "~15.0.2",
@@ -27,6 +29,7 @@
     "expo-secure-store": "^14.0.1",
     "expo-splash-screen": "~0.29.7",
     "expo-status-bar": "~2.0.0",
+    "luxon": "^3.6.0",
     "next": "^15.1.7",
     "openai": "^4.85.1",
     "raw-body": "^3.0.0",
@@ -46,8 +49,7 @@
     "react-native-web": "~0.19.6",
     "react-native-zoomable-view": "^0.3.1",
     "twilio": "^5.4.3",
-    "zustand": "^4.5.0",
-    "@react-native-community/datetimepicker": "8.2.0"
+    "zustand": "^4.5.0"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
