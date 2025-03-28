@@ -92,15 +92,17 @@ ${Object.entries(companyContext?.availability?.businessHours || {}).map(([day, h
   `${day}: ${hours.is_closed ? 'Closed' : `${hours.open} - ${hours.close}`}`
 ).join('\n')}
 
-Existing Appointments:
+CURRENTLY SCHEDULED APPOINTMENTS (These are confirmed bookings in our calendar):
 ${companyContext?.availability?.existingMeetings?.map(m => 
-  `- ${m.date} at ${m.time}: ${m.service} (${m.duration} mins)`
+  `- ${m.date} at ${m.time}: ${m.service} (${m.duration} mins) - THIS SLOT IS TAKEN`
 ).join('\n')}
 
 Unavailable Dates:
 ${companyContext?.availability?.unavailableDates?.join(', ') || 'None specified'}
 
 SCHEDULING GUIDELINES:
+- IMPORTANT: Check the CURRENTLY SCHEDULED APPOINTMENTS list above to avoid double booking
+- If someone asks for a time that's already booked, let them know and suggest a different time
 - Check if requested service exists in our service list
 - Verify if requested time falls within business hours
 - Check for conflicts with existing appointments
@@ -228,7 +230,7 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
       });
 
       const response = await fetch(
-        "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2",
+        "https://api-inference.huggingface.co/models/meta-llama/Meta-Llama-3-8B-Instruct",
         {
           headers: { 
             "Authorization": `Bearer ${this.huggingfaceApiKey}`,
