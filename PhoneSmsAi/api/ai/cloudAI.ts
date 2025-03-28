@@ -2,7 +2,6 @@ import { CompanyKnowledge } from '../src/types';
 import { MessageContext } from '../../src/services/ai/messageTypes';
 import { supabase } from '../../lib/supabase-api';
 import twilio from 'twilio';
-import { AIResponse } from './types';
 
 interface CompanyContext {
   companySettings: any;
@@ -29,6 +28,13 @@ interface CompanyContext {
     };
   };
   relevantKnowledge?: any[];
+}
+
+interface AIResponse {
+  response: string;
+  intent?: 'scheduling' | 'needs_human' | 'auto';
+  messageType?: 'normal' | 'error';
+  newTone?: string;
 }
 
 export class CloudAIService {
@@ -80,17 +86,54 @@ export class CloudAIService {
       // Fetch comprehensive company context including availability
       const companyContext = await this.getCompanyContext(prompt, context.companyId);
       
+      // Parse the requested date/time from the prompt
+      const timeMatch = prompt.match(/(\d{1,2})(?::\d{2})?\s*(?:am|pm)/i);
+      const requestedTime = timeMatch ? timeMatch[0].toLowerCase() : null;
+      
+      // Check if "tomorrow" is mentioned and get the correct day
+      const isTomorrow = prompt.toLowerCase().includes('tomorrow');
+      const today = new Date();
+      const requestedDate = isTomorrow ? new Date(today.setDate(today.getDate() + 1)) : today;
+      const dayOfWeek = requestedDate.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
+
+      // Parse business hours from JSON string
+      const businessHoursData = companyContext?.companySettings?.business_hours ? 
+        JSON.parse(companyContext.companySettings.business_hours) : {};
+
+      // Get business hours for the requested day
+      const businessHours = businessHoursData[dayOfWeek];
+      
+      // Check for existing appointments at the requested time
+      const existingAppointments = companyContext?.availability?.existingMeetings?.filter(meeting => {
+        const meetingDate = new Date(meeting.date).toLocaleDateString();
+        const requestedDateStr = requestedDate.toLocaleDateString();
+        return meetingDate === requestedDateStr && meeting.time.toLowerCase() === requestedTime;
+      }) || [];
+      
+      console.log('Checking availability for:', {
+        dayOfWeek,
+        businessHours: businessHours ? 
+          businessHours.closed ? 'closed' : `${businessHours.open} - ${businessHours.close}` 
+          : 'not available',
+        requestedTime,
+        requestedDate: requestedDate.toLocaleDateString(),
+        existingAppointments,
+        isClosed: businessHours?.closed
+      });
+
       const systemPrompt = `<system>You are texting like a human employee for ${companyContext?.companySettings?.name || 'a company'}. IMPORTANT: Act like you're texting from your phone, not a business AI.
-Here is the current tone we have selected: ${context.clientTone || 'professional'}. Change it if needed. 
+Here is the current tone we have selected: ${context.clientTone || 'professional'}. Change it if needed.
+
+Today's date is ${today.toLocaleDateString()}.
 
 SCHEDULING AND AVAILABILITY CONTEXT:
 Available Services:
 ${companyContext?.services?.map(s => `- ${s.name}: ${s.description} (${s.duration} mins, $${s.price})`).join('\n')}
 
-Business Hours:
-${Object.entries(companyContext?.availability?.businessHours || {}).map(([day, hours]) => 
-  `${day}: ${hours.is_closed ? 'Closed' : `${hours.open} - ${hours.close}`}`
-).join('\n')}
+Business Hours for ${dayOfWeek}:
+${businessHours ? 
+  businessHours.closed ? 'We are closed' : `Open ${businessHours.open} - ${businessHours.close}` 
+  : 'Hours not available'}
 
 CURRENTLY SCHEDULED APPOINTMENTS (These are confirmed bookings in our calendar):
 ${companyContext?.availability?.existingMeetings?.map(m => 
@@ -238,19 +281,15 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
           },
           method: "POST",
           body: JSON.stringify({
-            inputs: systemPrompt,
+            inputs: `<s>[INST] ${systemPrompt} [/INST]`,
             parameters: {
-              max_new_tokens: 50,        // Shorter responses
-              temperature: 0.7,          // More focused
+              max_new_tokens: 150,
+              temperature: 0.7,
               top_p: 0.9,
               top_k: 40,
               do_sample: true,
               return_full_text: false,
-              stop: ["</assistant>", "<system>", "<|im_sep|", "<|endoftext|"],  // Stop weird tokens
-              presence_penalty: 0.6,      // Less aggressive penalties
-              frequency_penalty: 0.6,
-              repetition_penalty: 1.2,
-              seed: Date.now()
+              stop: ["</s>", "[/INST]", "[INST]", "<s>"]
             }
           })
         }
@@ -263,6 +302,8 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
       const responseText = await response.text();
       let result = JSON.parse(responseText);
       
+
+
       // Simpler response extraction
       const aiResponse = result[0].generated_text
         .split('<assistant>').pop()
@@ -277,6 +318,7 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
       const newTone = aiResponse.toLowerCase().includes('professional') ? 'professional' : 
                      aiResponse.toLowerCase().includes('casual') ? 'casual' : 'friendly';
       
+      // Clean up the response
       const cleanResponse = aiResponse
         .replace(/^(Casual|Professional|Friendly):\s*/i, '')
         .replace(/#\w+/g, '')
@@ -300,13 +342,7 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
         }
       }
 
-      // Add length check
-      if (cleanResponse.length > 160) {
-        console.log('Response too long, retrying:', cleanResponse);
-        throw new Error('Response too long');
-      }
-
-      // Add sanity check
+      // Remove length check and keep other validations
       if (cleanResponse.includes('<|') || cleanResponse.includes('endoftext')) {
         console.log('Invalid response format:', cleanResponse);
         throw new Error('Invalid response format');
@@ -314,6 +350,8 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
 
       return {
         response: cleanResponse,
+        intent: 'scheduling',
+        messageType: 'normal',
         newTone: newTone !== context.clientTone ? newTone : undefined
       };
 
@@ -323,7 +361,89 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
         console.log(`Retrying... (${retries} attempts left)`);
         return this.generateResponse(prompt, context, retries - 1);
       }
-      throw error;
+      
+      // For error cases, still use the AI model with a simplified prompt
+      const errorPrompt = `You are texting like a human employee. The customer asked: "${prompt}"
+
+IMPORTANT:
+- We're having technical issues checking the schedule
+- Ask what service they're interested in
+- Keep it casual and friendly
+- Don't mention any technical issues or AI
+- Don't use any tags or labels
+- Keep it natural like a human text
+- Keep responses under 160 characters
+- Don't repeat previous responses
+- Match the tone of previous messages
+- No special tokens or formatting
+
+Previous messages for context:
+${context.messageHistory ? context.messageHistory.map((m: {direction: string, body: string}) => 
+  `${m.direction === 'inbound' ? 'Client' : 'Assistant'}: ${m.body}`
+).join('\n') : 'No conversation history available.'}
+
+Customer message: ${prompt}`;
+
+      try {
+        const response = await fetch(
+          "https://api-inference.huggingface.co/models/meta-llama/Meta-Llama-3-8B-Instruct",
+          {
+            headers: { 
+              "Authorization": `Bearer ${this.huggingfaceApiKey}`,
+              "Content-Type": "application/json"
+            },
+            method: "POST",
+            body: JSON.stringify({
+              inputs: `<s>[INST] ${errorPrompt} [/INST]`,
+              parameters: {
+                max_new_tokens: 150,
+                temperature: 0.7,
+                top_p: 0.9,
+                top_k: 40,
+                do_sample: true,
+                return_full_text: false,
+                stop: ["</s>", "[/INST]", "[INST]", "<s>"]
+              }
+            })
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error(`Error response API error: ${response.status}`);
+        }
+
+        const responseText = await response.text();
+        let result = JSON.parse(responseText);
+        
+        let aiResponse = result[0].generated_text.trim();
+        aiResponse = aiResponse
+          .split('<system>').join('')
+          .split('</system>').join('')
+          .replace(/<assistant>|<\/assistant>|\[\/INST\]|\[INST\]|\[\/|\/\]|>|\[\/\]/g, '')
+          .trim();
+
+        // Apply the same validation checks to error responses
+        if (aiResponse.length > 160) {
+          throw new Error('Error response too long');
+        }
+
+        if (aiResponse.includes('<|') || aiResponse.includes('endoftext')) {
+          throw new Error('Invalid error response format');
+        }
+
+        const newTone = aiResponse.toLowerCase().includes('professional') ? 'professional' : 
+                       aiResponse.toLowerCase().includes('casual') ? 'casual' : 'friendly';
+
+        return {
+          response: aiResponse,
+          intent: 'scheduling',
+          messageType: 'normal',
+          newTone: newTone !== context.clientTone ? newTone : undefined
+        };
+      } catch (errorResponseError) {
+        console.error('Error generating error response:', errorResponseError);
+        throw error; // Throw the original error if we can't even generate an error response
+      }
     }
   }
 
@@ -440,7 +560,7 @@ ${knowledge.customInstructions || ''}
         .from('company_settings')
         .select('*')
         .eq('company_id', companyId)
-        .single();
+        .maybeSingle();
 
       if (settingsError) {
         console.error('Error fetching company settings:', settingsError);
@@ -505,7 +625,7 @@ ${knowledge.customInstructions || ''}
         try {
           const { data: relevantKnowledge, error: searchError } = await supabase
             .rpc('match_company_knowledge', {
-              query_embedding: prompt,
+              query_embedding: Array(1536).fill(0),  // Temporary fix for embedding API issues
               company_id: companyId,
               match_threshold: 0.2,
               match_count: 5
