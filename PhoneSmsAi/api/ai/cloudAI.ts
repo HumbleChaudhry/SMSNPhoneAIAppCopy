@@ -80,6 +80,13 @@ export class CloudAIService {
 
   async generateResponse(prompt: string, context: any, retries = 3): Promise<AIResponse> {
     try {
+      // Add attitude variations
+      const attitude = ['Quick heads-up:', 'Just so you know:', 'FYI:', 'Heads up!'];
+      const randomIntro = attitude[Math.floor(Math.random() * attitude.length)];
+      
+      // Add time diversity
+      const currentTime = new Date().toLocaleTimeString();
+      
       // Add safety checks for context structure
       if (!context) context = {};
       
@@ -90,15 +97,30 @@ export class CloudAIService {
       const timeMatch = prompt.match(/(\d{1,2})(?::\d{2})?\s*(?:am|pm)/i);
       const requestedTime = timeMatch ? timeMatch[0].toLowerCase() : null;
       
-      // Check if "tomorrow" is mentioned and get the correct day
-      const isTomorrow = prompt.toLowerCase().includes('tomorrow');
+      // Improved date handling
       const today = new Date();
-      const requestedDate = isTomorrow ? new Date(today.setDate(today.getDate() + 1)) : today;
+      const tomorrow = new Date(today);
+      tomorrow.setDate(today.getDate() + 1);
+      
+      // Check if "tomorrow" is mentioned
+      const isTomorrow = prompt.toLowerCase().includes('tomorrow');
+      const requestedDate = isTomorrow ? tomorrow : today;
+      
+      // Get day of week using proper date object
       const dayOfWeek = requestedDate.toLocaleDateString('en-US', { weekday: 'long' }).toLowerCase();
-
+      
       // Parse business hours from JSON string
-      const businessHoursData = companyContext?.companySettings?.business_hours ? 
-        JSON.parse(companyContext.companySettings.business_hours) : {};
+      let businessHoursData;
+      try {
+        const rawBusinessHours = companyContext?.companySettings?.business_hours;
+        console.log('Raw business hours from DB:', rawBusinessHours);
+        
+        businessHoursData = rawBusinessHours ? JSON.parse(rawBusinessHours) : {};
+        console.log('Parsed business hours:', businessHoursData);
+      } catch (error) {
+        console.error('Error parsing business hours:', error);
+        businessHoursData = {};
+      }
 
       // Get business hours for the requested day
       const businessHours = businessHoursData[dayOfWeek];
@@ -118,13 +140,14 @@ export class CloudAIService {
         requestedTime,
         requestedDate: requestedDate.toLocaleDateString(),
         existingAppointments,
-        isClosed: businessHours?.closed
+        isClosed: businessHours?.closed,
+        rawBusinessHours: companyContext?.companySettings?.business_hours
       });
 
       const systemPrompt = `<system>You are texting like a human employee for ${companyContext?.companySettings?.name || 'a company'}. IMPORTANT: Act like you're texting from your phone, not a business AI.
-Here is the current tone we have selected: ${context.clientTone || 'professional'}. Change it if needed.
 
-Today's date is ${today.toLocaleDateString()}.
+${randomIntro} Today's date is ${today.toLocaleDateString()}, it's ${today.toLocaleDateString('en-US', { weekday: 'long' })}.
+Here's the current time: ${currentTime} (don't reference this unless asked)
 
 SCHEDULING AND AVAILABILITY CONTEXT:
 Available Services:
@@ -133,7 +156,12 @@ ${companyContext?.services?.map(s => `- ${s.name}: ${s.description} (${s.duratio
 Business Hours for ${dayOfWeek}:
 ${businessHours ? 
   businessHours.closed ? 'We are closed' : `Open ${businessHours.open} - ${businessHours.close}` 
-  : 'Hours not available'}
+  : 'Open 9:00 - 17:00'} // Default to standard hours if not defined
+
+Full Business Hours:
+${Object.entries(businessHoursData).map(([day, hours]: [string, any]) => 
+  `${day.charAt(0).toUpperCase() + day.slice(1)}: ${hours.closed ? 'Closed' : `${hours.open} - ${hours.close}`}`
+).join('\n') || 'Monday-Friday: 9:00 - 17:00\nSaturday-Sunday: Closed'}
 
 CURRENTLY SCHEDULED APPOINTMENTS (These are confirmed bookings in our calendar):
 ${companyContext?.availability?.existingMeetings?.map(m => 
@@ -284,10 +312,11 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
             inputs: `<s>[INST] ${systemPrompt} [/INST]`,
             parameters: {
               max_new_tokens: 150,
-              temperature: 0.7,
+              temperature: 0.9,
               top_p: 0.9,
-              top_k: 40,
+              top_k: 50,
               do_sample: true,
+              repetition_penalty: 1.2,
               return_full_text: false,
               stop: ["</s>", "[/INST]", "[INST]", "<s>"]
             }
@@ -324,20 +353,26 @@ a template to write to the client. Respond or start a convo accordingly: ${promp
         .replace(/#\w+/g, '')
         .trim();
 
-      // Check ALL previous messages for similarity
+      // Enhanced similarity check against ALL previous messages
       if (context.messageHistory?.length) {
         const allPreviousMessages = context.messageHistory.map((m: {body: string}) => m.body);
+        const normalizedResponse = this.clean(cleanResponse);
+        
         for (const prevMsg of allPreviousMessages) {
-          if (this.isTooSimilar(cleanResponse, prevMsg)) {
-            console.log('Rejected Response:', {
+          const normalizedPrevMsg = this.clean(prevMsg);
+          const similarity = this.calculateSimilarity(normalizedResponse, normalizedPrevMsg);
+          
+          if (similarity > 0.6) {
+            console.log('Response too similar to previous message:', {
               new: cleanResponse,
               previous: prevMsg,
-              similarity: this.calculateSimilarity(
-                this.clean(cleanResponse),
-                this.clean(prevMsg)
-              )
+              similarity
             });
-            throw new Error('Response too similar to message history');
+            
+            if (retries > 0) {
+              console.log(`Retrying due to similarity... (${retries} attempts left)`);
+              return this.generateResponse(prompt, context, retries - 1);
+            }
           }
         }
       }
@@ -397,10 +432,11 @@ Customer message: ${prompt}`;
               inputs: `<s>[INST] ${errorPrompt} [/INST]`,
               parameters: {
                 max_new_tokens: 150,
-                temperature: 0.7,
+                temperature: 0.9,
                 top_p: 0.9,
-                top_k: 40,
+                top_k: 50,
                 do_sample: true,
+                repetition_penalty: 1.2,
                 return_full_text: false,
                 stop: ["</s>", "[/INST]", "[INST]", "<s>"]
               }
@@ -566,6 +602,13 @@ ${knowledge.customInstructions || ''}
         console.error('Error fetching company settings:', settingsError);
       }
 
+      // Get the raw company data for business hours
+      const { data: company } = await supabase
+        .from('companies')
+        .select('*')
+        .eq('id', companyId)
+        .single();
+
       // Fetch available services
       const { data: services } = await supabase
         .from('services')
@@ -579,22 +622,9 @@ ${knowledge.customInstructions || ''}
         .eq('company_id', companyId)
         .gte('date', new Date().toISOString()); // Only future meetings
 
-      // Fetch unavailable dates
-      const { data: unavailableDates } = await supabase
-        .from('unavailable_dates')
-        .select('*')
-        .eq('company_id', companyId)
-        .gte('date', new Date().toISOString()); // Only future dates
-
-      // Fetch business hours
-      const { data: businessHours } = await supabase
-        .from('business_hours')
-        .select('*')
-        .eq('company_id', companyId);
-
       // Format the data for AI consumption
       const context: CompanyContext = {
-        companySettings: companySettings || {},
+        companySettings: company || {}, // Use company data directly
         services: services?.map(s => ({
           name: String(s.name),
           description: String(s.description),
@@ -608,38 +638,10 @@ ${knowledge.customInstructions || ''}
             service: String(m.service),
             duration: Number(m.duration)
           })) || [],
-          unavailableDates: unavailableDates?.map(d => String(d.date)) || [],
-          businessHours: businessHours?.reduce((acc, curr) => {
-            acc[curr.day.toLowerCase()] = {
-              open: String(curr.open_time),
-              close: String(curr.close_time),
-              is_closed: Boolean(curr.is_closed)
-            };
-            return acc;
-          }, {} as Record<string, { open: string; close: string; is_closed: boolean; }>)
+          unavailableDates: [],
+          businessHours: {} // Will be populated in generateResponse
         }
       };
-
-      // Add semantic search for relevant knowledge chunks
-      if (prompt) {
-        try {
-          const { data: relevantKnowledge, error: searchError } = await supabase
-            .rpc('match_company_knowledge', {
-              query_embedding: Array(1536).fill(0),  // Temporary fix for embedding API issues
-              company_id: companyId,
-              match_threshold: 0.2,
-              match_count: 5
-            });
-
-          if (searchError) {
-            console.error('Error searching company knowledge:', searchError);
-          } else {
-            context.relevantKnowledge = relevantKnowledge || [];
-          }
-        } catch (error) {
-          console.error('Error executing knowledge search:', error);
-        }
-      }
 
       return context;
     } catch (error) {
@@ -648,12 +650,14 @@ ${knowledge.customInstructions || ''}
     }
   }
 
+  // Enhanced clean function for better normalization
   private clean(text: string): string {
     return text
       .toLowerCase()
       .replace(/hey there|how about you|looking forward|wrapping up|just|here at|good|thanks|doing|working|chillin|nm|hbu|whats up|how's it going/g, '')
       .replace(/[^\w\s]/g, '')
       .replace(/\s+/g, ' ')
+      .replace(/\d+/g, '') // Remove numbers for better comparison
       .trim();
   }
 

@@ -270,51 +270,36 @@ async function storeAppointment(clientId: string, companyId: string, message: st
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   console.log('=== INCOMING MESSAGE WEBHOOK ===');
 
-  // Get the raw body as a string
-  let rawBody: string;
   try {
-    rawBody = await getRawBody(req, { encoding: 'utf8' });
-  } catch (error) {
-    console.error('Error reading raw body:', error);
-    return res.status(500).json({ error: 'Internal server error' });
-  }
-  
-  console.log('Raw body:', rawBody);
+    // Get and parse the raw body
+    const rawBody = await getRawBody(req, { encoding: 'utf8' });
+    console.log('Raw body:', rawBody);
+    
+    const parsedBody = querystring.parse(rawBody) as unknown as TwilioWebhookBody;
+    console.log('Parsed body:', parsedBody);
 
-  // Parse the raw body into an object with proper typing
-  const parsedBody = querystring.parse(rawBody) as unknown as TwilioWebhookBody;
-  console.log('Parsed body:', parsedBody);
+    // Validate Twilio request
+    const twilioSignature = req.headers['x-twilio-signature'] as string;
+    const url = 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
+    const isValid = twilio.validateRequest(
+      process.env.TWILIO_AUTH_TOKEN!,
+      twilioSignature,
+      url,
+      { ...parsedBody }
+    );
 
-  // Validate that this is a genuine Twilio request
-  const twilioSignature = req.headers['x-twilio-signature'] as string;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  
-  // Make sure that this URL exactly matches what's in your Twilio console
-  const url = 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
+    if (!isValid) {
+      console.error('Invalid Twilio signature');
+      return res.status(401).json({ error: 'Invalid signature' });
+    }
 
-  // Convert parsedBody to a plain object (satisfies TS and ensures no prototype issues)
-  const params = { ...parsedBody };
-
-  const isValid = twilio.validateRequest(
-    authToken!,
-    twilioSignature,
-    url,
-    params
-  );
-
-  if (!isValid) {
-    console.error('Invalid Twilio signature');
-    return res.status(401).json({ error: 'Invalid signature' });
-  }
-
-  try {
     const { From: from, Body: body, MessageSid: messageId } = parsedBody;
     
     if (!from || !body || !messageId) {
       throw new Error('Missing required fields from Twilio webhook');
     }
 
-    // Check for duplicate first
+    // Check for duplicate message
     const { data: existingMessage } = await supabase
       .from('messages')
       .select('id')
@@ -328,7 +313,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Get or create client
     let clientData: ClientData;
-    
     const { data: existingClient } = await supabase
       .from('clients')
       .select('id, name, company_id')
@@ -338,7 +322,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (existingClient) {
       clientData = existingClient;
     } else {
-      // Create new client
       const { data: company } = await supabase
         .from('companies')
         .select('id')
@@ -368,7 +351,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       clientData = newClient;
     }
 
-    // Create message in database
+    // Store incoming message
     const { data: newMessage, error: messageError } = await supabase
       .from('messages')
       .insert({
@@ -387,53 +370,33 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       throw new Error('Failed to create message');
     }
 
-    // Get client preferences with a dedicated query focused just on preferences
-    const { data: clientPreferences, error: prefError } = await supabase
+    // Get client preferences
+    const { data: clientPreferences } = await supabase
       .from('clients')
       .select('preferences')
       .eq('id', clientData.id)
       .single();
 
-    // Log the preferences for debugging
-    console.log('Client preferences:', clientPreferences);
-
-    // Check if AI auto-response is explicitly disabled
-    // Default to enabled (true) if not set
     const aiAutoResponseEnabled = 
       clientPreferences?.preferences?.aiAutoResponseEnabled !== false;
 
-    // If AI auto-response is disabled, skip AI generation
     if (!aiAutoResponseEnabled) {
-      console.log(`AI auto-response disabled for client ${clientData.id}, skipping AI generation`);
-      
-      // Send acknowledgment and return
-      res.setHeader('Content-Type', 'text/xml');
-      res.send('<Response></Response>');
-      return;
+      console.log(`AI auto-response disabled for client ${clientData.id}`);
+      return res.status(200).send('<Response></Response>');
     }
 
-    // Continue with AI response generation
-    // Get company data with knowledge and address
-    const { data: company, error: companyError } = await supabase
+    // Get company data
+    const { data: company } = await supabase
       .from('companies')
       .select('*')
       .eq('id', clientData.company_id)
       .single();
 
-    // Debug logs
-    console.log('Company ID:', clientData.company_id);
-    console.log('Company Query Error:', companyError);
-    console.log('Company Data:', company);
-
     if (!company) {
       throw new Error(`Company not found for ID: ${clientData.company_id}`);
     }
 
-    // Create embedding service
-    const embeddingService = new EmbeddingService();
-    const relevantKnowledge = await embeddingService.similaritySearch(body, clientData.company_id);
-
-    // Get last 10 messages for context
+    // Get message history
     const { data: messageHistory } = await supabase
       .from('messages')
       .select('body, direction, created_at')
@@ -441,36 +404,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .order('created_at', { ascending: false })
       .limit(10);
 
-    // Map the data to match the expected MessageContext type
+    // Create context for AI
+    const embeddingService = new EmbeddingService();
+    const relevantKnowledge = await embeddingService.similaritySearch(body, clientData.company_id);
+
     const formattedMessageHistory = messageHistory?.map(m => ({
       body: m.body || '',
       direction: m.direction as 'inbound' | 'outbound',
       timestamp: new Date(m.created_at)
     })) || [];
 
-    // Analyze client's tone from their messages
     const clientMessages = messageHistory
       ?.map(m => m.body)
       .filter((msg): msg is string => !!msg)
       .join(' ') || '';
-
     const clientTone = analyzeClientTone(clientMessages);
 
-    // Create context with company info based on the actual CompanyKnowledge type
     const context: MessageContext = {
       clientId: clientData.id,
       clientName: clientData.name || 'Unknown',
       companyId: clientData.company_id,
-      
-      // Add company basic info at the top level of context
       companyName: company.name,
       companyPhone: company.phone,
       companyEmail: company.email,
       companyAddress: company.address,
       businessHours: company.business_hours,
       serviceAreas: company.service_areas || [],
-      
-      // CompanyKnowledge matching the defined interface
       companyKnowledge: {
         about: company.about || '',
         services: company.services || [],
@@ -487,150 +446,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       clientTone
     };
 
-    // Check if this might be a scheduling request using common keywords
-    if (body.toLowerCase().includes('schedule') || 
-        body.toLowerCase().includes('appointment') || 
-        body.toLowerCase().includes('meeting') ||
-        body.toLowerCase().includes('book')) {
-        
-      // First check if this is a scheduling request using pattern matching
-      const dayMatch = body.match(/\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i);
-      const timeMatch = body.match(/(\d{1,2})(:\d{2})?\s*(am|pm)/i);
-      
-      if (dayMatch && timeMatch) {
-        console.log('Direct scheduling pattern detected, attempting to store appointment');
-        const result = await storeAppointment(clientData.id, clientData.company_id, body);
-        
-        if (result.error) {
-          // If there's an error, let the AI handle the response
-          const aiService = new CloudAIService();
-          const errorContext = {
-            ...context,
-            schedulingError: result.error,
-            requestedService: result.requestedService
-          };
-          const aiResult = await aiService.generateResponse(body, errorContext);
-          
-          if (aiResult) {
-            const twilioClient = twilio(
-              process.env.TWILIO_ACCOUNT_SID,
-              process.env.TWILIO_AUTH_TOKEN
-            );
-
-            await twilioClient.messages.create({
-              body: aiResult.response,
-              from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-              to: from
-            });
-          }
-        } else if (result.shouldSendConfirmation) {
-          // Format the confirmation details
-          const dayFormatted = dayMatch[0].charAt(0).toUpperCase() + dayMatch[0].slice(1).toLowerCase();
-          const timeFormatted = `${timeMatch[1]}${timeMatch[2] || ''} ${timeMatch[3].toUpperCase()}`;
-          
-          // Create a simple confirmation message
-          const confirmationMessage = `Perfect! I've booked your ${result.service} appointment for ${dayFormatted} at ${timeFormatted}. We look forward to seeing you then!`;
-          
-          // Store and send the confirmation message
-          const { data: messageData } = await supabase
-            .from('messages')
-            .insert({
-              body: confirmationMessage,
-              from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-              to_number: from,
-              direction: 'outbound',
-              status: 'pending',
-              client_id: clientData.id,
-              company_id: clientData.company_id,
-              is_ai_response: true
-            })
-            .select('id')
-            .single();
-          
-          const twilioClient = twilio(
-            process.env.TWILIO_ACCOUNT_SID,
-            process.env.TWILIO_AUTH_TOKEN
-          );
-
-          const twilioResponse = await twilioClient.messages.create({
-            body: confirmationMessage,
-            from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-            to: from,
-            statusCallback: 'https://phone-sms-ai.vercel.app/api/webhook/message-status'
-          });
-
-          console.log(`⚡ Twilio message sent: ${twilioResponse.sid}`);
-          console.log('Response body:', confirmationMessage);
-          
-          if (messageData?.id) {
-            await supabase
-              .from('messages')
-              .update({ 
-                status: 'sent',
-                message_id: twilioResponse.sid 
-              })
-              .eq('id', messageData.id);
-          }
-        }
-
-        // Send acknowledgment and return early since we've handled the response
-        res.setHeader('Content-Type', 'text/xml');
-        res.send('<Response></Response>');
-        return;
-      }
-      
-      // Continue with AI scheduling detection and response generation
-      try {
-        console.log('=== SCHEDULING DETECTION ===');
-        
-        const scheduleCheckResponse = await fetch(
-          "https://api-inference.huggingface.co/models/mistralai/Mistral-7B-Instruct-v0.2",
-          {
-            headers: { 
-              "Authorization": `Bearer ${process.env.EXPO_PUBLIC_HUGGINGFACE_API_KEY}`,
-              "Content-Type": "application/json"
-            },
-            method: "POST",
-            body: JSON.stringify({
-              inputs: `<system>Determine if this message is requesting to schedule a meeting or appointment. Answer ONLY with "yes" or "no".\nMessage: ${body}</system>\n<assistant>`,
-              parameters: {
-                max_new_tokens: 5,
-                temperature: 0.1,
-                return_full_text: false,
-                stop: ["</assistant>"]
-              }
-            })
-          }
-        );
-
-        const result = await scheduleCheckResponse.json();
-        const answer = result[0]?.generated_text
-          .split('<assistant>').pop()
-          ?.split('</assistant>')[0]
-          ?.trim().toLowerCase();
-          
-        console.log("Scheduling detection result:", answer);
-        
-        const isScheduling = answer === 'yes';
-        
-        if (isScheduling && !dayMatch && !timeMatch) {
-          // Only call storeAppointment here if we didn't already detect day/time pattern
-          console.log('AI scheduling detection confirmed, but no day/time pattern found');
-          await storeAppointment(clientData.id, clientData.company_id, body);
-        }
-      } catch (error) {
-        console.error("Error during scheduling detection:", error);
-        // Continue with normal AI flow if scheduling detection fails
-      }
-    }
-
-    // Create AI service and generate response
+    // Generate AI response
     const aiService = new CloudAIService();
     const aiResult = await aiService.generateResponse(body, context);
 
     if (aiResult) {
-      // Store and send AI response
-      await supabase
+      // Store AI response
+      const { data: responseMessage } = await supabase
         .from('messages')
         .insert({
           body: aiResult.response,
@@ -641,51 +463,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           client_id: clientData.id,
           company_id: clientData.company_id,
           is_ai_response: true
-        });
+        })
+        .select('id')
+        .single();
 
-      // Send via Twilio
+      // Update company tone if changed
+      if (aiResult.newTone && aiResult.newTone !== company.knowledge?.tone) {
+        await supabase
+          .from('companies')
+          .update({ 
+            knowledge: {
+              ...company.knowledge,
+              tone: aiResult.newTone
+            }
+          })
+          .eq('id', clientData.company_id);
+      }
+
+      // Send response via Twilio
       const twilioClient = twilio(
         process.env.TWILIO_ACCOUNT_SID,
         process.env.TWILIO_AUTH_TOKEN
       );
 
-      // Update tone if it changed
-      if (aiResult.newTone) {
-        await supabase
-          .from('companies')
-          .update({ 
-            knowledge: {
-              ...company,
-              tone: aiResult.newTone
-            }
-          })
-          .eq('id', context.companyId);
-      }
-
-      // Add a delay before sending to prevent rapid messaging issues
+      // Add small delay to prevent rate limiting
       await new Promise(resolve => setTimeout(resolve, 1000));
 
-      // Send the response
       const twilioResponse = await twilioClient.messages.create({
         body: aiResult.response,
         from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-        to: from
+        to: from,
+        statusCallback: 'https://phone-sms-ai.vercel.app/api/webhook/message-status'
       });
 
-      console.log(`Twilio message sent: ${twilioResponse.body}, ${twilioResponse.sid}`);
-
-      // Update message status after successful send
-      await supabase
-        .from('messages')
-        .update({ status: 'sent' })
-        .eq('id', newMessage.id);
-
+      // Update message status
+      if (responseMessage?.id) {
+        await supabase
+          .from('messages')
+          .update({ 
+            status: 'sent',
+            message_id: twilioResponse.sid 
+          })
+          .eq('id', responseMessage.id);
+      }
     }
 
-    // Send acknowledgment
     res.setHeader('Content-Type', 'text/xml');
     res.send('<Response></Response>');
-  } catch (error: any) { // Type the error as 'any' to allow accessing message property
+  } catch (error: any) {
     console.error('Webhook Error:', error);
     res.status(500).json({ error: error.message || 'Unknown error occurred' });
   }
