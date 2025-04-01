@@ -268,7 +268,8 @@ async function storeAppointment(clientId: string, companyId: string, message: st
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  console.log('=== INCOMING MESSAGE WEBHOOK ===');
+  console.log('=== INCOMING MESSAGE WEBHOOK START ===');
+  console.log('Request headers:', req.headers);
 
   try {
     // Get and parse the raw body
@@ -281,6 +282,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Validate Twilio request
     const twilioSignature = req.headers['x-twilio-signature'] as string;
     const url = 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
+    console.log('Validating Twilio request:', { twilioSignature, url });
+    
     const isValid = twilio.validateRequest(
       process.env.TWILIO_AUTH_TOKEN!,
       twilioSignature,
@@ -292,14 +295,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       console.error('Invalid Twilio signature');
       return res.status(401).json({ error: 'Invalid signature' });
     }
+    console.log('✅ Twilio signature validated');
 
     const { From: from, Body: body, MessageSid: messageId } = parsedBody;
+    console.log('Extracted message details:', { from, messageId, bodyLength: body?.length });
     
     if (!from || !body || !messageId) {
       throw new Error('Missing required fields from Twilio webhook');
     }
 
     // Check for duplicate message
+    console.log('Checking for duplicate message:', messageId);
     const { data: existingMessage } = await supabase
       .from('messages')
       .select('id')
@@ -307,11 +313,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (existingMessage) {
-      console.log('Duplicate message received, skipping');
+      console.log('Duplicate message received, skipping:', messageId);
       return res.status(200).send('<Response></Response>');
     }
+    console.log('✅ No duplicate message found');
 
     // Get or create client
+    console.log('Looking up client by phone:', from);
     let clientData: ClientData;
     const { data: existingClient } = await supabase
       .from('clients')
@@ -320,8 +328,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (existingClient) {
+      console.log('Found existing client:', existingClient);
       clientData = existingClient;
     } else {
+      console.log('Creating new client...');
       const { data: company } = await supabase
         .from('companies')
         .select('id')
@@ -345,13 +355,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .single();
 
       if (createError || !newClient) {
+        console.error('Failed to create client:', createError);
         throw new Error('Failed to create client');
       }
 
+      console.log('✅ Created new client:', newClient);
       clientData = newClient;
     }
 
     // Store incoming message
+    console.log('Storing incoming message...');
     const { data: newMessage, error: messageError } = await supabase
       .from('messages')
       .insert({
@@ -367,10 +380,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (messageError || !newMessage) {
+      console.error('Failed to create message:', messageError);
       throw new Error('Failed to create message');
     }
+    console.log('✅ Stored incoming message:', newMessage);
 
     // Get client preferences
+    console.log('Fetching client preferences...');
     const { data: clientPreferences } = await supabase
       .from('clients')
       .select('preferences')
@@ -379,6 +395,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const aiAutoResponseEnabled = 
       clientPreferences?.preferences?.aiAutoResponseEnabled !== false;
+    console.log('AI auto-response enabled:', aiAutoResponseEnabled);
 
     if (!aiAutoResponseEnabled) {
       console.log(`AI auto-response disabled for client ${clientData.id}`);
@@ -386,6 +403,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Get company data
+    console.log('Fetching company data...');
     const { data: company } = await supabase
       .from('companies')
       .select('*')
@@ -393,10 +411,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (!company) {
+      console.error('Company not found:', clientData.company_id);
       throw new Error(`Company not found for ID: ${clientData.company_id}`);
     }
+    console.log('✅ Found company:', { id: company.id, name: company.name });
 
     // Get message history
+    console.log('Fetching message history...');
     const { data: messageHistory } = await supabase
       .from('messages')
       .select('body, direction, created_at')
@@ -404,9 +425,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .order('created_at', { ascending: false })
       .limit(10);
 
+    console.log('Message history count:', messageHistory?.length);
+
     // Create context for AI
+    console.log('Creating AI context...');
     const embeddingService = new EmbeddingService();
+    console.log('Performing similarity search...');
     const relevantKnowledge = await embeddingService.similaritySearch(body, clientData.company_id);
+    console.log('Found relevant matches:', relevantKnowledge?.length);
 
     const formattedMessageHistory = messageHistory?.map(m => ({
       body: m.body || '',
@@ -419,6 +445,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .filter((msg): msg is string => !!msg)
       .join(' ') || '';
     const clientTone = analyzeClientTone(clientMessages);
+    console.log('Analyzed client tone:', clientTone);
 
     const context: MessageContext = {
       clientId: clientData.id,
@@ -447,12 +474,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     };
 
     // Generate AI response
+    console.log('Generating AI response...');
     const aiService = new CloudAIService();
     const aiResult = await aiService.generateResponse(body, context);
+    console.log('AI response generated:', {
+      hasResponse: !!aiResult?.response,
+      responseLength: aiResult?.response?.length,
+      intent: aiResult?.intent,
+      messageType: aiResult?.messageType,
+      newTone: aiResult?.newTone
+    });
 
-    if (aiResult) {
+    if (aiResult?.response) {
       // Store AI response
-      const { data: responseMessage } = await supabase
+      console.log('Storing AI response...');
+      const { data: responseMessage, error: storeError } = await supabase
         .from('messages')
         .insert({
           body: aiResult.response,
@@ -467,8 +503,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .select('id')
         .single();
 
+      if (storeError) {
+        console.error('Error storing AI response:', storeError);
+        throw new Error('Failed to store AI response');
+      }
+      console.log('✅ Stored AI response:', responseMessage);
+
       // Update company tone if changed
       if (aiResult.newTone && aiResult.newTone !== company.knowledge?.tone) {
+        console.log('Updating company tone:', aiResult.newTone);
         await supabase
           .from('companies')
           .update({ 
@@ -481,37 +524,86 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       // Send response via Twilio
+      console.log('Sending response via Twilio...');
       const twilioClient = twilio(
         process.env.TWILIO_ACCOUNT_SID,
         process.env.TWILIO_AUTH_TOKEN
       );
 
+      // Log Twilio configuration
+      console.log('Twilio configuration:', {
+        hasAccountSid: !!process.env.TWILIO_ACCOUNT_SID,
+        hasAuthToken: !!process.env.TWILIO_AUTH_TOKEN,
+        fromNumber: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+        messageLength: aiResult.response.length
+      });
+
       // Add small delay to prevent rate limiting
       await new Promise(resolve => setTimeout(resolve, 1000));
 
-      const twilioResponse = await twilioClient.messages.create({
-        body: aiResult.response,
-        from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-        to: from,
-        statusCallback: 'https://phone-sms-ai.vercel.app/api/webhook/message-status'
-      });
+      try {
+        console.log('Creating Twilio message...');
+        const twilioResponse = await twilioClient.messages.create({
+          body: aiResult.response,
+          from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+          to: from,
+          statusCallback: 'https://phone-sms-ai.vercel.app/api/webhook/message-status'
+        });
+        console.log('✅ Twilio message sent:', {
+          sid: twilioResponse.sid,
+          status: twilioResponse.status,
+          direction: twilioResponse.direction,
+          errorCode: twilioResponse.errorCode,
+          errorMessage: twilioResponse.errorMessage
+        });
 
-      // Update message status
-      if (responseMessage?.id) {
-        await supabase
-          .from('messages')
-          .update({ 
-            status: 'sent',
-            message_id: twilioResponse.sid 
-          })
-          .eq('id', responseMessage.id);
+        // Update message status
+        if (responseMessage?.id) {
+          console.log('Updating message status...');
+          await supabase
+            .from('messages')
+            .update({ 
+              status: 'sent',
+              message_id: twilioResponse.sid 
+            })
+            .eq('id', responseMessage.id);
+          console.log('✅ Message status updated');
+        }
+      } catch (twilioError: any) {
+        console.error('Twilio send error:', {
+          message: twilioError.message,
+          code: twilioError.code,
+          status: twilioError.status,
+          moreInfo: twilioError.moreInfo,
+          details: twilioError.details
+        });
+        
+        // Update message status to failed
+        if (responseMessage?.id) {
+          console.log('Updating message status to failed...');
+          await supabase
+            .from('messages')
+            .update({ 
+              status: 'failed',
+              error: `${twilioError.code}: ${twilioError.message}` 
+            })
+            .eq('id', responseMessage.id);
+          console.log('✅ Message status updated to failed');
+        }
+        
+        // Still throw the error to be caught by the outer try-catch
+        throw new Error(`Failed to send Twilio message: ${twilioError.message}`);
       }
+    } else {
+      console.log('No AI response generated');
     }
 
+    console.log('=== INCOMING MESSAGE WEBHOOK END ===');
     res.setHeader('Content-Type', 'text/xml');
     res.send('<Response></Response>');
   } catch (error: any) {
     console.error('Webhook Error:', error);
+    console.error('Error stack:', error.stack);
     res.status(500).json({ error: error.message || 'Unknown error occurred' });
   }
 }
