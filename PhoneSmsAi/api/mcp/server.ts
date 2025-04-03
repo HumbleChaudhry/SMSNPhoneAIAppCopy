@@ -32,81 +32,281 @@ const MeetingSchema = z.object({
 type MeetingType = z.infer<typeof MeetingTypeSchema>;
 type Meeting = z.infer<typeof MeetingSchema>;
 
-// Create MCP server instance
-const server = new McpServer({
-  name: "Meeting Manager",
-  version: "1.0.0"
-});
-
-// Define resources for data access
-server.resource(
-  'getMeetingTypes',
-  new ResourceTemplate('meeting-types://{companyId}', { list: undefined }),
-  async (uri) => {
+// Define tool handlers
+const toolHandlers = {
+  checkAvailability: async (params: CheckAvailabilityParams, extra: any) => {
     try {
-      const params = new URL(uri.href).pathname.split('/');
-      const companyId = params[params.length - 1];
+      const availability = await checkAvailability(params);
+      
+      // Format the time in a human-readable way
+      const meetingDate = new Date(params.meetingTime);
+      const timeString = meetingDate.toLocaleTimeString('en-US', { 
+        hour: 'numeric', 
+        minute: '2-digit',
+        hour12: true 
+      });
+      const dateString = meetingDate.toLocaleDateString('en-US', { 
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric' 
+      });
 
-      const { data: meetingTypes, error } = await supabase
+      // Get meeting types for the company
+      const { data: meetingTypes } = await supabase
         .from('meeting_types')
         .select('*')
-        .eq('company_id', companyId);
+        .eq('company_id', params.companyId);
+
+      // Find car wash service type
+      const carWashType = meetingTypes?.find(type => 
+        type.name.toLowerCase().includes('wash') || 
+        type.name.toLowerCase().includes('car wash')
+      );
+
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            ...availability,
+            formattedTime: timeString,
+            formattedDate: dateString,
+            meetingTypes,
+            suggestedType: carWashType
+          })
+        }]
+      };
+    } catch (error) {
+      console.error('Error checking availability:', error);
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: false,
+            message: "Sorry, I couldn't check the availability. Please try again."
+          })
+        }],
+        isError: true
+      };
+    }
+  },
+
+  createMeeting: async (params: CreateMeetingParams, extra: any) => {
+    try {
+      // First check availability directly
+      const availability = await checkAvailability({
+        companyId: params.companyId,
+        meetingTime: params.meetingTime,
+        duration: params.duration,
+      });
+
+      if (!availability.available) {
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "Sorry, that time slot is no longer available. Would you like to check another time?"
+            })
+          }],
+          isError: true
+        };
+      }
+
+      // Get meeting type details
+      const { data: meetingType } = await supabase
+        .from('meeting_types')
+        .select('name, duration')
+        .eq('id', params.meetingTypeId)
+        .single();
+
+      // Create the meeting
+      const { data: meeting, error } = await supabase
+        .from('meetings')
+        .insert({
+          company_id: params.companyId,
+          client_id: params.clientId,
+          meeting_type_id: params.meetingTypeId,
+          title: params.title || `${meetingType?.name || 'Car Wash'} Appointment`,
+          meeting_time: params.meetingTime,
+          duration: params.duration || (meetingType?.duration || 60),
+          is_virtual: false,
+          status: 'scheduled',
+          notes: params.notes,
+          created_by: 'ai',
+        })
+        .select()
+        .single();
 
       if (error) {
         throw error;
       }
 
+      // Format the time in a human-readable way
+      const meetingDate = new Date(meeting.meeting_time);
+      const timeString = meetingDate.toLocaleTimeString('en-US', { 
+        hour: 'numeric', 
+        minute: '2-digit',
+        hour12: true 
+      });
+      const dateString = meetingDate.toLocaleDateString('en-US', { 
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric' 
+      });
+
       return {
-        contents: [{
-          uri: uri.href,
-          text: JSON.stringify(meetingTypes)
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: true,
+            meeting,
+            formattedTime: timeString,
+            formattedDate: dateString,
+            serviceName: meetingType?.name || 'Car Wash',
+            duration: meetingType?.duration || 60
+          })
         }]
       };
     } catch (error) {
-      console.error('Error getting meeting types:', error);
-      throw new Error('Failed to get meeting types');
+      console.error('Error creating meeting:', error);
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: false,
+            message: "Sorry, I couldn't book your appointment. Please try again or contact us directly."
+          })
+        }],
+        isError: true
+      };
     }
   }
-);
-
-// Create a map to store tool handlers
-const toolHandlers = new Map();
-
-// Define parameter schemas as raw objects
-const checkAvailabilitySchema = {
-  companyId: z.string().uuid(),
-  meetingTime: z.string(),
-  duration: z.number().optional(),
 };
 
-const createMeetingSchema = {
-  companyId: z.string().uuid(),
-  clientId: z.string().uuid(),
-  meetingTypeId: z.string().uuid(),
-  meetingTime: z.string(),
-  title: z.string(),
-  duration: z.number().optional(),
-  isVirtual: z.boolean().optional(),
-  notes: z.string().optional(),
-};
+// Add global flags for tool registration
+declare global {
+  var __MCP_TOOL_CHECK_AVAILABILITY_REGISTERED: boolean;
+  var __MCP_TOOL_CREATE_MEETING_REGISTERED: boolean;
+}
 
-// Define types based on schemas
-type CheckAvailabilityParams = {
-  companyId: string;
-  meetingTime: string;
-  duration?: number;
-};
+if (typeof globalThis.__MCP_TOOL_CHECK_AVAILABILITY_REGISTERED === 'undefined') {
+  globalThis.__MCP_TOOL_CHECK_AVAILABILITY_REGISTERED = false;
+}
 
-type CreateMeetingParams = {
-  companyId: string;
-  clientId: string;
-  meetingTypeId: string;
-  meetingTime: string;
-  title: string;
-  duration?: number;
-  isVirtual?: boolean;
-  notes?: string;
-};
+if (typeof globalThis.__MCP_TOOL_CREATE_MEETING_REGISTERED === 'undefined') {
+  globalThis.__MCP_TOOL_CREATE_MEETING_REGISTERED = false;
+}
+
+// Create MCP server instance
+let serverInstance: McpServer | null = null;
+
+export function getServer() {
+  if (!serverInstance) {
+    serverInstance = new McpServer({
+      name: "Meeting Manager",
+      version: "1.0.0",
+      description: `A service for managing appointments and bookings.
+
+Available tools:
+- checkAvailability: Check if a time slot is available
+  Parameters:
+  - companyId: Company UUID
+  - meetingTime: ISO date string
+  - duration: Optional duration in minutes
+
+- createMeeting: Book a new appointment
+  Parameters:
+  - companyId: Company UUID
+  - clientId: Client UUID
+  - meetingTypeId: Service type UUID
+  - meetingTime: ISO date string
+  - title: Meeting title
+  - duration: Optional duration in minutes
+  - notes: Optional notes`
+    });
+
+    // Define resources for data access
+    serverInstance.resource(
+      'getMeetingTypes',
+      new ResourceTemplate('meeting-types://{companyId}', { list: undefined }),
+      async (uri) => {
+        try {
+          const params = new URL(uri.href).pathname.split('/');
+          const companyId = params[params.length - 1];
+
+          const { data: meetingTypes, error } = await supabase
+            .from('meeting_types')
+            .select('*')
+            .eq('company_id', companyId);
+
+          if (error) {
+            throw error;
+          }
+
+          return {
+            contents: [{
+              uri: uri.href,
+              text: JSON.stringify(meetingTypes)
+            }]
+          };
+        } catch (error) {
+          console.error('Error getting meeting types:', error);
+          throw new Error('Failed to get meeting types');
+        }
+      }
+    );
+
+    // Register tools with better error handling
+    const registerTool = (name: string, handler: Function) => {
+      if (!serverInstance) return;
+      
+      try {
+        if (name === 'checkAvailability') {
+          serverInstance.tool(
+            name,
+            'Check if a time slot is available',
+            {
+              companyId: z.string().uuid(),
+              meetingTime: z.string(),
+              duration: z.number().optional()
+            },
+            toolHandlers[name]
+          );
+        } else if (name === 'createMeeting') {
+          serverInstance.tool(
+            name,
+            'Create a new meeting',
+            {
+              companyId: z.string().uuid(),
+              clientId: z.string().uuid(),
+              meetingTypeId: z.string().uuid(),
+              meetingTime: z.string(),
+              title: z.string(),
+              duration: z.number().optional(),
+              isVirtual: z.boolean().optional(),
+              notes: z.string().optional()
+            },
+            toolHandlers[name]
+          );
+        }
+        console.log(`✅ Registered tool: ${name}`);
+      } catch (error: any) {
+        // If error is about tool already being registered, that's fine
+        if (error.message?.includes('already registered')) {
+          console.log(`ℹ️ Tool already registered: ${name}`);
+        } else {
+          console.error(`Error registering tool ${name}:`, error);
+        }
+      }
+    };
+
+    // Register all tools
+    registerTool('checkAvailability', toolHandlers.checkAvailability);
+    registerTool('createMeeting', toolHandlers.createMeeting);
+  }
+
+  return serverInstance;
+}
 
 // Helper function to check availability
 async function checkAvailability(params: CheckAvailabilityParams) {
@@ -145,109 +345,41 @@ async function checkAvailability(params: CheckAvailabilityParams) {
   }
 }
 
-// Define tools for actions
-server.tool(
-  'checkAvailability',
-  'Check if a time slot is available',
-  {
-    companyId: z.string().uuid(),
-    meetingTime: z.string(),
-    duration: z.number().optional()
-  },
-  async (params: CheckAvailabilityParams) => {
-    try {
-      const availability = await checkAvailability(params);
-      return {
-        content: [{
-          type: 'text',
-          text: JSON.stringify(availability)
-        }]
-      };
-    } catch (error) {
-      console.error('Error checking availability:', error);
-      return {
-        content: [{
-          type: 'text',
-          text: 'Failed to check availability'
-        }],
-        isError: true
-      };
-    }
-  }
-);
+// Define parameter schemas as raw objects
+const checkAvailabilitySchema = {
+  companyId: z.string().uuid(),
+  meetingTime: z.string(),
+  duration: z.number().optional(),
+};
 
-server.tool(
-  'createMeeting',
-  'Create a new meeting',
-  {
-    companyId: z.string().uuid(),
-    clientId: z.string().uuid(),
-    meetingTypeId: z.string().uuid(),
-    meetingTime: z.string(),
-    title: z.string(),
-    duration: z.number().optional(),
-    isVirtual: z.boolean().optional(),
-    notes: z.string().optional()
-  },
-  async (params: CreateMeetingParams) => {
-    try {
-      // First check availability directly
-      const availability = await checkAvailability({
-        companyId: params.companyId,
-        meetingTime: params.meetingTime,
-        duration: params.duration,
-      });
+const createMeetingSchema = {
+  companyId: z.string().uuid(),
+  clientId: z.string().uuid(),
+  meetingTypeId: z.string().uuid(),
+  meetingTime: z.string(),
+  title: z.string(),
+  duration: z.number().optional(),
+  isVirtual: z.boolean().optional(),
+  notes: z.string().optional(),
+};
 
-      if (!availability.available) {
-        return {
-          content: [{
-            type: 'text',
-            text: 'Time slot is not available'
-          }],
-          isError: true
-        };
-      }
+// Define types based on schemas
+type CheckAvailabilityParams = {
+  companyId: string;
+  meetingTime: string;
+  duration?: number;
+};
 
-      // Create the meeting
-      const { data: meeting, error } = await supabase
-        .from('meetings')
-        .insert({
-          company_id: params.companyId,
-          client_id: params.clientId,
-          meeting_type_id: params.meetingTypeId,
-          title: params.title,
-          meeting_time: params.meetingTime,
-          duration: params.duration || 60,
-          is_virtual: params.isVirtual || false,
-          meeting_link: params.isVirtual ? 'To be provided' : null,
-          status: 'scheduled',
-          notes: params.notes,
-          created_by: 'ai',
-        })
-        .select()
-        .single();
+type CreateMeetingParams = {
+  companyId: string;
+  clientId: string;
+  meetingTypeId: string;
+  meetingTime: string;
+  title: string;
+  duration?: number;
+  isVirtual?: boolean;
+  notes?: string;
+};
 
-      if (error) {
-        throw error;
-      }
-
-      return {
-        content: [{
-          type: 'text',
-          text: JSON.stringify(meeting)
-        }]
-      };
-    } catch (error) {
-      console.error('Error creating meeting:', error);
-      return {
-        content: [{
-          type: 'text',
-          text: 'Failed to create meeting'
-        }],
-        isError: true
-      };
-    }
-  }
-);
-
-export default server; 
+export { toolHandlers };
+export default getServer(); 

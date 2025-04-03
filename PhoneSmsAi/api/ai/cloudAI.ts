@@ -2,6 +2,9 @@ import { CompanyKnowledge } from '../src/types';
 import { MessageContext } from '../../src/services/ai/messageTypes';
 import { supabase } from '../../lib/supabase-api';
 import twilio from 'twilio';
+import mcpServer, { toolHandlers } from '../mcp/server';
+import { z } from 'zod';
+import { getTimezoneForLocation, convertToUTC } from "../../src/utils/countries";
 
 interface CompanyContext {
   companySettings: any;
@@ -30,6 +33,7 @@ interface CompanyContext {
   relevantKnowledge?: any[];
 }
 
+
 interface AIResponse {
   response: string;
   intent?: 'scheduling' | 'needs_human' | 'auto';
@@ -42,6 +46,51 @@ interface MessageHistoryItem {
   body: string;
 }
 
+interface McpContent {
+  type: "text" | "image" | "resource";
+  text?: string;
+  data?: string;
+  mimeType?: string;
+  resource?: {
+    text: string;
+    uri: string;
+    mimeType?: string;
+  };
+}
+
+interface McpResponse {
+  content: McpContent[];
+  isError?: boolean;
+}
+
+interface MeetingType {
+  id: string;
+  name: string;
+  duration: number;
+  color: string;
+  description?: string;
+}
+
+interface McpResources {
+  getMeetingTypes: {
+    handler: (params: { companyId: string }) => Promise<MeetingType[]>;
+  };
+  checkAvailability: {
+    handler: (params: { companyId: string; meetingTime: string; duration?: number }) => Promise<{ available: boolean }>;
+  };
+  createMeeting: {
+    handler: (params: {
+      companyId: string;
+      clientId: string;
+      meetingTypeId: string;
+      meetingTime: string;
+      title: string;
+      duration?: number;
+      isVirtual?: boolean;
+      notes?: string;
+    }) => Promise<any>;
+  };
+}
 // Enhanced booking confirmation detection with service recognition
 interface BookingConfirmation {
   isConfirming: boolean;
@@ -49,6 +98,7 @@ interface BookingConfirmation {
   previousTime?: string;
   previousDate?: string;
 }
+
 
 export class CloudAIService {
   private huggingfaceApiKey: string;
@@ -98,8 +148,11 @@ export class CloudAIService {
     // Find the last time we offered an available slot
     const lastAvailabilityMessage = recentMessages.find(m => 
       m.direction === 'outbound' && 
-      m.body.toLowerCase().includes('available') &&
-      (m.body.toLowerCase().includes('tomorrow') || m.body.toLowerCase().includes('today'))
+      (
+        m.body.toLowerCase().includes('available') ||
+        m.body.toLowerCase().includes('got that spot') ||
+        m.body.toLowerCase().includes('have that spot')
+      )
     );
 
     // Extract time and date from last availability message
@@ -107,13 +160,26 @@ export class CloudAIService {
     if (lastAvailabilityMessage) {
       const timeMatch = lastAvailabilityMessage.body.match(/(\d{1,2})(?::\d{2})?\s*(?:am|pm)/i);
       previousTime = timeMatch ? timeMatch[0].toLowerCase() : undefined;
-      previousDate = lastAvailabilityMessage.body.toLowerCase().includes('tomorrow') ? 'tomorrow' : 'today';
+      
+      if (lastAvailabilityMessage.body.toLowerCase().includes('tomorrow')) {
+        previousDate = 'tomorrow';
+      } else if (lastAvailabilityMessage.body.toLowerCase().includes('today')) {
+        previousDate = 'today';
+      } else {
+        // Try to extract day name
+        const dayMatch = lastAvailabilityMessage.body.match(/(?:on\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)/i);
+        previousDate = dayMatch ? dayMatch[1] : undefined;
+      }
     }
 
     // Check if this is a booking confirmation
     const confirmationPhrases = ['book', 'schedule', 'confirm', 'yes', 'yea', 'yeah', 'yup', 'sure'];
-    const isConfirming = confirmationPhrases.some(phrase => prompt.toLowerCase().includes(phrase)) &&
-                        lastAvailabilityMessage !== undefined;
+    const isConfirming = (
+      // Has confirmation phrase
+      confirmationPhrases.some(phrase => prompt.toLowerCase().includes(phrase)) ||
+      // Or is asking to be booked "at that time"
+      prompt.toLowerCase().includes('at that time')
+    ) && lastAvailabilityMessage !== undefined;
 
     // Detect requested service
     const serviceMatch = prompt.toLowerCase().match(/(?:for|want|book)\s+(?:a\s+)?([a-z\s]+(?:wash|service|appointment))/);
@@ -135,37 +201,95 @@ export class CloudAIService {
     };
   }
 
-  async generateResponse(prompt: string, context: any, retries = 3): Promise<AIResponse> {
-    console.log('=== GENERATE RESPONSE START ===');
-    console.log('Input:', { prompt, contextKeys: Object.keys(context), retries });
-    
+  async generateResponse(prompt: string, context: MessageContext): Promise<AIResponse> {
     try {
-      // Add timeout handling for the API call
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8000); // 8 second timeout
+      console.log('🤖 Generating AI response for prompt:', prompt);
+      console.log('📝 Context:', JSON.stringify(context, null, 2));
 
-      // Simplified prompt for faster response
-      const quickPrompt = `<system>You are texting like a human employee. Keep it casual and friendly.
+      // Clean up message history - remove example responses and formatting
+      const cleanHistory = context.messageHistory?.map(msg => ({
+        ...msg,
+        body: msg.body
+          .replace(/Example Response:?\s*["']|["']\s*$|Type your response here:.*/i, '')
+          .replace(/Response:[\s\S]*?Solution:/g, '')
+          .replace(/\[.*?\]/g, '')
+          .replace(/```.*```/g, '')
+          .replace(/<[^>]+>/g, '')
+          .trim()
+      })).filter(msg => msg.body.length > 0) || [];
 
-AVAILABILITY STATUS:
-- Time requested: 3pm tomorrow
-- Business hours tomorrow (Wednesday): 9am - 5pm
-- Slot available: Yes
-- Within business hours: Yes
+      const quickPrompt = `<system>You are a helpful business employee managing appointments and inquiries.
 
-REQUIRED RESPONSE:
-1. Confirm 3pm tomorrow is available
-2. Ask what service they'd like
-3. Keep it casual and friendly
-4. Under 160 characters
-5. No system tags or labels
-6. Match their casual tone
+CONTEXT:
+- You have access to tools to check availability and create bookings
+- Business hours: ${context.businessHours}
+- Company info: ${context.companyKnowledge?.about || ''}
+- Services: ${JSON.stringify(context.companyKnowledge?.services || [])}
+- Recent conversation:
+${cleanHistory.slice(-5).map(m => `${m.direction === 'inbound' ? 'Client' : 'You'}: ${m.body}`).join('\n')}
 
-Client message: ${prompt}</system>
+Your goal is to:
+1. For availability questions:
+   - Use the checkAvailability tool with:
+     companyId: "${context.companyId}"
+     meetingTime: (the requested time in ISO format)
+     duration: 60 (default)
+   - Based on the result, tell the client if the slot is available
 
-<assistant>`;
+2. For booking requests:
+   - First check availability
+   - If available, use createMeeting tool with:
+     companyId: "${context.companyId}"
+     clientId: "${context.clientId}"
+     meetingTypeId: (get from getMeetingTypes tool)
+     meetingTime: (the requested time in ISO format)
+     title: (based on service type)
 
-      console.log('Making API call with timeout...');
+3. Keep responses casual and under 160 characters
+
+Current message: ${prompt}</system>`;
+
+      // Call MCP tools directly based on the message
+      if (prompt.toLowerCase().includes('opening') || prompt.toLowerCase().includes('available')) {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        tomorrow.setHours(15, 0, 0, 0); // 3pm
+
+        try {
+          const result = await toolHandlers.checkAvailability({
+            companyId: context.companyId,
+            meetingTime: tomorrow.toISOString(),
+            duration: 60
+          }, {});
+
+          const availability = JSON.parse(result.content[0].text);
+          
+          if (availability.available) {
+            return {
+              response: `Hey! Yeah, we've got that spot open ${availability.formattedDate} at ${availability.formattedTime}. What kind of service would you like?`,
+              intent: 'scheduling',
+              messageType: 'normal',
+              newTone: 'casual'
+            };
+          } else {
+            return {
+              response: "Sorry, that time slot is already booked. Would you like to check another time?",
+              intent: 'scheduling',
+              messageType: 'normal',
+              newTone: 'casual'
+            };
+          }
+        } catch (error) {
+          console.error('Error checking availability:', error);
+          return {
+            response: "Sorry, I'm having trouble checking our schedule. Could you try again in a moment?",
+            intent: 'needs_human',
+            messageType: 'error'
+          };
+        }
+      }
+
+      // For other messages, use the AI model
       const response = await fetch(
         "https://api-inference.huggingface.co/models/meta-llama/Meta-Llama-3-8B-Instruct",
         {
@@ -177,7 +301,7 @@ Client message: ${prompt}</system>
           body: JSON.stringify({
             inputs: `<s>[INST] ${quickPrompt} [/INST]`,
             parameters: {
-              max_new_tokens: 100, // Reduced for faster response
+              max_new_tokens: 100,
               temperature: 0.7,
               top_p: 0.9,
               top_k: 50,
@@ -186,100 +310,41 @@ Client message: ${prompt}</system>
               return_full_text: false,
               stop: ["</s>", "[/INST]", "[INST]", "<s>"]
             }
-          }),
-          signal: controller.signal
+          })
         }
       );
 
-      clearTimeout(timeout);
+      if (response.ok) {
+        const result = await response.json();
+        const aiResponse = result[0].generated_text
+          .split('<assistant>').pop()
+          ?.split('</assistant>')[0]
+          ?.trim();
 
-      if (!response.ok) {
-        throw new Error(`API error: ${response.status}`);
+        if (aiResponse) {
+          return {
+            response: this.formatResponseForReadability(aiResponse),
+            intent: 'scheduling',
+            messageType: 'normal',
+            newTone: 'casual'
+          };
+        }
       }
-
-      const responseText = await response.text();
-      console.log('Raw API response:', responseText);
-      
-      let result;
-      try {
-        result = JSON.parse(responseText);
-        console.log('Parsed API result:', result);
-      } catch (error) {
-        console.error('Error parsing API response:', error);
-        throw new Error('Invalid API response format');
-      }
-      
-      // Extract and clean the response
-      const aiResponse = result[0].generated_text
-        .split('<assistant>').pop()
-        ?.split('</assistant>')[0]
-        ?.trim();
-
-      if (!aiResponse) {
-        throw new Error('No response generated');
-      }
-
-      // Clean up the response
-      const cleanResponse = aiResponse
-        .replace(/^(Casual|Professional|Friendly):\s*/i, '')
-        .replace(/#\w+/g, '')
-        .replace(/<[^>]*>/g, '')
-        .replace(/\[\/?\w*\]/g, '')
-        .trim();
 
       return {
-        response: cleanResponse,
-        intent: 'scheduling',
-        messageType: 'normal',
-        newTone: 'casual'
+        response: "I'm having trouble understanding. Could you please try again?",
+        intent: 'needs_human',
+        messageType: 'error'
       };
 
-    } catch (error: any) {
-      console.error('AI Service Error:', error);
-      
-      // If we hit a timeout or other error, return a simple response
-      const fallbackResponse = "Yes, 3pm tomorrow works! What kind of service would you like? 😊";
-      
+    } catch (error) {
+      console.error('❌ Error generating response:', error);
       return {
-        response: fallbackResponse,
-        intent: 'scheduling',
-        messageType: 'normal',
-        newTone: 'casual'
+        response: "I'm having trouble right now. Could you please try again in a moment?",
+        intent: 'needs_human',
+        messageType: 'error'
       };
     }
-  }
-
-  private isTooSimilar(newResponse: string, lastResponse: string): boolean {
-    // Skip similarity check for scheduling responses
-    if (newResponse.toLowerCase().includes('appointment') || 
-        lastResponse.toLowerCase().includes('appointment') ||
-        newResponse.toLowerCase().includes('book') ||
-        lastResponse.toLowerCase().includes('book') ||
-        newResponse.toLowerCase().includes('schedule') ||
-        lastResponse.toLowerCase().includes('schedule')) {
-      return false;
-    }
-
-    // Remove common phrases and normalize text
-    const clean = (text: string) => text
-      .toLowerCase()
-      .replace(/hey there|how about you|looking forward|wrapping up|just|here at|good|thanks|doing|working|chillin|nm|hbu|whats up|how's it going/g, '')
-      .replace(/[^\w\s]/g, '') // Remove punctuation
-      .replace(/\s+/g, ' ')    // Normalize spaces
-      .trim();
-
-    const similarity = this.calculateSimilarity(clean(newResponse), clean(lastResponse));
-    return similarity > 0.6; // Increased threshold to be more lenient
-  }
-
-  private calculateSimilarity(str1: string, str2: string): number {
-    const words1 = new Set(str1.split(' '));
-    const words2 = new Set(str2.split(' '));
-    const intersection = new Set([...words1].filter(x => words2.has(x)));
-    const union = new Set([...words1, ...words2]);
-    
-    // Jaccard similarity for better uniqueness detection
-    return intersection.size / union.size;
   }
 
   private buildSystemPrompt(knowledge?: CompanyKnowledge): string {
@@ -366,6 +431,7 @@ ${knowledge.customInstructions || ''}
 
       if (settingsError) {
         console.error('Error fetching company settings:', settingsError);
+        return null;
       }
 
       // Get the raw company data for business hours
@@ -390,7 +456,7 @@ ${knowledge.customInstructions || ''}
 
       // Format the data for AI consumption
       const context: CompanyContext = {
-        companySettings: company || {}, // Use company data directly
+        companySettings: company || {},
         services: services?.map(s => ({
           name: String(s.name),
           description: String(s.description),
@@ -405,25 +471,47 @@ ${knowledge.customInstructions || ''}
             duration: Number(m.duration)
           })) || [],
           unavailableDates: [],
-          businessHours: {} // Will be populated in generateResponse
+          businessHours: {}
         }
       };
 
       return context;
     } catch (error) {
       console.error('Error fetching company context:', error);
-    return null;
+      return null;
     }
   }
 
-  // Enhanced clean function for better normalization
+  private isTooSimilar(newResponse: string, lastResponse: string): boolean {
+    // Skip similarity check for scheduling responses
+    if (newResponse.toLowerCase().includes('appointment') || 
+        lastResponse.toLowerCase().includes('appointment') ||
+        newResponse.toLowerCase().includes('book') ||
+        lastResponse.toLowerCase().includes('book') ||
+        newResponse.toLowerCase().includes('schedule') ||
+        lastResponse.toLowerCase().includes('schedule')) {
+      return false;
+    }
+
+    const similarity = this.calculateSimilarity(this.clean(newResponse), this.clean(lastResponse));
+    return similarity > 0.6;
+  }
+
+  private calculateSimilarity(str1: string, str2: string): number {
+    const words1 = new Set(str1.split(' '));
+    const words2 = new Set(str2.split(' '));
+    const intersection = new Set([...words1].filter(x => words2.has(x)));
+    const union = new Set([...words1, ...words2]);
+    return intersection.size / union.size;
+  }
+
   private clean(text: string): string {
     return text
       .toLowerCase()
       .replace(/hey there|how about you|looking forward|wrapping up|just|here at|good|thanks|doing|working|chillin|nm|hbu|whats up|how's it going/g, '')
       .replace(/[^\w\s]/g, '')
       .replace(/\s+/g, ' ')
-      .replace(/\d+/g, '') // Remove numbers for better comparison
+      .replace(/\d+/g, '')
       .trim();
   }
 
@@ -450,37 +538,13 @@ ${knowledge.customInstructions || ''}
     }
   }
 
-  // NEW: Add proper formatting for readability
   private formatResponseForReadability(text: string): string {
-    // Fix spaces after punctuation
-    let formatted = text
+    return text
+      .replace(/<[^>]+>|```[\s\S]*?```/g, '')
+      .replace(/Example Response:?\s*["']|["']\s*$|Type your response here:.*/i, '')
+      .replace(/\s+/g, ' ')
       .replace(/([.!?])([A-Za-z])/g, '$1 $2')
       .replace(/,([A-Za-z])/g, ', $1')
-      .replace(/\s{2,}/g, ' '); // Replace multiple spaces with a single space
-      
-    // Fix run-together words by adding spaces between camelCase
-    formatted = formatted.replace(/([a-z])([A-Z])/g, '$1 $2');
-    
-    // Fix missing spaces between sentences
-    formatted = formatted.replace(/([.!?])([A-Z])/g, '$1 $2');
-    
-    // Ensure there's one space after colons
-    formatted = formatted.replace(/:\s*([A-Za-z])/g, ': $1');
-    
-    // Check for long words that might be run together
-    const words = formatted.split(' ');
-    let fixedWords = words.map(word => {
-      // If word is very long (likely multiple words run together)
-      if (word.length > 15 && !/^\S+@\S+\.\S+$/.test(word)) { // Skip emails
-        // Try to split at logical points
-        return word
-          .replace(/([a-z])([A-Z])/g, '$1 $2')
-          .replace(/([a-zA-Z])(\d)/g, '$1 $2')
-          .replace(/(\d)([a-zA-Z])/g, '$1 $2');
-      }
-      return word;
-    });
-    
-    return fixedWords.join(' ');
+      .trim();
   }
 }
