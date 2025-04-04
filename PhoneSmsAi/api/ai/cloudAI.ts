@@ -68,6 +68,11 @@ interface MeetingType {
   duration: number;
   color: string;
   description?: string;
+  company_id: string;
+  is_default: boolean;
+  requires_approval: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 interface McpResources {
@@ -282,7 +287,6 @@ ${JSON.stringify({
   currentDate: new Date().toISOString(),
   dayOfWeek: new Date().toLocaleString('en-US', { weekday: 'long' }),
   tomorrowDate: new Date(new Date().setDate(new Date().getDate() + 1)).toISOString(),
-  companyTimezone: 'America/Edmonton', // Since company is in Calgary
   companyLocation: {
     city: company?.city,
     country: company?.country
@@ -295,7 +299,8 @@ ${JSON.stringify({
   businessHours: JSON.parse(company?.business_hours || '{}'),
   city: company?.city,
   country: company?.country,
-  about: company?.knowledge?.about
+  about: company?.knowledge?.about,
+  tone: 'casual'
 }, null, 2)}
 
 Meeting Types:
@@ -309,22 +314,28 @@ CONTEXT:
 - Recent conversation:
 ${cleanHistory.map(m => `${m.direction === 'inbound' ? 'Client' : 'You'}: ${m.body}`).join('\n')}
 
+Conversation Analysis:
+- If client mentioned a time (like "4pm tomorrow"), they want to book at that time
+- If client mentioned a service after you asked what service they prefer, you should book that service
+- If the last message was asking about service preferences and client responded with a service type, complete the booking
+
 Your goal is to:
 1. For availability questions:
    - Use the checkAvailability tool with:
      companyId: "${context.companyId}"
-     meetingTime: (the requested time in ISO format)
+     meetingTime: (the requested time in ISO format and timzone in city ${company?.city}) and country (${company?.country})
      duration: 60 (default)
    - Based on the result, tell the client if the slot is available
 
 2. For booking requests:
-   - First check availability
-   - If available, use createMeeting tool with:
+   - First check availability (if not already checked)
+   - Once client has specified service type, use createMeeting tool with:
      companyId: "${context.companyId}"
      clientId: "${context.clientId}"
-     meetingTypeId: (get from getMeetingTypes tool)
-     meetingTime: (the requested time in ISO format)
-     title: (based on service type)
+     meetingTypeId: (choose based on service mentioned)
+     meetingTime: (the requested time in ISO format and timzone in city ${company?.city}) and country (${company?.country})
+     title: (based on service type, like "Car wash" or "Cleaning")
+     duration: 60 (default)
 
 3. Keep responses casual and under 160 characters
 
@@ -335,7 +346,7 @@ Available tools:
 1. checkAvailability - Check if a time slot is available
 Parameters:
 - companyId (string, required)
-- meetingTime (ISO date string, required)
+- meetingTime (ISO date string and timzone in city ${company?.city}) and country (${company?.country}, required)
 - duration (number in minutes, optional)
 
 2. createMeeting - Book a new appointment
@@ -343,7 +354,7 @@ Parameters:
 - companyId (string, required)
 - clientId (string, required)
 - meetingTypeId (string, required)
-- meetingTime (ISO date string, required)
+- meetingTime (ISO date string and timzone in city ${company?.city}) and country (${company?.country}, required)
 - title (string, required)
 - duration (number in minutes, optional)
 - isVirtual (boolean, optional)
@@ -360,7 +371,7 @@ For checking availability:
   "tool": "checkAvailability",
   "parameters": {
     "companyId": "${context.companyId}",
-    "meetingTime": "ISO date string for requested time (use America/Edmonton timezone)",
+    "meetingTime": "ISO date string for requested time (find the timzone using city ${company?.city}) and country (${company?.country})",
     "duration": number
   },
   "userMessage": "your casual response here"
@@ -372,12 +383,12 @@ For booking an appointment:
   "parameters": {
     "companyId": "${context.companyId}",
     "clientId": "${context.clientId}",
-    "meetingTypeId": "meeting type id",
-    "meetingTime": "ISO date string (use America/Edmonton timezone)",
-    "title": "meeting title",
-    "duration": number
+    "meetingTypeId": "meeting type id from the meetingTypes list",
+    "meetingTime": "ISO date string for requested time (convert to UTC)",
+    "title": "title based on service type like 'Car wash' or 'Cleaning'",
+    "duration": 60
   },
-  "userMessage": "your casual response here"
+  "userMessage": "your response here using a casual tone"
 }
 
 For a simple text response:
@@ -396,11 +407,13 @@ Requirements:
 - No text before or after the JSON
 - No code blocks, quotes or other formatting
 - Messages must be under 160 characters
-- Use casual, friendly tone
-- All dates must be in ISO format using America/Edmonton timezone
+- Use a casual, friendly tone
+- All dates must be in ISO format in UTC
 - All durations must be numbers in minutes
 - When checking availability for "tomorrow", use ${new Date(new Date().setDate(new Date().getDate() + 1)).toISOString().split('T')[0]} as the date
-- Use company timezone from company data for all date/time handling`;
+- Use client's timezone based on their city (${company?.city}) and country (${company?.country}) for all date/time handling
+- If the last message was about service type, book that service using the previously discussed time
+- Find the right meetingTypeId from the meetingTypes array based on service name similarity`;
 
       console.log('Sending prompt to AI...');
 
@@ -455,10 +468,28 @@ Requirements:
           .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1') // Extract just the JSON object
           .trim();
 
-        // Add more rigorous JSON extraction
-        const jsonMatch = aiResponse.match(/\{(?:[^{}]|(?:\{[^{}]*\}))*\}/g);
-        if (jsonMatch) {
-          aiResponse = jsonMatch[0]; // Take the first complete JSON object found
+        // Add more rigorous JSON extraction - find all JSON objects and use the most complete one
+        const jsonMatches = aiResponse.match(/\{(?:[^{}]|(?:\{[^{}]*\}))*\}/g) || [];
+        console.log('Found JSON matches:', jsonMatches.length);
+
+        if (jsonMatches.length > 0) {
+          // Filter out empty objects
+          const nonEmptyMatches = jsonMatches.filter((match: string) => match !== '{}' && match.length > 10);
+          
+          if (nonEmptyMatches.length > 0) {
+            // Find the JSON with tool and parameters if available
+            const toolMatch = nonEmptyMatches.find((match: string) => 
+              match.includes('"tool"') && 
+              (match.includes('"checkAvailability"') || match.includes('"createMeeting"'))
+            );
+            
+            // Use the tool match if found, otherwise the first non-empty match
+            aiResponse = toolMatch || nonEmptyMatches[0];
+            console.log('Selected best JSON object from response');
+          } else {
+            // Use the first match if no non-empty matches
+            aiResponse = jsonMatches[0];
+          }
         } else if (!aiResponse.startsWith('{')) {
           console.error('Response does not contain valid JSON');
           throw new Error('Invalid JSON response format');
@@ -479,6 +510,17 @@ Requirements:
               balancedJSON += '}';
             }
             console.log('Fixed unbalanced JSON by adding closing braces');
+          }
+          
+          if (balancedJSON.trim() === '' || !balancedJSON.includes('{')) {
+            // If no valid JSON, treat as a regular text response
+            console.log('No valid JSON found, treating response as text');
+            return {
+              response: aiResponse,
+              intent: 'auto',
+              messageType: 'normal',
+              newTone: 'casual'
+            };
           }
           
           const parsedResponse = JSON.parse(balancedJSON) as ParsedAIResponse;
