@@ -13,15 +13,20 @@ export interface MessageContext {
   clientId: string;
   clientName: string;
   companyId: string;
-  companyKnowledge: CompanyKnowledge;
-  timeOfDay: string;
-  lastMessage: string | null;
-  messageHistory: Array<{
-    body: string;
-    direction: 'inbound' | 'outbound';
-    timestamp: Date;
-  }>;
-  clientTone?: 'professional' | 'friendly' | 'casual';
+  companyKnowledge?: CompanyKnowledge;
+  messageHistory?: MessageHistoryItem[];
+  timeOfDay?: string;
+  lastMessage?: string;
+  clientTone?: string;
+  fromCountry: string;
+  fromCity: string;
+  companyName?: string;
+  companyPhone?: string;
+  companyEmail?: string;
+  companyAddress?: string;
+  businessHours?: string;
+  serviceAreas?: any[];
+  previousInteractions?: string[];
   lastService?: Date;
   preferredTime?: string;
   daysSinceLastWash?: number;
@@ -31,15 +36,25 @@ export interface MessageContext {
     color?: string;
   };
   last_run?: Date;
-  
-  // Additional company properties
-  companyName?: string;
-  companyPhone?: string;
-  companyEmail?: string;
-  companyAddress?: string;
-  businessHours?: string;
-  serviceAreas?: any[];
-  previousInteractions?: string[];
+}
+
+interface MessageHistoryItem {
+  direction: 'inbound' | 'outbound';
+  body: string;
+  timestamp?: string;
+}
+
+interface CompanyKnowledge {
+  about: string;
+  services: string[];
+  faqs: Array<{
+    question: string;
+    answer: string;
+  }>;
+  policies: string;
+  tone: string;
+  customInstructions?: string;
+  relevantChunks?: string[];
 }
 
 export const PROMPT_TEMPLATES = {

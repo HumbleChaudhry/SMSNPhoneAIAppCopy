@@ -4,7 +4,6 @@ import { supabase } from '../../lib/supabase-api';
 import twilio from 'twilio';
 import mcpServer, { toolHandlers } from '../mcp/server';
 import { z } from 'zod';
-import { getTimezoneForLocation, convertToUTC } from "../../src/utils/countries";
 
 interface CompanyContext {
   companySettings: any;
@@ -99,6 +98,35 @@ interface BookingConfirmation {
   previousDate?: string;
 }
 
+interface CheckAvailabilityParams {
+  companyId: string;
+  meetingTime: string;
+  duration?: number;
+}
+
+interface CreateMeetingParams {
+  companyId: string;
+  clientId: string;
+  meetingTypeId: string;
+  meetingTime: string;
+  title: string;
+  duration?: number;
+  isVirtual?: boolean;
+  notes?: string;
+}
+
+type ToolParameters = {
+  checkAvailability: CheckAvailabilityParams;
+  createMeeting: CreateMeetingParams;
+};
+
+interface ParsedAIResponse {
+  tool?: keyof typeof toolHandlers;
+  parameters?: any;
+  userMessage?: string;
+  message?: string;
+  needsHuman?: boolean;
+}
 
 export class CloudAIService {
   private huggingfaceApiKey: string;
@@ -204,92 +232,100 @@ export class CloudAIService {
   async generateResponse(prompt: string, context: MessageContext): Promise<AIResponse> {
     try {
       console.log('🤖 Generating AI response for prompt:', prompt);
-      console.log('📝 Context:', JSON.stringify(context, null, 2));
 
-      // Clean up message history - remove example responses and formatting
+      // Clean up message history
       const cleanHistory = context.messageHistory?.map(msg => ({
         ...msg,
-        body: msg.body
-          .replace(/Example Response:?\s*["']|["']\s*$|Type your response here:.*/i, '')
-          .replace(/Response:[\s\S]*?Solution:/g, '')
-          .replace(/\[.*?\]/g, '')
-          .replace(/```.*```/g, '')
-          .replace(/<[^>]+>/g, '')
-          .trim()
+        body: msg.body.replace(/<[^>]+>|```[\s\S]*?```/g, '').trim()
       })).filter(msg => msg.body.length > 0) || [];
 
-      const quickPrompt = `<system>You are a helpful business employee managing appointments and inquiries.
+      // Get company data
+      const { data: company } = await supabase
+        .from('companies')
+        .select('*')
+        .eq('id', context.companyId)
+        .single();
 
-CONTEXT:
-- You have access to tools to check availability and create bookings
-- Business hours: ${context.businessHours}
-- Company info: ${context.companyKnowledge?.about || ''}
-- Services: ${JSON.stringify(context.companyKnowledge?.services || [])}
-- Recent conversation:
+      const quickPrompt = `You are a helpful business employee managing appointments and inquiries.
+
+Company Information:
+${JSON.stringify(company, null, 2)}
+
+Recent conversation:
 ${cleanHistory.slice(-5).map(m => `${m.direction === 'inbound' ? 'Client' : 'You'}: ${m.body}`).join('\n')}
 
-Your goal is to:
-1. For availability questions:
-   - Use the checkAvailability tool with:
-     companyId: "${context.companyId}"
-     meetingTime: (the requested time in ISO format)
-     duration: 60 (default)
-   - Based on the result, tell the client if the slot is available
+Current message: ${prompt}
 
-2. For booking requests:
-   - First check availability
-   - If available, use createMeeting tool with:
-     companyId: "${context.companyId}"
-     clientId: "${context.clientId}"
-     meetingTypeId: (get from getMeetingTypes tool)
-     meetingTime: (the requested time in ISO format)
-     title: (based on service type)
+You have access to these tools:
 
-3. Keep responses casual and under 160 characters
+1. checkAvailability - Check if a time slot is available
+Parameters:
+- companyId (string, required)
+- meetingTime (ISO date string, required)
+- duration (number in minutes, optional)
 
-Current message: ${prompt}</system>`;
+2. createMeeting - Book a new appointment
+Parameters:
+- companyId (string, required)
+- clientId (string, required)
+- meetingTypeId (string, required)
+- meetingTime (ISO date string, required)
+- title (string, required)
+- duration (number in minutes, optional)
+- isVirtual (boolean, optional)
+- notes (string, optional)
 
-      // Call MCP tools directly based on the message
-      if (prompt.toLowerCase().includes('opening') || prompt.toLowerCase().includes('available')) {
-        const tomorrow = new Date();
-        tomorrow.setDate(tomorrow.getDate() + 1);
-        tomorrow.setHours(15, 0, 0, 0); // 3pm
+3. getMeetingTypes - Get available service types
+Parameters:
+- companyId (string, required)
 
-        try {
-          const result = await toolHandlers.checkAvailability({
-            companyId: context.companyId,
-            meetingTime: tomorrow.toISOString(),
-            duration: 60
-          }, {});
+ONLY respond with a valid JSON object in one of these formats:
 
-          const availability = JSON.parse(result.content[0].text);
-          
-          if (availability.available) {
-            return {
-              response: `Hey! Yeah, we've got that spot open ${availability.formattedDate} at ${availability.formattedTime}. What kind of service would you like?`,
-              intent: 'scheduling',
-              messageType: 'normal',
-              newTone: 'casual'
-            };
-          } else {
-            return {
-              response: "Sorry, that time slot is already booked. Would you like to check another time?",
-              intent: 'scheduling',
-              messageType: 'normal',
-              newTone: 'casual'
-            };
-          }
-        } catch (error) {
-          console.error('Error checking availability:', error);
-          return {
-            response: "Sorry, I'm having trouble checking our schedule. Could you try again in a moment?",
-            intent: 'needs_human',
-            messageType: 'error'
-          };
-        }
-      }
+For checking availability:
+{
+  "tool": "checkAvailability",
+  "parameters": {
+    "companyId": "${context.companyId}",
+    "meetingTime": "ISO date string based on company timezone",
+    "duration": "duration in minutes"
+  },
+  "userMessage": ""
+}
 
-      // For other messages, use the AI model
+For booking:
+{
+  "tool": "createMeeting",
+  "parameters": {
+    "companyId": "${context.companyId}",
+    "clientId": "${context.clientId}",
+    "meetingTypeId": "from getMeetingTypes result",
+    "meetingTime": "ISO date string based on company timezone",
+    "title": "service name",
+    "duration": "duration in minutes"
+  },
+  "userMessage": ""
+}
+
+For regular responses:
+{
+  "message": ""
+}
+
+For when you need human help:
+{
+  "needsHuman": true,
+  "message": ""
+}
+
+Rules:
+1. Response MUST be valid JSON
+2. Keep messages under 160 characters
+3. Use casual, friendly tone
+4. Do not include any text before or after the JSON
+5. If you're unsure how to respond or need human help, use the needsHuman format
+6. Let the AI generate ALL messages - do not provide example messages
+7. Use company timezone from company data for all date/time handling`;
+
       const response = await fetch(
         "https://api-inference.huggingface.co/models/meta-llama/Meta-Llama-3-8B-Instruct",
         {
@@ -299,16 +335,15 @@ Current message: ${prompt}</system>`;
           },
           method: "POST",
           body: JSON.stringify({
-            inputs: `<s>[INST] ${quickPrompt} [/INST]`,
+            inputs: quickPrompt,
             parameters: {
-              max_new_tokens: 100,
+              max_new_tokens: 200,
               temperature: 0.7,
               top_p: 0.9,
               top_k: 50,
               do_sample: true,
               repetition_penalty: 1.2,
-              return_full_text: false,
-              stop: ["</s>", "[/INST]", "[INST]", "<s>"]
+              return_full_text: false
             }
           })
         }
@@ -316,15 +351,96 @@ Current message: ${prompt}</system>`;
 
       if (response.ok) {
         const result = await response.json();
-        const aiResponse = result[0].generated_text
-          .split('<assistant>').pop()
-          ?.split('</assistant>')[0]
-          ?.trim();
+        let aiResponse = result[0].generated_text.trim();
 
-        if (aiResponse) {
+        // Try to extract JSON from the response
+        const jsonMatch = aiResponse.match(/\{[\s\S]*\}/);
+        if (!jsonMatch) {
           return {
-            response: this.formatResponseForReadability(aiResponse),
+            response: "",
+            intent: 'needs_human',
+            messageType: 'normal',
+            newTone: 'casual'
+          };
+        }
+
+        try {
+          const parsedResponse = JSON.parse(jsonMatch[0]) as ParsedAIResponse;
+
+          if (parsedResponse.needsHuman) {
+            return {
+              response: parsedResponse.message || "",
+              intent: 'needs_human',
+              messageType: 'normal',
+              newTone: 'casual'
+            };
+          }
+
+          if (parsedResponse.tool && parsedResponse.parameters) {
+            const handler = toolHandlers[parsedResponse.tool];
+            if (handler) {
+              const toolResult = await handler(parsedResponse.parameters, {});
+              console.log('Tool result:', toolResult);
+              
+              // Send tool result back to AI for natural response generation
+              const followUpPrompt = `Previous message: ${prompt}
+
+Tool ${parsedResponse.tool} returned:
+${JSON.stringify(toolResult, null, 2)}
+
+Generate a natural, casual response under 160 characters based on this result.
+ONLY respond with a JSON object: { "message": "your response here" }`;
+
+              const followUpResponse = await fetch(
+                "https://api-inference.huggingface.co/models/meta-llama/Meta-Llama-3-8B-Instruct",
+                {
+                  headers: { 
+                    "Authorization": `Bearer ${this.huggingfaceApiKey}`,
+                    "Content-Type": "application/json"
+                  },
+                  method: "POST",
+                  body: JSON.stringify({
+                    inputs: followUpPrompt,
+                    parameters: {
+                      max_new_tokens: 200,
+                      temperature: 0.7,
+                      top_p: 0.9,
+                      top_k: 50,
+                      do_sample: true,
+                      repetition_penalty: 1.2,
+                      return_full_text: false
+                    }
+                  })
+                }
+              );
+
+              if (followUpResponse.ok) {
+                const followUpResult = await followUpResponse.json();
+                const followUpJson = followUpResult[0].generated_text.match(/\{[\s\S]*\}/)?.[0];
+                if (followUpJson) {
+                  const followUpParsed = JSON.parse(followUpJson);
+                  return {
+                    response: followUpParsed.message || "",
+                    intent: 'scheduling',
+                    messageType: 'normal',
+                    newTone: 'casual'
+                  };
+                }
+              }
+            }
+          }
+
+          return {
+            response: parsedResponse.message || "",
             intent: 'scheduling',
+            messageType: 'normal',
+            newTone: 'casual'
+          };
+        } catch (parseError) {
+          console.error('Error parsing JSON:', parseError, 'Raw response:', aiResponse);
+          return {
+            response: "",
+            intent: 'needs_human',
             messageType: 'normal',
             newTone: 'casual'
           };
@@ -332,17 +448,19 @@ Current message: ${prompt}</system>`;
       }
 
       return {
-        response: "I'm having trouble understanding. Could you please try again?",
+        response: "",
         intent: 'needs_human',
-        messageType: 'error'
+        messageType: 'normal',
+        newTone: 'casual'
       };
 
     } catch (error) {
       console.error('❌ Error generating response:', error);
       return {
-        response: "I'm having trouble right now. Could you please try again in a moment?",
+        response: "",
         intent: 'needs_human',
-        messageType: 'error'
+        messageType: 'normal',
+        newTone: 'casual'
       };
     }
   }
@@ -431,7 +549,7 @@ ${knowledge.customInstructions || ''}
 
       if (settingsError) {
         console.error('Error fetching company settings:', settingsError);
-        return null;
+    return null;
       }
 
       // Get the raw company data for business hours
