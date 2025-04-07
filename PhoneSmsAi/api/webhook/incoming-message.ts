@@ -8,7 +8,6 @@ import { EmbeddingService } from '../../src/services/embeddings';
 import AISchedulingService from '../../src/services/AISchedulingService';
 import { createClient } from '@supabase/supabase-js';
 import { CloudAIService } from '../../api/ai/cloudAI';
-import { getTimezoneForLocation, convertToUTC } from '../../src/utils/countries';
 
 // Disable Vercel's automatic body parsing
 export const config = {
@@ -179,8 +178,6 @@ async function storeAppointment(clientId: string, companyId: string, message: st
     country: companyResult?.country || 'Canada' 
   };
 
-  const timezone = getTimezoneForLocation(companyInfo.city, companyInfo.country);
-
   // Calculate appointment date/time
   const today = new Date();
   const daysOfWeek = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
@@ -222,7 +219,7 @@ async function storeAppointment(clientId: string, companyId: string, message: st
   );
 
   // Convert to UTC for storage
-  const formattedDate = convertToUTC(localDate, timezone).toISOString();
+  const formattedDate = localDate.toISOString();
   
   try {
     // Insert the meeting
@@ -436,7 +433,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const formattedMessageHistory = messageHistory?.map(m => ({
       body: m.body || '',
       direction: m.direction as 'inbound' | 'outbound',
-      timestamp: new Date(m.created_at)
+      timestamp: new Date(m.created_at).toISOString()
     })) || [];
 
     const clientMessages = messageHistory
@@ -469,7 +466,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                  new Date().getHours() < 17 ? 'afternoon' : 'evening',
       lastMessage: body,
       messageHistory: formattedMessageHistory,
-      clientTone
+      clientTone,
+      fromCity: parsedBody.FromCity || 'Unknown',
+      fromCountry: parsedBody.FromCountry || 'Unknown'
     };
 
     // Generate AI response
