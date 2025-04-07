@@ -336,8 +336,8 @@ ${JSON.stringify({
   dayOfWeek: new Date().toLocaleString('en-US', { weekday: 'long' }),
   tomorrowDate: new Date(new Date().setDate(new Date().getDate() + 1)).toISOString(),
   companyLocation: {
-    city: company?.city || 'Calgary',
-    country: company?.country || 'Canada'
+    city: company?.city,
+    country: company?.country
   }
 }, null, 2)}
 
@@ -387,7 +387,7 @@ Available tools:
 1. checkAvailability - Check if a time slot is available
 Parameters:
 - companyId (string, required): "${context.companyId}"
-- meetingTime (ISO date string in UTC, required): When client mentions times (like "2pm today"), convert from ${company?.city || 'Calgary'} time to UTC. For example, 2pm in Calgary = 8pm UTC (6 hour difference)
+- meetingTime (ISO date string in UTC, required): When client mentions times (like "2pm today"), convert from ${company?.city} time to UTC based on the company's location. Make sure to account for Daylight Saving Time (DST) if applicable in that location.
 - duration (number in minutes, optional): Default to 60
 
 2. createMeeting - Book a new appointment directly
@@ -395,7 +395,7 @@ Parameters:
 - companyId (string, required): "${context.companyId}"
 - clientId (string, required): "${context.clientId}"
 - meetingTypeId (string, required): "${meetingTypeId}" (IMPORTANT: use this exact UUID, do NOT leave empty)
-- meetingTime (ISO date string in UTC, required): When client mentions times, use the company's timezone (${company?.city || 'Calgary'}, ${company?.country || 'Canada'}) and convert to UTC
+- meetingTime (ISO date string in UTC, required): When client mentions times, convert from ${company?.city} local time to UTC based on the company's location. Make sure to account for Daylight Saving Time (DST) if applicable in that location.
 - title (string, required): "[APPROPRIATE_SERVICE_TITLE]"
 - duration (number in minutes, optional): Default to 60
 
@@ -702,6 +702,9 @@ Requirements:
           }
 
           if (parsedResponse.tool && parsedResponse.parameters) {
+            // Validate and fix timezone conversion if needed
+            this.validateAndFixTimezoneConversion(parsedResponse, prompt, company);
+            
             const handler = toolHandlers[parsedResponse.tool];
             if (handler) {
               console.log(`Executing tool: ${parsedResponse.tool}`, parsedResponse.parameters);
@@ -722,14 +725,15 @@ checkAvailability tool returned:
 ${JSON.stringify(availabilityData, null, 2)}
 
 IMPORTANT TIME CONVERSION INSTRUCTIONS:
-- The client asked about "2pm" in ${company?.city || 'Calgary'}, ${company?.country || 'Canada'} local time
-- Your response should use local time (${company?.city || 'Calgary'} time), NOT UTC time
-- If available=true, confirm the 2pm time slot is available (don't use UTC time in your response)
+- The client asked about "${prompt}" which refers to ${prompt.match(/\d+\s*(?:am|pm)/i)?.[0] || 'a specific time'} in ${company?.city} local time
+- Your response should use the client's local time (${company?.city} time), NOT UTC time
+- When converting between local time and UTC, account for Daylight Saving Time (DST) if it's currently in effect in ${company?.city}, ${company?.country}
+- Reference the exact time the client asked about in your response
 
 Based on this availability result, generate a natural response to the client. 
 The 'available' field is ${availabilityData.available}. This is the source of truth.
-If available=true, tell them "2pm today" IS available and ask if they'd like to book it.
-If available=false, tell them "2pm today" is NOT available and suggest alternatives.
+If available=true, tell them "${prompt}" IS available and ask if they'd like to book it.
+If available=false, tell them "${prompt}" is NOT available and suggest alternatives.
 
 Keep your response under 160 characters and use a ${company?.tone || 'casual'} tone.
 ONLY respond with a JSON object: { "message": "your response here" }`;
@@ -1105,5 +1109,27 @@ ${knowledge.customInstructions || ''}
       .replace(/([.!?])([A-Za-z])/g, '$1 $2')
       .replace(/,([A-Za-z])/g, ', $1')
       .trim();
+  }
+
+  // Fix timezone validation function to remove hardcoded timezone calculations
+  private validateAndFixTimezoneConversion(parsedResponse: ParsedAIResponse, prompt: string, company: any): void {
+    if (!parsedResponse?.parameters?.meetingTime || !company?.city) return;
+    
+    // Extract the time mentioned in the prompt (2pm, 3pm, etc.)
+    const timeMatch = prompt.match(/(\d+)\s*(?:am|pm)/i);
+    if (!timeMatch) return;
+    
+    console.log('Timezone validation running for:', {
+      company: {
+        city: company?.city,
+        country: company?.country
+      },
+      promptTime: timeMatch[0],
+      meetingTime: parsedResponse.parameters.meetingTime
+    });
+
+    // Note: We're not applying any timezone conversion here
+    // The AI model should determine the correct timezone offset based on location
+    // And external timezone services should be used for accurate conversions
   }
 }

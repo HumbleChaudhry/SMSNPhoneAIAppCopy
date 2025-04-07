@@ -11,7 +11,12 @@ import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
 import { useMeetingsStore } from '../../../../src/stores/MeetingsStore';
-import { getTimezoneForLocation, formatTimeForTimezone, convertToLocalTime } from '../../../../src/utils/countries';
+import { DateTime } from 'luxon';
+import { 
+  getTimezoneFromLocation, 
+  convertToTimezone, 
+  formatTimeInTimezone 
+} from '../../../../src/utils/timezones';
 
 // Meeting type definition
 interface Meeting {
@@ -57,7 +62,7 @@ export default function ScheduleScreen() {
 
   // Get company timezone once
   const companyTimezone = useMemo(() => {
-    return getTimezoneForLocation(company?.city || '', company?.country || 'US');
+    return getTimezoneFromLocation(company?.city || '', company?.country || 'US');
   }, [company?.city, company?.country]);
 
   // Filter meetings based on selected date and view
@@ -77,9 +82,9 @@ export default function ScheduleScreen() {
 
     return meetings.filter(meeting => {
       if (!meeting.meeting_time) return false;
-      const meetingDate = convertToLocalTime(new Date(meeting.meeting_time), companyTimezone);
-      const localStartDate = convertToLocalTime(startDate, companyTimezone);
-      const localEndDate = convertToLocalTime(endDate, companyTimezone);
+      const meetingDate = convertToTimezone(meeting.meeting_time, companyTimezone);
+      const localStartDate = convertToTimezone(startDate.toISOString(), companyTimezone);
+      const localEndDate = convertToTimezone(endDate.toISOString(), companyTimezone);
       return meetingDate >= localStartDate && meetingDate < localEndDate;
     });
   }, [meetings, selectedDate, view, companyTimezone]);
@@ -196,8 +201,8 @@ export default function ScheduleScreen() {
     }
     
     // Convert UTC time to company's timezone
-    const startTime = convertToLocalTime(new Date(item.meeting_time), companyTimezone);
-    const endTime = new Date(startTime.getTime() + (item.duration || 60) * 60000);
+    const startTime = DateTime.fromISO(item.meeting_time).setZone(companyTimezone);
+    const endTime = startTime.plus({ minutes: item.duration || 60 });
     
     return (
       <Pressable
@@ -227,7 +232,7 @@ export default function ScheduleScreen() {
           <View style={styles.meetingDetailRow}>
             <MaterialCommunityIcons name="clock-outline" size={20} color="#666" />
             <Text style={styles.meetingDetailText}>
-              {formatTimeForTimezone(startTime, companyTimezone)}
+              {formatTimeInTimezone(item.meeting_time, companyTimezone)}
             </Text>
           </View>
           
@@ -354,8 +359,8 @@ export default function ScheduleScreen() {
       if (!meeting || !meeting.meeting_time) return;
       
       // Convert UTC time to company's timezone for grouping
-      const meetingDate = convertToLocalTime(new Date(meeting.meeting_time), companyTimezone);
-      const dateKey = format(meetingDate, 'yyyy-MM-dd');
+      const meetingDate = DateTime.fromISO(meeting.meeting_time).setZone(companyTimezone);
+      const dateKey = meetingDate.toFormat('yyyy-MM-dd');
       
       if (!grouped[dateKey]) {
         grouped[dateKey] = [];
@@ -366,10 +371,10 @@ export default function ScheduleScreen() {
     // Sort by date and convert to array format
     return Object.entries(grouped)
       .map(([dateStr, meetings]) => ({
-        date: parseISO(dateStr),
+        date: DateTime.fromISO(dateStr).toJSDate(),
         meetings: meetings.sort((a, b) => {
-          const aTime = convertToLocalTime(new Date(a.meeting_time), companyTimezone).getTime();
-          const bTime = convertToLocalTime(new Date(b.meeting_time), companyTimezone).getTime();
+          const aTime = DateTime.fromISO(a.meeting_time).setZone(companyTimezone).toMillis();
+          const bTime = DateTime.fromISO(b.meeting_time).setZone(companyTimezone).toMillis();
           return aTime - bTime;
         })
       }))

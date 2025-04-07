@@ -3,7 +3,8 @@
 const { McpServer, ResourceTemplate } = require('@modelcontextprotocol/sdk/dist/cjs/server/mcp');
 import { z } from "zod";
 import { supabase } from "../../lib/supabase-api";
-import { getTimezoneForLocation, convertToUTC } from "../../src/utils/countries";
+import { DateTime } from 'luxon';
+import { getTimezoneFromLocation, convertToUTC } from "../../src/utils/timezones";
 
 // Add type for McpServer
 type McpServerType = typeof McpServer;
@@ -183,7 +184,23 @@ const toolHandlers = {
         }
       }
 
-      // Create the meeting
+      // Get company data for timezone
+      const { data: companyData } = await supabase
+        .from('companies')
+        .select('city, country')
+        .eq('id', params.companyId)
+        .single();
+
+      // Replace the manual timezone determination with our utility function
+      const timezone = getTimezoneFromLocation(
+        companyData?.city || "", 
+        companyData?.country || ""
+      );
+      
+      // Use the convertToUTC function from our utility
+      const utcMeetingTime = convertToUTC(params.meetingTime, timezone);
+
+      // Create the meeting (update meeting_time to use UTC time)
       const { data: meeting, error } = await supabase
         .from('meetings')
         .insert({
@@ -191,7 +208,7 @@ const toolHandlers = {
           client_id: params.clientId,
           meeting_type_id: params.meetingTypeId,
           title: params.title || `${meetingType?.name || 'Car Wash'} Appointment`,
-          meeting_time: params.meetingTime,
+          meeting_time: utcMeetingTime.toISOString(), // Use the converted UTC time
           duration: params.duration || (meetingType?.duration || 60),
           is_virtual: false,
           status: 'scheduled',
@@ -405,13 +422,14 @@ async function checkAvailability(params: CheckAvailabilityParams) {
       .eq('id', params.companyId)
       .single();
 
-    const timezone = getTimezoneForLocation(
-      companyData?.city || '', 
-      companyData?.country || 'US'
+    // Use our timezone utility instead of the inline function
+    const timezone = getTimezoneFromLocation(
+      companyData?.city || "", 
+      companyData?.country || ""
     );
-
-    // Convert meeting time to UTC
-    const utcMeetingTime = convertToUTC(new Date(params.meetingTime), timezone);
+    
+    // Use our utility function to convert to UTC
+    const utcMeetingTime = convertToUTC(params.meetingTime, timezone);
 
     // Check for overlapping meetings
     const { data: existingMeetings } = await supabase

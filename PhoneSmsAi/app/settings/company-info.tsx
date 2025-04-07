@@ -5,7 +5,17 @@ import { useRouter } from 'expo-router';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { supabase } from '../../lib/supabase';
 import { appColors } from '../../src/theme';
-import { countries } from '../../src/utils/countries'; // You'll need to create this
+// Replace the countries import with a simple array
+// import { countries } from '../../src/utils/countries';
+
+// Define common countries directly in this file
+const countries = [
+  { code: 'US', name: 'United States' },
+  { code: 'CA', name: 'Canada' },
+  { code: 'GB', name: 'United Kingdom' },
+  { code: 'AU', name: 'Australia' },
+  // Add more as needed
+];
 
 export default function CompanyInfoScreen() {
   const router = useRouter();
