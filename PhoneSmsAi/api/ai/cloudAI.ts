@@ -385,16 +385,15 @@ ${JSON.stringify({
 Company Context:
 ${JSON.stringify({
   name: company?.name,
-  businessHours: (() => {
-    try {
-      return typeof company?.business_hours === 'string' && company.business_hours.startsWith('{') 
-        ? JSON.parse(company?.business_hours || '{}')
-        : { note: company?.business_hours || 'No business hours set' };
-    } catch (e) {
-      console.error('Failed to parse business hours:', e);
-      return { error: 'Invalid business hours format', raw: company?.business_hours };
-    }
-  })(),
+  businessHours: typeof company?.business_hours === 'string' ? 
+    (() => {
+      try { 
+        return JSON.parse(company.business_hours);
+      } catch (e) {
+        console.warn('Failed to parse business_hours JSON, using as string:', e);
+        return company.business_hours;
+      }
+    })() : company?.business_hours || {},
   city: company?.city,
   country: company?.country,
   about: company?.knowledge?.about,
@@ -423,7 +422,16 @@ ${JSON.stringify(clientMeetings.map((meeting: any) => ({
 })), null, 2)}
 
 CONTEXT:
-- Business hours: ${JSON.stringify(JSON.parse(company?.business_hours || '{}'))}
+- Business hours: ${(() => {
+    try {
+      return JSON.stringify(typeof company?.business_hours === 'string' ? 
+        JSON.parse(company?.business_hours || '{}') : 
+        company?.business_hours || {});
+    } catch (e) {
+      console.warn('Failed to parse business_hours JSON in context, using empty object:', e);
+      return JSON.stringify({});
+    }
+  })()}
 - Company info: ${company?.knowledge?.about || ''}
 - Recent conversation:
 ${cleanHistory.map(m => `${m.direction === 'inbound' ? 'Client' : 'You'}: ${m.body}`).join('\n')}
