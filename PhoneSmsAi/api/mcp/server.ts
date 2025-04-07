@@ -102,6 +102,33 @@ const toolHandlers = {
 
   createMeeting: async (params: CreateMeetingParams, extra: any) => {
     try {
+      // Validate meeting type ID
+      if (!params.meetingTypeId || params.meetingTypeId === 'appropriate-id-from-meeting-types-list') {
+        console.error('Invalid meeting type ID provided:', params.meetingTypeId);
+        // Get a real meeting type as a fallback
+        const { data: fallbackTypes } = await supabase
+          .from('meeting_types')
+          .select('id, name')
+          .eq('company_id', params.companyId)
+          .limit(1);
+        
+        if (fallbackTypes && fallbackTypes.length > 0) {
+          console.log('Using fallback meeting type:', fallbackTypes[0]);
+          params.meetingTypeId = fallbackTypes[0].id;
+        } else {
+          return {
+            content: [{
+              type: "text" as const,
+              text: JSON.stringify({
+                success: false,
+                message: "Sorry, I couldn't find a suitable appointment type. Please specify what kind of service you'd like."
+              })
+            }],
+            isError: true
+          };
+        }
+      }
+
       // First check availability directly
       const availability = await checkAvailability({
         companyId: params.companyId,
@@ -123,11 +150,38 @@ const toolHandlers = {
       }
 
       // Get meeting type details
-      const { data: meetingType } = await supabase
+      const { data: meetingType, error: typeError } = await supabase
         .from('meeting_types')
         .select('name, duration')
         .eq('id', params.meetingTypeId)
         .single();
+
+      if (typeError) {
+        console.error('Error fetching meeting type:', typeError);
+        // Try to find a default meeting type
+        const { data: defaultType } = await supabase
+          .from('meeting_types')
+          .select('id, name, duration')
+          .eq('company_id', params.companyId)
+          .limit(1)
+          .single();
+        
+        if (defaultType) {
+          params.meetingTypeId = defaultType.id;
+          params.title = defaultType.name;
+        } else {
+          return {
+            content: [{
+              type: "text" as const,
+              text: JSON.stringify({
+                success: false,
+                message: "Sorry, I couldn't find any available service types. Please try again or contact us directly."
+              })
+            }],
+            isError: true
+          };
+        }
+      }
 
       // Create the meeting
       const { data: meeting, error } = await supabase
@@ -148,7 +202,17 @@ const toolHandlers = {
         .single();
 
       if (error) {
-        throw error;
+        console.error('Error creating meeting:', error);
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "Sorry, I ran into a technical issue booking your appointment. Let's try again - what time works for you?"
+            })
+          }],
+          isError: true
+        };
       }
 
       // Format the time in a human-readable way
@@ -184,7 +248,7 @@ const toolHandlers = {
           type: "text" as const,
           text: JSON.stringify({
             success: false,
-            message: "Sorry, I couldn't book your appointment. Please try again or contact us directly."
+            message: "Sorry, I couldn't book your appointment. Please try again with a different time."
           })
         }],
         isError: true

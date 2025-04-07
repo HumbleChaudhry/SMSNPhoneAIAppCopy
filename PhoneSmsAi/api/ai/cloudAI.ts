@@ -4,6 +4,7 @@ import { supabase } from '../../lib/supabase-api';
 import twilio from 'twilio';
 import mcpServer, { toolHandlers } from '../mcp/server';
 import { z } from 'zod';
+import { GoogleGenerativeAI } from "@google/generative-ai";
 
 interface CompanyContext {
   companySettings: any;
@@ -66,13 +67,13 @@ interface MeetingType {
   id: string;
   name: string;
   duration: number;
-  color: string;
-  description?: string;
   company_id: string;
-  is_default: boolean;
-  requires_approval: boolean;
-  created_at: string;
-  updated_at: string;
+  description?: string;
+  color?: string;
+  is_default?: boolean;
+  requires_approval?: boolean;
+  created_at?: string;
+  updated_at?: string;
 }
 
 interface McpResources {
@@ -139,12 +140,16 @@ export class CloudAIService {
   private supabaseKey: string;
   private cohereApiKey: string;
   private replicateApiToken: string;
+  private googleAiKey: string;
+  private googleAi: GoogleGenerativeAI;
 
   constructor() {
     this.huggingfaceApiKey = process.env.EXPO_PUBLIC_HUGGINGFACE_API_KEY!;
-    if (!this.huggingfaceApiKey) {
-      throw new Error('EXPO_PUBLIC_HUGGINGFACE_API_KEY is not set');
+    this.googleAiKey = process.env.EXPO_PUBLIC_GEMENI_API_KEY!;
+    if (!this.googleAiKey) {
+      throw new Error('EXPO_PUBLIC_GEMENI_API_KEY is not set');
     }
+    this.googleAi = new GoogleGenerativeAI(this.googleAiKey);
     this.supabaseUrl = process.env.SUPABASE_URL!;
     this.supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
     this.cohereApiKey = process.env.COHERE_API_KEY!;
@@ -277,10 +282,25 @@ export class CloudAIService {
         console.error('Error fetching meeting types:', mtError);
       }
 
-      const quickPrompt = `You are a helpful business employee managing appointments and inquiries.
+      // Find car wash meeting type if it exists
+      const carWashType = meetingTypes.find((t: any) => 
+        t.name?.toLowerCase().includes('wash') || 
+        t.name?.toLowerCase().includes('car')
+      );
+      
+      // Default meeting type (first one in the list) as fallback
+      const defaultMeetingTypeId = meetingTypes[0]?.id || "";
+      
+      // Use the most appropriate meeting type ID
+      const meetingTypeId = carWashType?.id || defaultMeetingTypeId;
+      
+      console.log('Selected meeting type:', { 
+        id: meetingTypeId, 
+        name: carWashType?.name || meetingTypes[0]?.name || 'Default',
+        availableTypes: meetingTypes.map((t: any) => ({ id: t.id, name: t.name }))
+      });
 
-IMPORTANT: You MUST respond with ONLY a single JSON object. No other text or explanations.
-Your response will be parsed as JSON, so it must be valid JSON format.
+      const quickPrompt = `You are a helpful business employee managing appointments and inquiries.
 
 Current Date/Time Context:
 ${JSON.stringify({
@@ -307,117 +327,93 @@ Meeting Types:
 ${JSON.stringify(meetingTypes || [], null, 2)}
 
 CONTEXT:
-- You have access to tools to check availability and create bookings
 - Business hours: ${JSON.stringify(JSON.parse(company?.business_hours || '{}'))}
 - Company info: ${company?.knowledge?.about || ''}
-- Services: ${JSON.stringify(company?.knowledge?.services || [])}
 - Recent conversation:
 ${cleanHistory.map(m => `${m.direction === 'inbound' ? 'Client' : 'You'}: ${m.body}`).join('\n')}
 
-Conversation Analysis:
-- If client mentioned a time (like "4pm tomorrow"), they want to book at that time
-- If client mentioned a service after you asked what service they prefer, you should book that service
-- If the last message was asking about service preferences and client responded with a service type, complete the booking
+IMPORTANT - Message Analysis:
+1. CAREFULLY distinguish between three types of messages:
+   - Availability questions: "Do you have X time available?" "Is X time open?" "Can I get in at X time?"
+   - Booking requests: "Book me for X time" "I want to schedule for X time" "I'd like to come in at X time"
+   - Booking confirmations: "Yes" "Book that" "Let's do it" "Confirm" "Sounds good" (after you've told them a time is available)
 
-Your goal is to:
-1. For availability questions:
-   - Use the checkAvailability tool with:
-     companyId: "${context.companyId}"
-     meetingTime: (the requested time in ISO format and timzone in city ${company?.city}) and country (${company?.country})
-     duration: 60 (default)
-   - Based on the result, tell the client if the slot is available
+2. For availability questions:
+   - Use checkAvailability tool to check if the time is available
+   - Respond with whether the time is available
 
-2. For booking requests:
-   - First check availability (if not already checked)
-   - Once client has specified service type, use createMeeting tool with:
-     companyId: "${context.companyId}"
-     clientId: "${context.clientId}"
-     meetingTypeId: (choose based on service mentioned)
-     meetingTime: (the requested time in ISO format and timzone in city ${company?.city}) and country (${company?.country})
-     title: (based on service type, like "Car wash" or "Cleaning")
-     duration: 60 (default)
+3. For booking requests or booking confirmations:
+   - Use createMeeting to book the appointment
+   - ALWAYS book when client confirms they want the time slot
+   - Use the exact meetingTypeId provided below
 
-3. Keep responses casual and under 160 characters
-
+4. If unclear, ask for clarification with a simple text response
+   
 Current Message: ${prompt}
 
 Available tools:
 
 1. checkAvailability - Check if a time slot is available
 Parameters:
-- companyId (string, required)
-- meetingTime (ISO date string and timzone in city ${company?.city}) and country (${company?.country}, required)
-- duration (number in minutes, optional)
+- companyId (string, required): "${context.companyId}"
+- meetingTime (ISO date string in UTC, required): Convert client's local time to UTC
+- duration (number in minutes, optional): Default to 60
 
-2. createMeeting - Book a new appointment
+2. createMeeting - Book a new appointment directly
 Parameters:
-- companyId (string, required)
-- clientId (string, required)
-- meetingTypeId (string, required)
-- meetingTime (ISO date string and timzone in city ${company?.city}) and country (${company?.country}, required)
-- title (string, required)
-- duration (number in minutes, optional)
-- isVirtual (boolean, optional)
-- notes (string, optional)
+- companyId (string, required): "${context.companyId}"
+- clientId (string, required): "${context.clientId}"
+- meetingTypeId (string, required): "${meetingTypeId}" (must use exactly this UUID)
+- meetingTime (ISO date string in UTC, required): Convert client's local time to UTC
+- title (string, required): "Car wash"
+- duration (number in minutes, optional): Default to 60
 
-3. getMeetingTypes - Get available service types
-Parameters:
-- companyId (string, required)
+Response Format Options:
 
-Response Format Options (choose ONE):
-
-For checking availability:
+1. For checking availability:
 {
   "tool": "checkAvailability",
   "parameters": {
     "companyId": "${context.companyId}",
-    "meetingTime": "ISO date string for requested time (find the timzone using city ${company?.city}) and country (${company?.country})",
-    "duration": number
+    "meetingTime": "[ISO_DATE_TIME_IN_UTC]",
+    "duration": 60
   },
-  "userMessage": "your casual response here"
+  "userMessage": "Let me check if that time works for you."
 }
 
-For booking an appointment:
+2. For booking an appointment (use for booking requests OR confirmations):
 {
   "tool": "createMeeting",
   "parameters": {
     "companyId": "${context.companyId}",
     "clientId": "${context.clientId}",
-    "meetingTypeId": "meeting type id from the meetingTypes list",
-    "meetingTime": "ISO date string for requested time (convert to UTC)",
-    "title": "title based on service type like 'Car wash' or 'Cleaning'",
+    "meetingTypeId": "${meetingTypeId}",
+    "meetingTime": "[ISO_DATE_TIME_IN_UTC]",
+    "title": "[APPROPRIATE_SERVICE_TITLE]",
     "duration": 60
   },
-  "userMessage": "your response here using a casual tone"
+  "userMessage": "You're all set for your appointment."
 }
 
-For a simple text response:
+3. For clarification or simple responses:
 {
-  "message": "your response here"
-}
-
-For when you need human help:
-{
-  "needsHuman": true,
-  "message": "reason for needing human help"
+  "message": "your response"
 }
 
 Requirements:
-- Response MUST be a single, valid JSON object
-- No text before or after the JSON
-- No code blocks, quotes or other formatting
+- Respond with a single, valid JSON object
 - Messages must be under 160 characters
-- Use a casual, friendly tone
+- Use ${company?.tone} tone
 - All dates must be in ISO format in UTC
-- All durations must be numbers in minutes
-- When checking availability for "tomorrow", use ${new Date(new Date().setDate(new Date().getDate() + 1)).toISOString().split('T')[0]} as the date
-- Use client's timezone based on their city (${company?.city}) and country (${company?.country}) for all date/time handling
-- If the last message was about service type, book that service using the previously discussed time
-- Find the right meetingTypeId from the meetingTypes array based on service name similarity`;
+- If client is asking about availability ("is X available?"), ONLY check availability - don't book
+- If client is confirming or explicitly requesting a booking, use createMeeting to book it
+- Always use appropriate tool for the client's intent`;
 
       console.log('Sending prompt to AI...');
 
       try {
+        // Comment out Hugging Face implementation
+        /*
         // Add timeout to fetch request using AbortController
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
@@ -447,19 +443,22 @@ Requirements:
         );
         
         clearTimeout(timeoutId);
+        */
 
-        console.log('API response status:', response.status);
-        
-        if (!response.ok) {
-          const errorText = await response.text();
-          console.error('API error response:', errorText);
-          throw new Error(`API returned ${response.status}: ${errorText}`);
+        // Add Gemini implementation
+        console.log('Sending prompt to Gemini...');
+        const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+        const result = await model.generateContent([
+          { text: quickPrompt }
+        ]);
+        const response = await result.response;
+
+        const responseText = response.text();
+        if (!responseText) {
+          throw new Error('No response from Gemini');
         }
 
-        const result = await response.json();
-        console.log('Raw AI response:', JSON.stringify(result));
-        
-        let aiResponse = result[0]?.generated_text?.trim() || "";
+        let aiResponse = responseText;
         console.log('Raw AI response:', aiResponse);
 
         // Clean up the response to extract just the JSON
@@ -480,19 +479,27 @@ Requirements:
             // Find the JSON with tool and parameters if available
             const toolMatch = nonEmptyMatches.find((match: string) => 
               match.includes('"tool"') && 
-              (match.includes('"checkAvailability"') || match.includes('"createMeeting"'))
+              (match.includes('"createMeeting"'))
             );
             
             // Use the tool match if found, otherwise the first non-empty match
             aiResponse = toolMatch || nonEmptyMatches[0];
             console.log('Selected best JSON object from response');
-          } else {
-            // Use the first match if no non-empty matches
+          } else if (jsonMatches[0]) {
+            // Use the first match if no non-empty matches, with null check
             aiResponse = jsonMatches[0];
+          } else {
+            console.error('No valid JSON objects found in response');
+            throw new Error('No valid JSON objects found in response');
           }
         } else if (!aiResponse.startsWith('{')) {
-          console.error('Response does not contain valid JSON');
-          throw new Error('Invalid JSON response format');
+          console.error('Invalid response format received:', aiResponse);
+          return {
+            response: "I'm having trouble processing that request. Let me try again.",
+            intent: 'auto',
+            messageType: 'error',
+            newTone: 'casual'
+          };
         }
 
         console.log('Cleaned AI response:', aiResponse);
@@ -552,6 +559,29 @@ Requirements:
               if (!required.every(param => param in params)) {
                 throw new Error('Missing required parameters for createMeeting');
               }
+              
+              // Check for placeholder meeting type IDs and fix them
+              if (params.meetingTypeId === 'appropriate-id-from-meeting-types-list' || 
+                  !params.meetingTypeId.match(/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i)) {
+                console.warn('Detected placeholder meetingTypeId:', params.meetingTypeId);
+                
+                // Find a car wash meeting type
+                const carWashType = meetingTypes.find((t: any) => 
+                  t.name?.toLowerCase().includes('wash') || 
+                  t.name?.toLowerCase().includes('car')
+                );
+                
+                if (carWashType?.id) {
+                  console.log('Found car wash meeting type:', carWashType.id);
+                  params.meetingTypeId = carWashType.id;
+                } else if (meetingTypes.length > 0) {
+                  console.log('Using first available meeting type:', meetingTypes[0].id);
+                  params.meetingTypeId = meetingTypes[0].id;
+                } else {
+                  throw new Error('No valid meeting type found. Please try again.');
+                }
+              }
+              
               // Ensure duration is a number if present
               if (params.duration) {
                 params.duration = Number(params.duration);
@@ -601,80 +631,58 @@ ONLY respond with a JSON object: { "message": "your response here" }`;
 
               console.log('Sending follow-up prompt to AI...');
               
-              // Add timeout to follow-up request
-              const followUpController = new AbortController();
-              const followUpTimeoutId = setTimeout(() => followUpController.abort(), 10000);
-              
-              const followUpResponse = await fetch(
-                "https://api-inference.huggingface.co/models/meta-llama/Meta-Llama-3-8B-Instruct",
-                {
-                  headers: { 
-                    "Authorization": `Bearer ${this.huggingfaceApiKey}`,
-                    "Content-Type": "application/json"
-                  },
-                  method: "POST",
-                  body: JSON.stringify({
-                    inputs: followUpPrompt,
-                    parameters: {
-                      max_new_tokens: 300,
-                      temperature: 0.5,
-                      top_p: 0.95,
-                      top_k: 50,
-                      do_sample: true,
-                      repetition_penalty: 1.2,
-                      return_full_text: false
-                    }
-                  }),
-                  signal: followUpController.signal
-                }
-              );
-              
-              clearTimeout(followUpTimeoutId);
+              const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+              const followUpResult = await model.generateContent([
+                { text: followUpPrompt }
+              ]);
+              const followUpResponse = await followUpResult.response;
 
-              if (followUpResponse.ok) {
-                const followUpResult = await followUpResponse.json();
-                let followUpText = followUpResult[0]?.generated_text?.trim() || "";
-                
-                // Clean up follow-up response
-                followUpText = followUpText
-                  .replace(/```json\s*|\s*```/g, '')
-                  .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
-                  .trim();
-                
-                // Extract JSON with regex
-                const followUpJsonMatch = followUpText.match(/\{(?:[^{}]|(?:\{[^{}]*\}))*\}/g);
-                if (followUpJsonMatch) {
-                  followUpText = followUpJsonMatch[0];
-                } else if (!followUpText.startsWith('{')) {
-                  throw new Error('Invalid follow-up response format');
-                }
-                
-                // Balance JSON
-                let balancedFollowUpJSON = followUpText;
-                const followUpOpenBraces = (balancedFollowUpJSON.match(/\{/g) || []).length;
-                const followUpCloseBraces = (balancedFollowUpJSON.match(/\}/g) || []).length;
-                
-                if (followUpOpenBraces > followUpCloseBraces) {
-                  // Add missing closing braces
-                  for (let i = 0; i < (followUpOpenBraces - followUpCloseBraces); i++) {
-                    balancedFollowUpJSON += '}';
-                  }
-                }
+              const followUpResponseText = followUpResponse.text();
+              if (!followUpResponseText) {
+                throw new Error('No follow-up response from Gemini');
+              }
 
-                try {
-                  const followUpParsed = JSON.parse(balancedFollowUpJSON);
-                  if (followUpParsed.message && followUpParsed.message.trim().length > 0) {
-                    return {
-                      response: followUpParsed.message,
-                      intent: 'scheduling',
-                      messageType: 'normal',
-                      newTone: 'casual'
-                    };
-                  }
-                } catch (followUpError) {
-                  console.error('Error parsing follow-up JSON:', followUpError);
-                  throw followUpError;
+              let cleanFollowUpText = followUpResponseText.trim();
+              
+              // Clean up follow-up response
+              cleanFollowUpText = cleanFollowUpText
+                .replace(/```json\s*|\s*```/g, '')
+                .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+                .trim();
+              
+              // Extract JSON with regex
+              const followUpJsonMatch = cleanFollowUpText.match(/\{(?:[^{}]|(?:\{[^{}]*\}))*\}/g);
+              if (followUpJsonMatch) {
+                cleanFollowUpText = followUpJsonMatch[0];
+              } else if (!cleanFollowUpText.startsWith('{')) {
+                throw new Error('Invalid follow-up response format');
+              }
+              
+              // Balance JSON
+              let balancedFollowUpJSON = cleanFollowUpText;
+              const followUpOpenBraces = (balancedFollowUpJSON.match(/\{/g) || []).length;
+              const followUpCloseBraces = (balancedFollowUpJSON.match(/\}/g) || []).length;
+              
+              if (followUpOpenBraces > followUpCloseBraces) {
+                // Add missing closing braces
+                for (let i = 0; i < (followUpOpenBraces - followUpCloseBraces); i++) {
+                  balancedFollowUpJSON += '}';
                 }
+              }
+
+              try {
+                const followUpParsed = JSON.parse(balancedFollowUpJSON);
+                if (followUpParsed.message && followUpParsed.message.trim().length > 0) {
+                  return {
+                    response: followUpParsed.message,
+                    intent: 'scheduling',
+                    messageType: 'normal',
+                    newTone: 'casual'
+                  };
+                }
+              } catch (followUpError) {
+                console.error('Error parsing follow-up JSON:', followUpError);
+                throw followUpError;
               }
             }
           }
@@ -767,7 +775,7 @@ ${knowledge.customInstructions || ''}
 
       // Parse the analysis to determine intent and confidence
       const needsHuman = analysis.toLowerCase().includes('needs human') || 
-                        analysis.toLowerCase().includes('human attention');
+                       analysis.toLowerCase().includes('human attention');
 
       return {
         intent: needsHuman ? 'needs_human' : 'can_handle',
@@ -792,7 +800,7 @@ ${knowledge.customInstructions || ''}
 
       if (settingsError) {
         console.error('Error fetching company settings:', settingsError);
-    return null;
+        return null;
       }
 
       // Get the raw company data for business hours

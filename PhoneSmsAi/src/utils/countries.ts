@@ -90,40 +90,46 @@ export function getTimezoneForLocation(city: string, countryCode: string): strin
     
     // Get the city-timezone map for the country
     const cityZones = cityZonesByCountry.get(countryCode.toUpperCase());
-    if (!cityZones) {
-      console.warn(`No timezone data for country: ${countryCode}`);
-      return 'UTC';
-    }
-
-    // Try to find an exact match first
-    let timezone = cityZones.get(normalizedCity);
     
-    // If no exact match, try to find a partial match
-    if (!timezone) {
-      for (const [mappedCity, mappedZone] of cityZones.entries()) {
-        if (normalizedCity.includes(mappedCity) || mappedCity.includes(normalizedCity)) {
-          timezone = mappedZone;
-          break;
+    // If country is supported, try to find the city
+    if (cityZones) {
+      // Try to find an exact match first
+      let timezone = cityZones.get(normalizedCity);
+      
+      // If no exact match, try to find a partial match
+      if (!timezone) {
+        for (const [mappedCity, mappedZone] of cityZones.entries()) {
+          if (normalizedCity.includes(mappedCity) || mappedCity.includes(normalizedCity)) {
+            timezone = mappedZone;
+            break;
+          }
         }
       }
+      
+      // If we found a city match, return it
+      if (timezone) return timezone;
     }
 
-    // If still no match, use country default
-    if (!timezone) {
-      const country = countries.find(c => c.code === countryCode.toUpperCase());
-      timezone = country?.defaultTimezone || 'UTC';
-      console.warn(`No specific timezone found for ${city}, ${countryCode}. Using ${timezone}`);
+    // If no match yet, try country defaults
+    const country = countries.find(c => c.code === countryCode.toUpperCase());
+    if (country?.defaultTimezone) {
+      return country.defaultTimezone;
     }
-
-    // Validate the timezone is valid
-    if (!DateTime.local().setZone(timezone).isValid) {
-      console.error(`Invalid timezone: ${timezone}`);
-      return 'UTC';
+    
+    // Smart fallbacks based on country name
+    if (countryCode.toUpperCase() === 'CA' || countryCode.toUpperCase() === 'CANADA') {
+      return 'America/Toronto';
+    } else if (countryCode.toUpperCase() === 'US' || countryCode.toUpperCase() === 'USA') {
+      return 'America/New_York';
+    } else if (countryCode.toUpperCase() === 'AU' || countryCode.toUpperCase() === 'AUSTRALIA') {
+      return 'Australia/Sydney';
+    } else if (countryCode.toUpperCase() === 'GB' || countryCode.toUpperCase() === 'UK') {
+      return 'Europe/London';
     }
-
-    return timezone;
+    
+    // Default UTC as final fallback
+    return 'UTC';
   } catch (error) {
-    console.error('Error determining timezone:', error);
     return 'UTC';
   }
 }

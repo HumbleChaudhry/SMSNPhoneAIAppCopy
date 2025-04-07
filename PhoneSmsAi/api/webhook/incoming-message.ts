@@ -167,18 +167,19 @@ async function storeAppointment(clientId: string, companyId: string, message: st
   }
 
   // Get company timezone
-  const { data: companyData } = await supabase
+  const { data: companyResult } = await supabase
     .from('companies')
     .select('city, country')
     .eq('id', companyId)
     .single();
 
-  if (!companyData?.city) {
-    console.error('Company city not set, timezone handling may be incorrect');
-  }
+  // Create a mutable copy that we can modify
+  let companyInfo = { 
+    city: companyResult?.city || 'Calgary', 
+    country: companyResult?.country || 'Canada' 
+  };
 
-  const timezone = getTimezoneForLocation(companyData?.city || '', companyData?.country || 'US');
-  console.log(`Using timezone: ${timezone} for company in ${companyData?.city}, ${companyData?.country}`);
+  const timezone = getTimezoneForLocation(companyInfo.city, companyInfo.country);
 
   // Calculate appointment date/time
   const today = new Date();
@@ -222,8 +223,6 @@ async function storeAppointment(clientId: string, companyId: string, message: st
 
   // Convert to UTC for storage
   const formattedDate = convertToUTC(localDate, timezone).toISOString();
-  
-  console.log(`Calculated appointment date: ${formattedDate} (local time: ${localDate.toLocaleString()} ${timezone})`);
   
   try {
     // Insert the meeting
