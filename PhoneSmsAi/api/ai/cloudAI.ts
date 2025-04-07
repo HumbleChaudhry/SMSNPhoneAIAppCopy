@@ -129,7 +129,6 @@ type ToolParameters = {
 interface ParsedAIResponse {
   tool?: keyof typeof toolHandlers;
   parameters?: any;
-  userMessage?: string;
   message?: string;
   needsHuman?: boolean;
   skipResponse?: boolean;
@@ -290,6 +289,48 @@ export class CloudAIService {
         console.error('Error fetching meeting types:', mtError);
       }
 
+      // Fetch client's upcoming and recent meetings for reference
+      let clientMeetings = [];
+      try {
+        if (toolHandlers && typeof toolHandlers === 'object' && 'getClientMeetings' in toolHandlers) {
+          const getClientMeetingsHandler = (toolHandlers as any).getClientMeetings;
+          if (typeof getClientMeetingsHandler === 'function') {
+            const meetingsResult = await getClientMeetingsHandler({ 
+              companyId: context.companyId,
+              clientId: context.clientId 
+            }, {});
+            clientMeetings = meetingsResult?.content?.[0]?.text ? JSON.parse(meetingsResult.content[0].text) : [];
+            console.log('Client meetings loaded:', clientMeetings.length);
+          }
+        } else {
+          // Fallback to direct database query if resource not available
+          const today = new Date();
+          const pastDate = new Date();
+          pastDate.setDate(today.getDate() - 30); // Look back 30 days
+          
+          const futureDate = new Date();
+          futureDate.setDate(today.getDate() + 90); // Look ahead 90 days
+          
+          const { data: meetings, error: meetingsError } = await supabase
+            .from('meetings')
+            .select('*')
+            .eq('company_id', context.companyId)
+            .eq('client_id', context.clientId)
+            .gte('meeting_time', pastDate.toISOString())
+            .lte('meeting_time', futureDate.toISOString())
+            .order('meeting_time', { ascending: true });
+            
+          if (meetingsError) {
+            console.error('Error fetching client meetings:', meetingsError);
+          } else {
+            clientMeetings = meetings || [];
+            console.log(`Loaded ${clientMeetings.length} meetings for client using fallback`);
+          }
+        }
+      } catch (meetingsError) {
+        console.error('Error fetching client meetings:', meetingsError);
+      }
+
       // Find car wash meeting type if it exists
       const carWashType = meetingTypes.find((t: any) => 
         t.name?.toLowerCase().includes('wash') || 
@@ -328,7 +369,7 @@ export class CloudAIService {
         availableTypes: meetingTypes.map((t: any) => ({ id: t.id, name: t.name }))
       });
 
-      const quickPrompt = `You are a helpful business employee managing appointments and inquiries.
+      const quickPrompt = `You are a helpful text messaging assistant for a business employee managing appointments and inquiries.
 
 Current Date/Time Context:
 ${JSON.stringify({
@@ -344,7 +385,16 @@ ${JSON.stringify({
 Company Context:
 ${JSON.stringify({
   name: company?.name,
-  businessHours: JSON.parse(company?.business_hours || '{}'),
+  businessHours: (() => {
+    try {
+      return typeof company?.business_hours === 'string' && company.business_hours.startsWith('{') 
+        ? JSON.parse(company?.business_hours || '{}')
+        : { note: company?.business_hours || 'No business hours set' };
+    } catch (e) {
+      console.error('Failed to parse business hours:', e);
+      return { error: 'Invalid business hours format', raw: company?.business_hours };
+    }
+  })(),
   city: company?.city,
   country: company?.country,
   about: company?.knowledge?.about,
@@ -353,6 +403,24 @@ ${JSON.stringify({
 
 Meeting Types:
 ${JSON.stringify(meetingTypes || [], null, 2)}
+
+Client Appointments:
+${JSON.stringify(clientMeetings.map((meeting: any) => ({
+  id: meeting.id,
+  title: meeting.title,
+  date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric' 
+  }),
+  time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
+    hour: 'numeric', 
+    minute: '2-digit',
+    hour12: true 
+  }),
+  status: meeting.status,
+  serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
+})), null, 2)}
 
 CONTEXT:
 - Business hours: ${JSON.stringify(JSON.parse(company?.business_hours || '{}'))}
@@ -365,9 +433,11 @@ IMPORTANT - Message Analysis:
    - Availability questions: "Do you have X time available?" "Is X time open?" "Can I get in at X time?"
    - Booking requests: "Book me for X time" "I want to schedule for X time" "I'd like to come in at X time"
    - Booking confirmations: "Yes" "Book that" "Let's do it" "Confirm" "Sounds good" (after you've told them a time is available)
-
+   - Cancellation requests: "Cancel my appointment" "I need to cancel" "I can't make it" "Remove my booking"
+   - Rescheduling requests: "Change my appointment" "Reschedule to X time" "Move my booking to X" "Update my time"
+   *Obviously all of these are just examples and the way the client will say it to you will be different, so make sure to be flexible and understand the context of the conversation.*
 2. Check if requested service is offered:
-   - Available services: ${company?.knowledge?.services?.join(', ') || 'Car wash, Detailing'}
+   - Available services: ${company?.knowledge?.services?.join(', ')}
    - If a client requests a service not listed above, suggest an available service instead
 
 3. For availability questions:
@@ -379,6 +449,21 @@ IMPORTANT - Message Analysis:
    - ALWAYS book when client confirms they want the time slot
    - ALWAYS use the exact meetingTypeId provided (${meetingTypeId})
    - NEVER leave meetingTypeId empty
+   
+5. For cancellation requests:
+   - Use cancelMeeting to cancel an existing appointment
+   - Make sure to confirm with the client before cancelling
+   - Ask for a reason for cancellation if not provided (can be stored in notes)
+   - Reference specific appointment details from the Client Appointments list when confirming
+   - If there are multiple appointments, ask which one they want to cancel
+
+6. For rescheduling/changing appointments:
+   - Use editMeeting to update an existing appointment
+   - For time changes, ensure the new time is clearly specified
+   - If client doesn't provide a specific meeting to update, ask them which appointment they want to change
+   - Always confirm changes back to the client
+   - Reference specific appointment details from the Client Appointments list
+   - Only scheduled appointments can be edited (not cancelled or completed ones)
 
 Current Message: ${prompt}
 
@@ -395,9 +480,26 @@ Parameters:
 - companyId (string, required): "${context.companyId}"
 - clientId (string, required): "${context.clientId}"
 - meetingTypeId (string, required): "${meetingTypeId}" (IMPORTANT: use this exact UUID, do NOT leave empty)
-- meetingTime (ISO date string in UTC, required): When client mentions times, convert from ${company?.city} local time to UTC based on the company's location. Make sure to account for Daylight Saving Time (DST) if applicable in that location.
+- meetingTime (ISO date string in UTC, required): When client mentions times, convert from ${company?.city}, ${company?.country} local time to UTC based on the company's location. Make sure to account for Daylight Saving Time (DST) if applicable in that location.
 - title (string, required): "[APPROPRIATE_SERVICE_TITLE]"
 - duration (number in minutes, optional): Default to 60
+*DO NOT BOOK IT UNTIL THE CLIENT HAS GIVEN THE RELEVANT INFORMATION TO BOOK SUCH AS DATE, TIME, SERVICE, VEHICLE, ETC.*
+
+3. cancelMeeting - Cancel an existing appointment
+Parameters:
+- companyId (string, required): "${context.companyId}"
+- meetingId (string, required): Get this from recent conversation context or ask the client which appointment they want to cancel
+- notes (string, optional): Reason for cancellation
+
+4. editMeeting - Update an existing appointment
+Parameters:
+- companyId (string, required): "${context.companyId}"
+- meetingId (string, required): Get this from recent conversation context or ask the client which appointment they want to update
+- meetingTime (string, optional): New time for the appointment (ISO date string in UTC)
+- duration (number in minutes, optional): New duration
+- title (string, optional): New title/service
+- status (string, optional): New status ('scheduled', 'completed', 'cancelled', 'no_show')
+- notes (string, optional): Additional notes
 
 Response Format Options:
 
@@ -422,11 +524,33 @@ Response Format Options:
     "meetingTime": "[ISO_DATE_TIME_IN_UTC]",
     "title": "[APPROPRIATE_SERVICE_TITLE]",
     "duration": 60
-  },
-  "userMessage": "You're all set for your appointment."
+  }
 }
 
-3. For clarification or simple responses:
+3. For cancelling an appointment:
+{
+  "tool": "cancelMeeting",
+  "parameters": {
+    "companyId": "${context.companyId}",
+    "meetingId": "[MEETING_ID]",
+    "notes": "[OPTIONAL_CANCELLATION_REASON]"
+  }
+}
+
+4. For updating an appointment:
+{
+  "tool": "editMeeting",
+  "parameters": {
+    "companyId": "${context.companyId}",
+    "meetingId": "[MEETING_ID]",
+    "meetingTime": "[NEW_ISO_DATE_TIME_IN_UTC]",
+    "title": "[NEW_TITLE]",
+    "duration": 60,
+    "status": "scheduled"
+  }
+}
+
+5. For clarification or simple responses:
 {
   "message": "your response"
 }
@@ -434,11 +558,14 @@ Response Format Options:
 Requirements:
 - Respond with a single, valid JSON object
 - Messages must be under 160 characters
-- Use ${company?.tone} tone
-- All dates must be in ISO format in UTC
+- Use ${company?.tone} tone and use slang as well as other casual language if appropriate. Try to match the tone of the conversation. Some people may send multiple messages at once (it is the way they text) so know when to pause and when to respond. 
+- You are texting a client, dont be rude, understand them and be short and concise while getting across the point.
+- All dates must be in ISO format in UTC but when talking to a client or client is talking to you use the timezone of ${company?.city}, ${company?.country}
 - If client is asking about availability ("is X available?"), ONLY check availability - don't book
 - If client is confirming or explicitly requesting a booking, use createMeeting to book it
+-I'm pretty sure you are smart, so you can infer some things the client is asking or wants, or if they are just casually texting you you can hear them out you know? Never perform an action without gathering all you need. 
 - Always use appropriate tool for the client's intent`;
+
 
       console.log('Sending prompt to AI...');
 
@@ -803,24 +930,15 @@ ONLY respond with a JSON object: { "message": "your response here" }`;
                 };
               }
               
-              // Use the userMessage if provided, otherwise return a generic response
-              if (parsedResponse.userMessage && parsedResponse.userMessage.trim().length > 0) {
-                return {
-                  response: parsedResponse.userMessage,
-                  intent: 'scheduling',
-                  messageType: 'normal',
-                  newTone: 'casual'
-                };
-              }
-              
-              // For backward compatibility, still provide the follow-up as an option
-              // but only if no userMessage was provided
+              // IMPORTANT: Always use AI to generate a response regardless of the scenario
+              // No hardcoded responses - we always want to leverage the AI
               const followUpPrompt = `Previous message: ${prompt}
 
 Tool ${parsedResponse.tool} returned:
 ${JSON.stringify(toolResult, null, 2)}
 
-Generate a natural, casual response under 160 characters.
+Generate a natural, casual response under 160 characters about the booking that was just created.
+Be specific about the service type and time if available in the tool result.
 ONLY respond with a JSON object: { "message": "your response here" }`;
 
               console.log('Sending follow-up prompt to AI...');
