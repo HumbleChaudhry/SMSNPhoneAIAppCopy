@@ -1,7 +1,17 @@
-import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
+// Temporarily disable type checking for MCP SDK imports
+// @ts-ignore
+const { McpServer, ResourceTemplate } = require('@modelcontextprotocol/sdk/dist/cjs/server/mcp');
 import { z } from "zod";
 import { supabase } from "../../lib/supabase-api";
 import { getTimezoneForLocation, convertToUTC } from "../../src/utils/countries";
+
+// Add type for McpServer
+type McpServerType = typeof McpServer;
+
+// Add type for uri parameter
+interface UriParams {
+  uri: string;
+}
 
 // Define schemas for meeting-related data
 const MeetingTypeSchema = z.object({
@@ -198,10 +208,11 @@ if (typeof globalThis.__MCP_TOOL_CREATE_MEETING_REGISTERED === 'undefined') {
 }
 
 // Create MCP server instance
-let serverInstance: McpServer | null = null;
+let serverInstance: any = null;
 
 export function getServer() {
   if (!serverInstance) {
+    // @ts-ignore
     serverInstance = new McpServer({
       name: "Meeting Manager",
       version: "1.0.0",
@@ -229,7 +240,7 @@ Available tools:
     serverInstance.resource(
       'getMeetingTypes',
       new ResourceTemplate('meeting-types://{companyId}', { list: undefined }),
-      async (uri) => {
+      async (uri: { href: string }) => {
         try {
           const params = new URL(uri.href).pathname.split('/');
           const companyId = params[params.length - 1];
@@ -250,8 +261,8 @@ Available tools:
             }]
           };
         } catch (error) {
-          console.error('Error getting meeting types:', error);
-          throw new Error('Failed to get meeting types');
+          console.error('Error fetching meeting types:', error);
+          throw error;
         }
       }
     );
@@ -303,6 +314,18 @@ Available tools:
     // Register all tools
     registerTool('checkAvailability', toolHandlers.checkAvailability);
     registerTool('createMeeting', toolHandlers.createMeeting);
+
+    // Add signin method
+    serverInstance.signin = async (token: string) => {
+      try {
+        const { data: { user }, error } = await supabase.auth.getUser(token);
+        if (error) throw error;
+        return user;
+      } catch (error) {
+        console.error('Error signing in:', error);
+        throw error;
+      }
+    };
   }
 
   return serverInstance;
