@@ -271,6 +271,348 @@ const toolHandlers = {
         isError: true
       };
     }
+  },
+  
+  cancelMeeting: async (params: CancelMeetingParams, extra: any) => {
+    try {
+      // Validate that meeting exists and belongs to the company
+      const { data: meetingCheck, error: checkError } = await supabase
+        .from('meetings')
+        .select('*')
+        .eq('id', params.meetingId)
+        .eq('company_id', params.companyId)
+        .single();
+
+      if (checkError || !meetingCheck) {
+        console.error('Meeting not found or does not belong to company:', checkError);
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "Sorry, I couldn't find that appointment. Please check your appointment details and try again."
+            })
+          }],
+          isError: true
+        };
+      }
+
+      // Cancel the meeting by updating its status
+      const { data: updatedMeeting, error } = await supabase
+        .from('meetings')
+        .update({
+          status: 'cancelled',
+          notes: params.notes ? `${meetingCheck.notes ? meetingCheck.notes + '\n\n' : ''}Cancellation note: ${params.notes}` : meetingCheck.notes,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', params.meetingId)
+        .select()
+        .single();
+
+      if (error) {
+        console.error('Error cancelling meeting:', error);
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "Sorry, I ran into a technical issue cancelling your appointment. Please try again later."
+            })
+          }],
+          isError: true
+        };
+      }
+
+      // Format the time in a human-readable way
+      const meetingDate = new Date(updatedMeeting.meeting_time);
+      const timeString = meetingDate.toLocaleTimeString('en-US', { 
+        hour: 'numeric', 
+        minute: '2-digit',
+        hour12: true 
+      });
+      const dateString = meetingDate.toLocaleDateString('en-US', { 
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric' 
+      });
+
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: true,
+            meeting: updatedMeeting,
+            formattedTime: timeString,
+            formattedDate: dateString,
+            message: "Your appointment has been successfully cancelled."
+          })
+        }]
+      };
+    } catch (error) {
+      console.error('Error cancelling meeting:', error);
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: false,
+            message: "Sorry, I couldn't cancel your appointment. Please try again later."
+          })
+        }],
+        isError: true
+      };
+    }
+  },
+
+  editMeeting: async (params: EditMeetingParams, extra: any) => {
+    try {
+      // Validate that meeting exists and belongs to the company
+      const { data: existingMeeting, error: checkError } = await supabase
+        .from('meetings')
+        .select('*, meeting_types(name, duration)')
+        .eq('id', params.meetingId)
+        .eq('company_id', params.companyId)
+        .single();
+
+      if (checkError || !existingMeeting) {
+        console.error('Meeting not found or does not belong to company:', checkError);
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "Sorry, I couldn't find that appointment. Please check your appointment details and try again."
+            })
+          }],
+          isError: true
+        };
+      }
+
+      // Get company data for timezone
+      const { data: companyData } = await supabase
+        .from('companies')
+        .select('city, country')
+        .eq('id', params.companyId)
+        .single();
+
+      // Only use new meeting time if provided, otherwise keep existing
+      let updatedMeetingTime = existingMeeting.meeting_time;
+      
+      if (params.meetingTime) {
+        // Get timezone using our utility
+        const timezone = getTimezoneFromLocation(
+          companyData?.city || "", 
+          companyData?.country || ""
+        );
+        
+        // Convert to UTC with our utility
+        const utcMeetingTime = convertToUTC(params.meetingTime, timezone);
+        updatedMeetingTime = utcMeetingTime.toISOString();
+        
+        // Check availability for the new time if it's different
+        if (updatedMeetingTime !== existingMeeting.meeting_time) {
+          // Skip availability check for the meeting's own timeslot
+          const { data: conflictingMeetings } = await supabase
+            .from('meetings')
+            .select('id')
+            .eq('company_id', params.companyId)
+            .eq('status', 'scheduled')
+            .neq('id', params.meetingId)  // Exclude the current meeting
+            .gte('meeting_time', updatedMeetingTime)
+            .lt('meeting_time', new Date(new Date(updatedMeetingTime).getTime() + 
+                 (params.duration || existingMeeting.duration || 60) * 60000).toISOString());
+
+          if (conflictingMeetings && conflictingMeetings.length > 0) {
+            return {
+              content: [{
+                type: "text" as const,
+                text: JSON.stringify({
+                  success: false,
+                  message: "Sorry, that time is not available. Please choose a different time."
+                })
+              }],
+              isError: true
+            };
+          }
+        }
+      }
+      
+      // Prepare update object with only provided fields
+      const updateData: any = {
+        updated_at: new Date().toISOString()
+      };
+      
+      if (params.meetingTime) updateData.meeting_time = updatedMeetingTime;
+      if (params.duration) updateData.duration = params.duration;
+      if (params.title) updateData.title = params.title;
+      if (params.status) updateData.status = params.status;
+      if (params.notes !== undefined) updateData.notes = params.notes;
+      if (params.isVirtual !== undefined) updateData.is_virtual = params.isVirtual;
+      if (params.meetingTypeId) updateData.meeting_type_id = params.meetingTypeId;
+
+      // Update the meeting
+      const { data: updatedMeeting, error } = await supabase
+        .from('meetings')
+        .update(updateData)
+        .eq('id', params.meetingId)
+        .select()
+        .single();
+
+      if (error) {
+        console.error('Error updating meeting:', error);
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "Sorry, I ran into a technical issue updating your appointment. Please try again later."
+            })
+          }],
+          isError: true
+        };
+      }
+
+      // Format the time in a human-readable way
+      const meetingDate = new Date(updatedMeeting.meeting_time);
+      const timeString = meetingDate.toLocaleTimeString('en-US', { 
+        hour: 'numeric', 
+        minute: '2-digit',
+        hour12: true 
+      });
+      const dateString = meetingDate.toLocaleDateString('en-US', { 
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric' 
+      });
+
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: true,
+            meeting: updatedMeeting,
+            formattedTime: timeString,
+            formattedDate: dateString,
+            message: "Your appointment has been successfully updated."
+          })
+        }]
+      };
+    } catch (error) {
+      console.error('Error updating meeting:', error);
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: false,
+            message: "Sorry, I couldn't update your appointment. Please try again later."
+          })
+        }],
+        isError: true
+      };
+    }
+  },
+  
+  // Add client meetings handler
+  getClientMeetings: async (params: { companyId: string, clientId: string }, extra: any) => {
+    try {
+      // Get upcoming and recent meetings for this client
+      const today = new Date();
+      const pastDate = new Date();
+      pastDate.setDate(today.getDate() - 30); // Past 30 days
+      
+      const futureDate = new Date();
+      futureDate.setDate(today.getDate() + 90); // Next 90 days
+      
+      const { data: meetings, error } = await supabase
+        .from('meetings')
+        .select('*, meeting_types(name, color, duration)')
+        .eq('company_id', params.companyId)
+        .eq('client_id', params.clientId)
+        .gte('meeting_time', pastDate.toISOString())
+        .lte('meeting_time', futureDate.toISOString())
+        .order('meeting_time', { ascending: true });
+        
+      if (error) {
+        console.error('Error fetching client meetings:', error);
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify([])
+          }],
+          isError: true
+        };
+      }
+      
+      // Format meeting times for easier consumption
+      const formattedMeetings = meetings.map(meeting => {
+        const meetingDate = new Date(meeting.meeting_time);
+        return {
+          ...meeting,
+          formatted_date: meetingDate.toLocaleDateString('en-US', { 
+            weekday: 'long',
+            month: 'long', 
+            day: 'numeric' 
+          }),
+          formatted_time: meetingDate.toLocaleTimeString('en-US', { 
+            hour: 'numeric', 
+            minute: '2-digit',
+            hour12: true 
+          })
+        };
+      });
+
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify(formattedMeetings)
+        }]
+      };
+    } catch (error) {
+      console.error('Error in getClientMeetings handler:', error);
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify([])
+        }],
+        isError: true
+      };
+    }
+  },
+  
+  // Add meeting types handler
+  getMeetingTypes: async (params: { companyId: string }, extra: any) => {
+    try {
+      const { data: meetingTypes, error } = await supabase
+        .from('meeting_types')
+        .select('*')
+        .eq('company_id', params.companyId);
+
+      if (error) {
+        console.error('Error fetching meeting types:', error);
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify([])
+          }],
+          isError: true
+        };
+      }
+
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify(meetingTypes)
+        }]
+      };
+    } catch (error) {
+      console.error('Error in getMeetingTypes handler:', error);
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify([])
+        }],
+        isError: true
+      };
+    }
   }
 };
 
@@ -278,6 +620,10 @@ const toolHandlers = {
 declare global {
   var __MCP_TOOL_CHECK_AVAILABILITY_REGISTERED: boolean;
   var __MCP_TOOL_CREATE_MEETING_REGISTERED: boolean;
+  var __MCP_TOOL_CANCEL_MEETING_REGISTERED: boolean;
+  var __MCP_TOOL_EDIT_MEETING_REGISTERED: boolean;
+  var __MCP_RESOURCE_GET_CLIENT_MEETINGS_REGISTERED: boolean;
+  var __MCP_RESOURCE_GET_MEETING_TYPES_REGISTERED: boolean;
 }
 
 if (typeof globalThis.__MCP_TOOL_CHECK_AVAILABILITY_REGISTERED === 'undefined') {
@@ -286,6 +632,22 @@ if (typeof globalThis.__MCP_TOOL_CHECK_AVAILABILITY_REGISTERED === 'undefined') 
 
 if (typeof globalThis.__MCP_TOOL_CREATE_MEETING_REGISTERED === 'undefined') {
   globalThis.__MCP_TOOL_CREATE_MEETING_REGISTERED = false;
+}
+
+if (typeof globalThis.__MCP_TOOL_CANCEL_MEETING_REGISTERED === 'undefined') {
+  globalThis.__MCP_TOOL_CANCEL_MEETING_REGISTERED = false;
+}
+
+if (typeof globalThis.__MCP_TOOL_EDIT_MEETING_REGISTERED === 'undefined') {
+  globalThis.__MCP_TOOL_EDIT_MEETING_REGISTERED = false;
+}
+
+if (typeof globalThis.__MCP_RESOURCE_GET_CLIENT_MEETINGS_REGISTERED === 'undefined') {
+  globalThis.__MCP_RESOURCE_GET_CLIENT_MEETINGS_REGISTERED = false;
+}
+
+if (typeof globalThis.__MCP_RESOURCE_GET_MEETING_TYPES_REGISTERED === 'undefined') {
+  globalThis.__MCP_RESOURCE_GET_MEETING_TYPES_REGISTERED = false;
 }
 
 // Create MCP server instance
@@ -314,7 +676,30 @@ Available tools:
   - meetingTime: ISO date string
   - title: Meeting title
   - duration: Optional duration in minutes
-  - notes: Optional notes`
+  - notes: Optional notes
+
+- cancelMeeting: Cancel an existing appointment
+  Parameters:
+  - companyId: Company UUID
+  - meetingId: Meeting UUID
+  - notes: Optional cancellation notes
+
+- editMeeting: Edit an existing appointment
+  Parameters:
+  - companyId: Company UUID
+  - meetingId: Meeting UUID
+  - meetingTime: New meeting time (ISO date string)
+  - duration: New meeting duration in minutes
+  - title: New meeting title
+  - status: New meeting status
+  - notes: Optional new notes
+
+Available resources:
+- getMeetingTypes: Get all meeting types for a company
+  Format: meeting-types://{companyId}
+
+- getClientMeetings: Get all upcoming and recent meetings for a client
+  Format: client-meetings://{companyId}/{clientId}`
     });
 
     // Define resources for data access
@@ -343,6 +728,67 @@ Available tools:
           };
         } catch (error) {
           console.error('Error fetching meeting types:', error);
+          throw error;
+        }
+      }
+    );
+    
+    serverInstance.resource(
+      'getClientMeetings',
+      new ResourceTemplate('client-meetings://{companyId}/{clientId}', { list: undefined }),
+      async (uri: { href: string }) => {
+        try {
+          const params = new URL(uri.href).pathname.split('/');
+          const clientId = params[params.length - 1];
+          const companyId = params[params.length - 2];
+          
+          // Get upcoming and recent meetings for this client
+          const today = new Date();
+          const pastDate = new Date();
+          pastDate.setDate(today.getDate() - 30); // Past 30 days
+          
+          const futureDate = new Date();
+          futureDate.setDate(today.getDate() + 90); // Next 90 days
+          
+          const { data: meetings, error } = await supabase
+            .from('meetings')
+            .select('*, meeting_types(name, color, duration)')
+            .eq('company_id', companyId)
+            .eq('client_id', clientId)
+            .gte('meeting_time', pastDate.toISOString())
+            .lte('meeting_time', futureDate.toISOString())
+            .order('meeting_time', { ascending: true });
+            
+          if (error) {
+            throw error;
+          }
+          
+          // Format meeting times for easier consumption
+          const formattedMeetings = meetings.map(meeting => {
+            const meetingDate = new Date(meeting.meeting_time);
+            return {
+              ...meeting,
+              formatted_date: meetingDate.toLocaleDateString('en-US', { 
+                weekday: 'long',
+                month: 'long', 
+                day: 'numeric' 
+              }),
+              formatted_time: meetingDate.toLocaleTimeString('en-US', { 
+                hour: 'numeric', 
+                minute: '2-digit',
+                hour12: true 
+              })
+            };
+          });
+
+          return {
+            contents: [{
+              uri: uri.href,
+              text: JSON.stringify(formattedMeetings)
+            }]
+          };
+        } catch (error) {
+          console.error('Error fetching client meetings:', error);
           throw error;
         }
       }
@@ -380,6 +826,32 @@ Available tools:
             },
             toolHandlers[name]
           );
+        } else if (name === 'cancelMeeting') {
+          serverInstance.tool(
+            name,
+            'Cancel an existing appointment',
+            {
+              companyId: z.string().uuid(),
+              meetingId: z.string().uuid(),
+              notes: z.string().optional()
+            },
+            toolHandlers[name]
+          );
+        } else if (name === 'editMeeting') {
+          serverInstance.tool(
+            name,
+            'Edit an existing appointment',
+            {
+              companyId: z.string().uuid(),
+              meetingId: z.string().uuid(),
+              meetingTime: z.string(),
+              duration: z.number().optional(),
+              title: z.string(),
+              status: z.enum(['scheduled', 'completed', 'cancelled', 'no_show']),
+              notes: z.string().optional()
+            },
+            toolHandlers[name]
+          );
         }
         console.log(`✅ Registered tool: ${name}`);
       } catch (error: any) {
@@ -395,6 +867,8 @@ Available tools:
     // Register all tools
     registerTool('checkAvailability', toolHandlers.checkAvailability);
     registerTool('createMeeting', toolHandlers.createMeeting);
+    registerTool('cancelMeeting', toolHandlers.cancelMeeting);
+    registerTool('editMeeting', toolHandlers.editMeeting);
 
     // Add signin method
     serverInstance.signin = async (token: string) => {
@@ -484,6 +958,24 @@ type CreateMeetingParams = {
   duration?: number;
   isVirtual?: boolean;
   notes?: string;
+};
+
+type CancelMeetingParams = {
+  companyId: string;
+  meetingId: string;
+  notes?: string;
+};
+
+type EditMeetingParams = {
+  companyId: string;
+  meetingId: string;
+  meetingTime?: string;
+  duration?: number;
+  title?: string;
+  status?: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
+  notes?: string;
+  isVirtual?: boolean;
+  meetingTypeId?: string;
 };
 
 export { toolHandlers };
