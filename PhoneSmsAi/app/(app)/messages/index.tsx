@@ -98,7 +98,7 @@ export default function MessagesScreen() {
       let conversation = conversationMap.get(phoneNumber);
       
       // Handle messages with unknown client IDs (from unsaved contacts)
-      const isUnknownClientId = typeof msg.client_id === 'string' && msg.client_id.startsWith('unknown-');
+      const isUnknownClientId = msg.client_id === null;
       
       if (!conversation) {
         // Find the client by phone number
