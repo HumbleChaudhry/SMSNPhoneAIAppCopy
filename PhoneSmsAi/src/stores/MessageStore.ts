@@ -302,13 +302,13 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         
         if (msgError) throw new Error(`Failed to save message: ${msgError.message}`);
         
-        // 3. Insert activity manually, copying the pattern from existing triggers
+        // 3. Insert activity manually - based on the schema from the screenshot
+        // Only include columns that actually exist in the table
         const { error: actError } = await supabase
           .from('activities')
           .insert({
             company_id: companyId,
             activity_type: 'message',
-            action: 'send', 
             title: `Message sent to ${clientId}`,
             description: content.substring(0, 100),
             reference_id: msgData.id,
