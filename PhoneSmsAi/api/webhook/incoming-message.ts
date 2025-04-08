@@ -300,27 +300,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     // Get and parse the raw body
     const rawBody = await getRawBody(req, { encoding: 'utf8' });
-    console.log('Raw body:', rawBody);
-    
-    const parsedBody = querystring.parse(rawBody) as unknown as TwilioWebhookBody;
-    console.log('Parsed body:', parsedBody);
+  console.log('Raw body:', rawBody);
+
+  const parsedBody = querystring.parse(rawBody) as unknown as TwilioWebhookBody;
+  console.log('Parsed body:', parsedBody);
 
     // Validate Twilio request
-    const twilioSignature = req.headers['x-twilio-signature'] as string;
-    const url = 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
+  const twilioSignature = req.headers['x-twilio-signature'] as string;
+  const url = 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
     console.log('Validating Twilio request:', { twilioSignature, url });
-    
-    const isValid = twilio.validateRequest(
-      process.env.TWILIO_AUTH_TOKEN!,
-      twilioSignature,
-      url,
-      { ...parsedBody }
-    );
 
-    if (!isValid) {
-      console.error('Invalid Twilio signature');
-      return res.status(401).json({ error: 'Invalid signature' });
-    }
+  const isValid = twilio.validateRequest(
+      process.env.TWILIO_AUTH_TOKEN!,
+    twilioSignature,
+    url,
+      { ...parsedBody }
+  );
+
+  if (!isValid) {
+    console.error('Invalid Twilio signature');
+    return res.status(401).json({ error: 'Invalid signature' });
+  }
     console.log('✅ Twilio signature validated');
 
     const { From: from, Body: body, MessageSid: messageId } = parsedBody;
@@ -371,16 +371,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // Fallback to any active company
         console.log('Company not found by phone. Falling back to any active company...');
         const { data: company } = await supabase
-          .from('companies')
-          .select('id')
-          .eq('status', 'active')
-          .limit(1)
-          .single();
-          
-        if (!company) {
-          throw new Error('No active company found');
-        }
-        
+        .from('companies')
+        .select('id')
+        .eq('status', 'active')
+        .limit(1)
+        .single();
+
+      if (!company) {
+        throw new Error('No active company found');
+      }
+
         clientData = {
           id: `unknown-${from.replace(/[^0-9]/g, '')}`,
           company_id: company.id
@@ -416,23 +416,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       };
     } else {
       // For existing clients, store the message as usual
-      const { data: newMessage, error: messageError } = await supabase
-        .from('messages')
-        .insert({
-          body,
-          client_id: clientData.id,
-          company_id: clientData.company_id,
-          direction: 'inbound',
-          message_id: messageId,
-          status: 'received',
-          from_number: from,
-        })
-        .select('id')
-        .single();
+    const { data: newMessage, error: messageError } = await supabase
+      .from('messages')
+      .insert({
+        body,
+        client_id: clientData.id,
+        company_id: clientData.company_id,
+        direction: 'inbound',
+        message_id: messageId,
+        status: 'received',
+        from_number: from,
+      })
+      .select('id')
+      .single();
 
-      if (messageError || !newMessage) {
+    if (messageError || !newMessage) {
         console.error('Failed to create message:', messageError);
-        throw new Error('Failed to create message');
+      throw new Error('Failed to create message');
       }
       messageData = newMessage;
     }
@@ -445,15 +445,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     
     if (!clientData.id.startsWith('unknown-')) {
       const { data: clientPreferences } = await supabase
-        .from('clients')
-        .select('preferences')
-        .eq('id', clientData.id)
-        .single();
+      .from('clients')
+      .select('preferences')
+      .eq('id', clientData.id)
+      .single();
 
       aiAutoResponseEnabled = 
-        clientPreferences?.preferences?.aiAutoResponseEnabled !== false;
+      clientPreferences?.preferences?.aiAutoResponseEnabled !== false;
     }
-    
+
     console.log('AI auto-response enabled:', aiAutoResponseEnabled);
 
     if (!aiAutoResponseEnabled) {
@@ -480,12 +480,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!clientData.id.startsWith('unknown-')) {
       console.log('Fetching message history...');
       const { data: history } = await supabase
-        .from('messages')
-        .select('body, direction, created_at')
-        .eq('client_id', clientData.id)
-        .order('created_at', { ascending: false })
-        .limit(10);
-      
+      .from('messages')
+      .select('body, direction, created_at')
+      .eq('client_id', clientData.id)
+      .order('created_at', { ascending: false })
+      .limit(10);
+
       messageHistory = history || [];
     } else {
       // For unknown clients, just use the current message as history
