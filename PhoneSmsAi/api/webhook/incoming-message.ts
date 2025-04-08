@@ -271,7 +271,8 @@ async function generateAIResponseForMessage(
   fromNumber: string,
   clientData: any,
   company: any,
-  messageHistory: any[]
+  messageHistory: any[],
+  toNumber: string
 ) {
   console.log('Building context for AI response...');
   // Create context for AI
@@ -280,6 +281,7 @@ async function generateAIResponseForMessage(
     clientName: clientData.name || 'Customer',
     companyId: company.id,
     fromNumber: fromNumber,
+    toNumber: toNumber, // Include the Twilio number the message was sent to
     messageBody: messageBody,
     fromCountry: 'unknown', // We don't have this information from the webhook
     fromCity: 'unknown',    // We don't have this information from the webhook
@@ -412,6 +414,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         message_id: messageId,
         status: 'received',
         from_number: from,
+        to_number: parsedBody.To,
         created_at: new Date().toISOString()
       };
     } else {
@@ -426,6 +429,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         message_id: messageId,
         status: 'received',
         from_number: from,
+        to_number: parsedBody.To,
       })
       .select('id')
       .single();
@@ -504,11 +508,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const relevantKnowledge = await embeddingService.similaritySearch(body, clientData.company_id);
     console.log('Found relevant matches:', relevantKnowledge?.length);
 
-    const formattedMessageHistory = messageHistory?.map(m => ({
-      body: m.body || '',
-      direction: m.direction as 'inbound' | 'outbound',
-      timestamp: new Date(m.created_at).toISOString()
-    })) || [];
+    const formattedMessageHistory = messageHistory
+      ?.map(m => ({
+        body: m.body || '',
+        direction: m.direction as 'inbound' | 'outbound',
+        timestamp: new Date(m.created_at).toISOString()
+      })) || [];
 
     const clientMessages = messageHistory
       ?.map(m => m.body)
@@ -542,7 +547,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       messageHistory: formattedMessageHistory,
       clientTone,
       fromCity: parsedBody.FromCity || 'Unknown',
-      fromCountry: parsedBody.FromCountry || 'Unknown'
+      fromCountry: parsedBody.FromCountry || 'Unknown',
+      fromNumber: from,
+      toNumber: parsedBody.To // Add the Twilio number as toNumber
     };
 
     // Generate AI response
@@ -552,7 +559,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       from,
       clientData,
       company,
-      messageHistory
+      messageHistory,
+      parsedBody.To
     );
 
     console.log('AI response generated:', { 
@@ -593,7 +601,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const twilioResponse = await twilioClient.messages.create(messageOptions);
         console.log('✅ Twilio message sent:', twilioResponse.sid);
         
-        // Store the outgoing message
+        // Store the outgoing message only for known clients
         if (!clientData.id.startsWith('unknown-')) {
           console.log('Storing outgoing message in database...');
           const { error: outgoingError } = await supabase

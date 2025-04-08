@@ -9,7 +9,7 @@ import { PostgrestError } from '@supabase/supabase-js';
 
 export interface Message {
   id: string;
-  client_id: string;
+  client_id: string | null;
   body: string;
   direction: 'inbound' | 'outbound';
   created_at: string;
@@ -21,7 +21,9 @@ export interface Message {
     to?: string;
   };
   company_id: string;
-  status?: 'pending' | 'sent' | 'delivered' | 'failed';
+  status?: 'pending' | 'sent' | 'delivered' | 'failed' | 'sending';
+  error?: string | null;
+  retry_count?: number;
 }
 
 interface MessageState {
@@ -65,6 +67,11 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         return false;
       }
       
+      console.log('===== FETCHING MESSAGES =====');
+      console.log(`Company ID: ${companyId}`);
+      console.log(`Limit: ${limit}, Offset: ${offset}`);
+      console.log(`Client ID filter: ${clientId || 'none'}`);
+      
       let query = supabase
         .from('messages')
         .select('*')
@@ -80,17 +87,41 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         query = query.range(offset, offset + limit - 1);
       }
       
+      console.log('Executing query...');
       const { data, error } = await query;
       
       if (error) throw error;
       
+      console.log(`Got ${data?.length || 0} messages`);
+      // Count messages with null client_id
+      const nullClientMessages = data?.filter(msg => msg.client_id === null) || [];
+      console.log(`Messages with null client_id: ${nullClientMessages.length}`);
+      
+      // Show phone numbers for messages with null client_id
+      if (nullClientMessages.length > 0) {
+        nullClientMessages.forEach((msg, i) => {
+          console.log(`Null client msg ${i+1}:`, {
+            from: msg.from_number,
+            to: msg.to_number,
+            company_id: msg.company_id,
+            body: msg.body?.substring(0, 20),
+            direction: msg.direction,
+            created_at: msg.created_at
+          });
+        });
+      }
+      
+      // Cast data as Message[] to avoid type errors
+      const typedData = data as Message[];
+      
       set(state => ({ 
-        messages: offset === 0 ? data : [...state.messages, ...data],
+        messages: offset === 0 ? typedData : [...state.messages, ...typedData],
         loading: false 
       }));
+      console.log('===== END FETCHING MESSAGES =====');
       
       return true;
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching messages:', error);
       set({ loading: false, error: error.message });
       return false;
@@ -198,6 +229,12 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       // Create a temporary message ID using our custom function
       const tempId = generateTempId();
       
+      // Get company ID for optimistic update
+      const companyId = useCompanyStore.getState().company?.id;
+      if (!companyId) {
+        throw new Error('No company selected');
+      }
+      
       // Add optimistic message to state
       set(state => ({
         messages: [
@@ -208,6 +245,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
             direction: 'outbound',
             status: 'sending',
             created_at: new Date().toISOString(),
+            company_id: companyId
           },
           ...state.messages
         ]
@@ -500,8 +538,8 @@ function generateTempId() {
 }
 
 // Add a method to check if messages are already loaded for a client
-const areMessagesLoadedForClient = (clientId: string): boolean => {
-  const state = get();
+function areMessagesLoadedForClient(clientId: string): boolean {
   // Check if we have at least some messages for this client
-  return state.messages.some(msg => msg.client_id === clientId);
-}; 
+  const state = useMessageStore.getState();
+  return state.messages.some((msg: Message) => msg.client_id === clientId);
+} 
