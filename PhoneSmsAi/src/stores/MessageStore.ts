@@ -223,64 +223,149 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   },
 
   sendMessage: async (content: string, clientId: string) => {
+    // Keep tempId outside try/catch
+    const tempId = generateTempId();
+    
     try {
       console.log('Sending message:', { content, clientId });
-
-      // Create a temporary message ID using our custom function
-      const tempId = generateTempId();
       
-      // Get company ID for optimistic update
+      // Get company ID
       const companyId = useCompanyStore.getState().company?.id;
-      if (!companyId) {
-        throw new Error('No company selected');
+      if (!companyId) throw new Error('No company selected');
+      
+      // Determine if this is a phone number
+      const isPhoneNumber = clientId.startsWith('+');
+      const company = useCompanyStore.getState().company;
+      const fromNumber = company?.twilio_phone_number;
+      
+      // Get client phone number if this is a client ID
+      let clientPhone;
+      if (!isPhoneNumber) {
+        const clientsState = useClientStore.getState();
+        const client = clientsState.clients.find(c => c.id === clientId);
+        clientPhone = client?.phone;
       }
       
-      // Add optimistic message to state
-      set(state => ({
-        messages: [
-          {
-            id: tempId,
+      // Create optimistic message
+      const optimisticMessage = {
+        id: tempId,
+        body: content,
+        client_id: isPhoneNumber ? null : clientId,
+        direction: 'outbound',
+        status: 'sending',
+        created_at: new Date().toISOString(),
+        company_id: companyId,
+        from_number: fromNumber,
+        to_number: isPhoneNumber ? clientId : clientPhone
+      };
+      
+      // Add to state
+      set(state => ({ messages: [optimisticMessage, ...state.messages] }));
+
+      let responseData;
+      
+      if (isPhoneNumber) {
+        // For unknown numbers, we need to handle both message and activity creation
+        
+        // 1. First send message via API
+        const apiUrl = `${process.env.EXPO_PUBLIC_API_URL}/api/webhook/send-sms`;
+        const response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            body: content,
+            to: clientId,
+            from: fromNumber,
+            companyId: companyId,
+            apiKey: process.env.EXPO_PUBLIC_SMS_API_KEY || 'default-key'
+          })
+        });
+        
+        if (!response.ok) {
+          throw new Error(`API failed: ${await response.text()}`);
+        }
+        
+        // 2. Insert message directly
+        const { data: msgData, error: msgError } = await supabase
+          .from('messages')
+          .insert({
+            body: content,
+            company_id: companyId,
+            client_id: null, // null for unknown numbers
+            from_number: fromNumber,
+            to_number: clientId,
+            direction: 'outbound',
+            status: 'delivered'
+          })
+          .select()
+          .single();
+        
+        if (msgError) throw new Error(`Failed to save message: ${msgError.message}`);
+        
+        // 3. Insert activity manually, copying the pattern from existing triggers
+        const { error: actError } = await supabase
+          .from('activities')
+          .insert({
+            company_id: companyId,
+            activity_type: 'message',
+            action: 'send', 
+            title: `Message sent to ${clientId}`,
+            description: content.substring(0, 100),
+            reference_id: msgData.id,
+            reference_type: 'message'
+          });
+        
+        if (actError) {
+          console.error('Failed to create activity:', actError);
+          // Continue even if activity creation fails
+        }
+        
+        responseData = msgData;
+      } else {
+        // For regular clients, use the standard API which triggers normal activity creation
+        const apiUrl = `${process.env.EXPO_PUBLIC_API_URL}/api/messages`;
+        
+        const response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ 
             body: content,
             client_id: clientId,
-            direction: 'outbound',
-            status: 'sending',
-            created_at: new Date().toISOString(),
             company_id: companyId
-          },
-          ...state.messages
-        ]
-      }));
+          })
+        });
 
-      // Use the full URL from environment variable
-      const apiUrl = `${process.env.EXPO_PUBLIC_API_URL}/api/messages`;
-      
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          body: content,
-          client_id: clientId
-        })
-      });
+        if (!response.ok) {
+          throw new Error(`Failed to send message: ${await response.text()}`);
+        }
 
-      if (!response.ok) {
         const responseText = await response.text();
-        throw new Error(`Failed to send message: ${responseText}`);
+        try {
+          responseData = JSON.parse(responseText);
+        } catch (e) {
+          console.error('Error parsing response:', responseText);
+          throw new Error('Invalid response format');
+        }
       }
-
-      const data = JSON.parse(await response.text());
       
-      // Update the message with the server response
+      // Update UI with response
       set(state => ({
         messages: state.messages.map(msg => 
-          msg.id === tempId ? { ...data, status: 'sent' } : msg
+          msg.id === tempId ? { ...responseData, status: 'delivered' } : msg
         )
       }));
       
-      // Return the message object (not void)
-      return data;
+      return responseData;
     } catch (error) {
       console.error('Error in sendMessage:', error);
+      
+      // Update failed message status
+      set(state => ({
+        messages: state.messages.map(msg => 
+          msg.id === tempId ? { ...msg, status: 'failed', error: error.message } : msg
+        )
+      }));
+      
       throw error;
     }
   },

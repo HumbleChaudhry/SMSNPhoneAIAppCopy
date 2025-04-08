@@ -591,6 +591,17 @@ function ChatDetailScreen() {
           m.id === tempId ? { ...m, status: 'failed' } : m
         )
       }));
+      
+      // IMPORTANT: Save the failed status to the database if it's a real message (not a temp one)
+      if (!tempId.startsWith('temp-')) {
+        await supabase
+          .from('messages')
+          .update({ 
+            status: 'failed',
+            error: error instanceof Error ? error.message : 'Unknown error occurred'
+          })
+          .eq('id', tempId);
+      }
     }
   };
 
