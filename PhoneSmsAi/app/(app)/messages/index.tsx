@@ -77,60 +77,78 @@ export default function MessagesScreen() {
       return [] as Conversation[];
     }
 
-    return messages.reduce((acc: Conversation[], msg) => {
+    // First pass: collect all messages by phone number
+    const conversationMap = new Map<string, Conversation>();
+    
+    messages.forEach(msg => {
       const fromNumber = String(msg.from_number || msg.metadata?.from || '');
       const toNumber = String(msg.to_number || msg.metadata?.to || '');
       
       // Skip if missing required data
-      if (!fromNumber || !toNumber) return acc;
+      if (!fromNumber || !toNumber) return;
 
       // Verify this message involves our Twilio number
       const twilioNumber = msg.direction === 'inbound' ? toNumber : fromNumber;
-      if (twilioNumber !== company.twilio_phone_number) return acc;
+      if (twilioNumber !== company.twilio_phone_number) return;
 
       // Get the client's phone number
       const phoneNumber = msg.direction === 'inbound' ? fromNumber : toNumber;
       
-      // Find existing conversation or create new one
-      let conversation = acc.find(c => c.phoneNumber === phoneNumber);
+      // Check if we have this conversation already
+      let conversation = conversationMap.get(phoneNumber);
+      
+      // Handle messages with unknown client IDs (from unsaved contacts)
+      const isUnknownClientId = typeof msg.client_id === 'string' && msg.client_id.startsWith('unknown-');
+      
       if (!conversation) {
+        // Find the client by phone number
         const client = clients.find(c => c.phone === phoneNumber);
+        
         conversation = {
           phoneNumber,
           lastMessage: msg,
-          client,
-          clientId: client?.id || null,
+          client: client || null,
+          clientId: client?.id || (isUnknownClientId ? null : msg.client_id) || null,
           unreadCount: 0,
           lastReadAt: null,
           messages: []
         };
-        acc.push(conversation);
+        conversationMap.set(phoneNumber, conversation);
       }
-
-      // Update conversation data
+      
+      // Update conversation with this message
       if (new Date(msg.created_at) > new Date(conversation.lastMessage.created_at)) {
         conversation.lastMessage = msg;
       }
       conversation.messages.push(msg);
-      
-      return acc;
-    }, [])
-    .sort((a, b) => 
-      new Date(b.lastMessage.created_at).getTime() - 
-      new Date(a.lastMessage.created_at).getTime()
-    );
+    });
+    
+    // Convert map to array and sort by most recent message
+    return Array.from(conversationMap.values())
+      .sort((a, b) => 
+        new Date(b.lastMessage.created_at).getTime() - 
+        new Date(a.lastMessage.created_at).getTime()
+      );
   }, [messages, clients, company?.id, company?.twilio_phone_number]);
 
   const filteredConversations = useMemo(() => {
     if (!searchQuery.trim()) return conversations;
     
     const query = searchQuery.toLowerCase();
-    return conversations.filter((convo: Conversation) => 
+    return conversations.filter((convo: Conversation) => {
       // Search in all messages of the conversation
-      convo.messages.some((msg: Message) => msg.body.toLowerCase().includes(query)) ||
-      // Also allow searching by phone number
-      convo.phoneNumber.toLowerCase().includes(query)
-    );
+      const hasMatchingMessage = convo.messages.some((msg: Message) => 
+        msg.body.toLowerCase().includes(query)
+      );
+      
+      // Search by phone number
+      const matchesPhoneNumber = convo.phoneNumber.toLowerCase().includes(query);
+      
+      // Search by client name (if available)
+      const matchesClientName = convo.client?.name?.toLowerCase().includes(query) || false;
+      
+      return hasMatchingMessage || matchesPhoneNumber || matchesClientName;
+    });
   }, [conversations, searchQuery]);
 
   useEffect(() => {
@@ -218,13 +236,24 @@ export default function MessagesScreen() {
     if (twilioNumber !== company.twilio_phone_number) return;
     
     const phoneNumber = newMessage.direction === 'inbound' ? fromNumber : toNumber;
+    
+    // First, check if we have a client with this phone number
     const client = clients.find(c => c.phone === phoneNumber);
     
     if (client) {
       router.push(`/messages/${client.id}`);
-    } else {
-      router.push(`/messages/${phoneNumber}`);
+      return;
     }
+    
+    // If the message has an unknown client ID, or no registered client was found,
+    // navigate using the phone number
+    if (typeof newMessage.client_id === 'string' && newMessage.client_id.startsWith('unknown-')) {
+      router.push(`/messages/${phoneNumber}`);
+      return;
+    }
+    
+    // For any other message without a recognized client, use the phone number as fallback
+    router.push(`/messages/${phoneNumber}`);
   };
 
   const onRefresh = async () => {
@@ -317,7 +346,10 @@ export default function MessagesScreen() {
 
   // Check if we have any messages for the current company
   const hasMessagesInCompany = useMemo(() => {
-    return messages.some(msg => msg.company_id === company.id);
+    return messages.some(msg => 
+      msg.company_id === company.id || 
+      (typeof msg.client_id === 'string' && msg.client_id.startsWith('unknown-'))
+    );
   }, [messages, company?.id]);
 
   if ((!initialDataLoaded && (clientsLoading || messagesLoading)) && !handlingRealtimeMessage) {
