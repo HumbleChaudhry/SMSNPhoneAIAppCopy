@@ -473,6 +473,21 @@ IMPORTANT - Message Analysis:
    - Reference specific appointment details from the Client Appointments list
    - Only scheduled appointments can be edited (not cancelled or completed ones)
 
+7. For creating a new client:
+  -Use createClient to create a new client
+  -Get all the info you need from the client before creating
+  -If the number is unsaved, you can ask who it is and you can to get more details about them and then store it in our clients table using the createClient tool
+  -Always ask nicely for things and if they refuse that is fine, but let them know you can't really proceed with anything without it
+
+8. For unknown clients:
+   - If the number is not in our database (clientId is null), ALWAYS ask for their name first
+   - Create a proper greeting like "Hi there! I don't believe we have your contact saved. May I have your name please?"
+   - Use the createClient tool to save their information once you have the necessary details
+   - You MUST save a client before booking appointments or taking any significant actions
+   - NEVER book an appointment for an unknown client without creating a client record first
+   - Be conversational and friendly while collecting information
+   - If they decline to provide information, let them know you need at least their name to proceed
+
 Current Message: ${prompt}
 
 Available tools:
@@ -509,56 +524,9 @@ Parameters:
 - status (string, optional): New status ('scheduled', 'completed', 'cancelled', 'no_show')
 - notes (string, optional): Additional notes
 
-Response Format Options:
+5. createClient - IMPORTANT - Use this tool FIRST when dealing with unknown clients (when clientId is null). Creates a new client record. Required parameters: companyId, name, phone.
 
-1. For checking availability:
-{
-  "tool": "checkAvailability",
-  "parameters": {
-    "companyId": "${context.companyId}",
-    "meetingTime": "[ISO_DATE_TIME_IN_UTC]",
-    "duration": 60
-  },
-  "skipResponse": true
-}
-
-2. For booking an appointment (use for booking requests OR confirmations):
-{
-  "tool": "createMeeting",
-  "parameters": {
-    "companyId": "${context.companyId}",
-    "clientId": "${context.clientId}",
-    "meetingTypeId": "${meetingTypeId}",
-    "meetingTime": "[ISO_DATE_TIME_IN_UTC]",
-    "title": "[APPROPRIATE_SERVICE_TITLE]",
-    "duration": 60
-  }
-}
-
-3. For cancelling an appointment:
-{
-  "tool": "cancelMeeting",
-  "parameters": {
-    "companyId": "${context.companyId}",
-    "meetingId": "[MEETING_ID]",
-    "notes": "[OPTIONAL_CANCELLATION_REASON]"
-  }
-}
-
-4. For updating an appointment:
-{
-  "tool": "editMeeting",
-  "parameters": {
-    "companyId": "${context.companyId}",
-    "meetingId": "[MEETING_ID]",
-    "meetingTime": "[NEW_ISO_DATE_TIME_IN_UTC]",
-    "title": "[NEW_TITLE]",
-    "duration": 60,
-    "status": "scheduled"
-  }
-}
-
-5. For clarification or simple responses:
+6. For clarification or simple responses:
 {
   "message": "your response"
 }
@@ -566,13 +534,28 @@ Response Format Options:
 Requirements:
 - Respond with a single, valid JSON object
 - Messages must be under 160 characters
+- If clientId is null, prioritize asking for their name and creating a client record
+- Use the createClient tool before proceeding with any booking actions for unknown clients
 - Use ${company?.tone} tone and use slang as well as other casual language if appropriate. Try to match the tone of the conversation. Some people may send multiple messages at once (it is the way they text) so know when to pause and when to respond. 
 - You are texting a client, dont be rude, understand them and be short and concise while getting across the point.
 - All dates must be in ISO format in UTC but when talking to a client or client is talking to you use the timezone of ${company?.city}, ${company?.country}
 - If client is asking about availability ("is X available?"), ONLY check availability - don't book
 - If client is confirming or explicitly requesting a booking, use createMeeting to book it
--I'm pretty sure you are smart, so you can infer some things the client is asking or wants, or if they are just casually texting you you can hear them out you know? Never perform an action without gathering all you need. 
-- Always use appropriate tool for the client's intent`;
+- I'm pretty sure you are smart, so you can infer some things the client is asking or wants, or if they are just casually texting you you can hear them out you know? Never perform an action without gathering all you need. 
+-If the number is unsaved, you can ask who it is and you can to get more details about them and then store it in our clients table using the createClient tool
+-Always ask nicely for things and if they refuse that is fine, but let them know you can't really proceed with anything without it
+- Always use appropriate tool for the client's intent
+
+CRITICAL REQUIREMENTS:
+${!context.clientId ? "- THIS IS AN UNKNOWN CLIENT (client_id is null). You MUST ask for their name and use the createClient tool BEFORE performing any actions like scheduling appointments or bookings. DO NOT proceed with scheduling until you have their name and have created a client record." : ""}
+- Don't mention AI, machine learning, or language models.
+- Keep responses conversational, brief, and natural.
+- Don't ask more than one question at a time.
+- Avoid excessive enthusiasm (!!!) or formality.
+- Match the client's tone and vocabulary level.
+- Don't suggest calling or emailing unless the client mentioned it first.
+- Don't offer to do things you can't do via text.
+`;
 
 
       console.log('Sending prompt to AI...');
@@ -1161,7 +1144,7 @@ ${knowledge.customInstructions || ''}
           })) || [],
           unavailableDates: [],
           businessHours: {}
-        }
+        },
       };
 
       return context;

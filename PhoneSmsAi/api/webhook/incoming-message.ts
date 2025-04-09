@@ -275,16 +275,19 @@ async function generateAIResponseForMessage(
   toNumber: string
 ) {
   console.log('Building context for AI response...');
+  // Fix client ID handling - ensure it's null not "null" string
+  const clientId = clientData.id && !clientData.id.startsWith('unknown-') ? clientData.id : null;
+
   // Create context for AI
   const context = {
-    clientId: clientData.id,
+    clientId,  // This will be null for unknown clients, not the string "null"
     clientName: clientData.name || 'Customer',
     companyId: company.id,
     fromNumber: fromNumber,
-    toNumber: toNumber, // Include the Twilio number the message was sent to
+    toNumber: toNumber,
     messageBody: messageBody,
-    fromCountry: 'unknown', // We don't have this information from the webhook
-    fromCity: 'unknown',    // We don't have this information from the webhook
+    fromCountry: 'unknown',
+    fromCity: 'unknown',
     client: clientData,
     company: company,
     messageHistory: messageHistory
@@ -493,22 +496,55 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Get message history (skip for unknown clients)
     let messageHistory: any[] = [];
     if (!clientData.id.startsWith('unknown-')) {
-      console.log('Fetching message history...');
+      console.log('Fetching message history for known client...');
       const { data: history } = await supabase
-      .from('messages')
-      .select('body, direction, created_at')
-      .eq('client_id', clientData.id)
-      .order('created_at', { ascending: false })
-      .limit(10);
+        .from('messages')
+        .select('body, direction, created_at')
+        .eq('client_id', clientData.id)
+        .order('created_at', { ascending: false })
+        .limit(10);
 
       messageHistory = history || [];
     } else {
-      // For unknown clients, just use the current message as history
-      messageHistory = [{
-        body,
-        direction: 'inbound',
-        created_at: new Date().toISOString()
-      }];
+      // For unknown clients, get message history by phone number with two separate queries
+      console.log('Fetching message history for unknown client by phone number...');
+
+      // Get messages where this number is the sender
+      const { data: inboundMessages } = await supabase
+        .from('messages')
+        .select('body, direction, created_at')
+        .eq('company_id', clientData.company_id)
+        .eq('from_number', from)
+        .order('created_at', { ascending: true });
+
+      // Get messages where this number is the recipient
+      const { data: outboundMessages } = await supabase
+        .from('messages')
+        .select('body, direction, created_at')
+        .eq('company_id', clientData.company_id)
+        .eq('to_number', from)
+        .order('created_at', { ascending: true });
+
+      // Combine and sort messages
+      const allMessages = [...(inboundMessages || []), ...(outboundMessages || [])];
+      const history = allMessages.sort((a, b) => 
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      );
+
+      console.log(`Found ${history.length} messages in history for phone ${from} (${inboundMessages?.length || 0} inbound, ${outboundMessages?.length || 0} outbound)`);
+
+      messageHistory = history || [];
+      
+      // If no history found, at least include the current message
+      if (!messageHistory.length) {
+        messageHistory = [{
+          body,
+          direction: 'inbound',
+          created_at: new Date().toISOString()
+        }];
+      }
+      
+      console.log(`Found ${messageHistory.length} previous messages for unknown number`);
     }
     console.log('Message history count:', messageHistory?.length);
 
@@ -535,7 +571,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log('Analyzed client tone:', clientTone);
 
     const context: MessageContext = {
-      clientId: clientData.id,
+      clientId,  // This will be null for unknown clients, not the string "null"
       clientName: clientData.name || 'Unknown',
       companyId: clientData.company_id,
       companyName: company.name,
@@ -561,7 +597,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       fromCity: parsedBody.FromCity || 'Unknown',
       fromCountry: parsedBody.FromCountry || 'Unknown',
       fromNumber: from,
-      toNumber: parsedBody.To // Add the Twilio number as toNumber
+      toNumber: parsedBody.To, // Add the Twilio number as toNumber
     };
 
     // Generate AI response

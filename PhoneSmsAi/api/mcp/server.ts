@@ -613,6 +613,106 @@ const toolHandlers = {
         isError: true
       };
     }
+  },
+
+  // Add client creation handler
+  createClient: async (params: CreateClientParams, extra: any) => {
+    try {
+      // Validate required fields
+      if (!params.name || !params.phone || !params.companyId) {
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "Missing required fields for client creation. Please provide name, phone, and company ID."
+            })
+          }],
+          isError: true
+        };
+      }
+
+      // Format phone number if needed
+      let formattedPhone = params.phone;
+      if (!formattedPhone.startsWith('+')) {
+        // Assume North American number if no country code
+        formattedPhone = `+1${formattedPhone.replace(/\D/g, '')}`;
+      }
+
+      // Check if client already exists with this phone
+      const { data: existingClient } = await supabase
+        .from('clients')
+        .select('id, name')
+        .eq('phone', formattedPhone)
+        .eq('company_id', params.companyId)
+        .single();
+
+      if (existingClient) {
+        console.log('Client already exists:', existingClient);
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "A client with this phone number already exists.",
+              client: existingClient
+            })
+          }]
+        };
+      }
+
+      // Create new client
+      const newClient = {
+        name: params.name,
+        phone: formattedPhone,
+        email: params.email || null,
+        notes: params.notes || null,
+        company_id: params.companyId,
+        car: {
+          make: params.carMake || null,
+          model: params.carModel || null,
+          color: params.carColor || null
+        },
+        // Add any default preferences
+        preferences: {
+          aiAutoResponseEnabled: true
+        }
+      };
+
+      const { data: createdClient, error } = await supabase
+        .from('clients')
+        .insert(newClient)
+        .select('*')
+        .single();
+
+      if (error) {
+        console.error('Error creating client:', error);
+        throw error;
+      }
+
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: true,
+            message: "Client created successfully",
+            client: createdClient
+          })
+        }]
+      };
+    } catch (error) {
+      console.error('Error in createClient handler:', error);
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: false,
+            message: "Failed to create client due to a technical issue."
+          })
+        }],
+        isError: true
+      };
+    }
   }
 };
 
@@ -624,6 +724,7 @@ declare global {
   var __MCP_TOOL_EDIT_MEETING_REGISTERED: boolean;
   var __MCP_RESOURCE_GET_CLIENT_MEETINGS_REGISTERED: boolean;
   var __MCP_RESOURCE_GET_MEETING_TYPES_REGISTERED: boolean;
+  var __MCP_TOOL_CREATE_CLIENT_REGISTERED: boolean;
 }
 
 if (typeof globalThis.__MCP_TOOL_CHECK_AVAILABILITY_REGISTERED === 'undefined') {
@@ -648,6 +749,10 @@ if (typeof globalThis.__MCP_RESOURCE_GET_CLIENT_MEETINGS_REGISTERED === 'undefin
 
 if (typeof globalThis.__MCP_RESOURCE_GET_MEETING_TYPES_REGISTERED === 'undefined') {
   globalThis.__MCP_RESOURCE_GET_MEETING_TYPES_REGISTERED = false;
+}
+
+if (typeof globalThis.__MCP_TOOL_CREATE_CLIENT_REGISTERED === 'undefined') {
+  globalThis.__MCP_TOOL_CREATE_CLIENT_REGISTERED = false;
 }
 
 // Create MCP server instance
@@ -699,7 +804,18 @@ Available resources:
   Format: meeting-types://{companyId}
 
 - getClientMeetings: Get all upcoming and recent meetings for a client
-  Format: client-meetings://{companyId}/{clientId}`
+  Format: client-meetings://{companyId}/{clientId}
+
+- createClient: Create a new client record
+  Parameters:
+  - companyId: Company UUID
+  - name: Client's name
+  - phone: Client's phone number (with or without country code)
+  - email: Optional email address
+  - notes: Optional notes about the client
+  - carMake: Optional car make
+  - carModel: Optional car model
+  - carColor: Optional car color`
     });
 
     // Define resources for data access
@@ -852,6 +968,22 @@ Available resources:
             },
             toolHandlers[name]
           );
+        } else if (name === 'createClient') {
+          serverInstance.tool(
+            name,
+            'Create a new client',
+            {
+              companyId: z.string().uuid(),
+              name: z.string(),
+              phone: z.string(),
+              email: z.string().optional(),
+              notes: z.string().optional(),
+              carMake: z.string().optional(),
+              carModel: z.string().optional(),
+              carColor: z.string().optional()
+            },
+            toolHandlers[name]
+          );
         }
         console.log(`✅ Registered tool: ${name}`);
       } catch (error: any) {
@@ -869,6 +1001,7 @@ Available resources:
     registerTool('createMeeting', toolHandlers.createMeeting);
     registerTool('cancelMeeting', toolHandlers.cancelMeeting);
     registerTool('editMeeting', toolHandlers.editMeeting);
+    registerTool('createClient', toolHandlers.createClient);
 
     // Add signin method
     serverInstance.signin = async (token: string) => {
@@ -976,6 +1109,17 @@ type EditMeetingParams = {
   notes?: string;
   isVirtual?: boolean;
   meetingTypeId?: string;
+};
+
+type CreateClientParams = {
+  companyId: string;
+  name: string;
+  phone: string;
+  email?: string;
+  notes?: string;
+  carMake?: string;
+  carModel?: string;
+  carColor?: string;
 };
 
 export { toolHandlers };
