@@ -403,40 +403,51 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Check if this is a real client or a placeholder for an unknown number
     let messageData: any;
     if (clientData.id.startsWith('unknown-')) {
-      // For unknown clients, create an ephemeral message instead of storing in database
-      console.log('Creating ephemeral message for unknown client');
-      messageData = {
-        id: `temp-${Date.now()}`,
-        body,
-        client_id: clientData.id,
-        company_id: clientData.company_id,
-        direction: 'inbound',
-        message_id: messageId,
-        status: 'received',
-        from_number: from,
-        to_number: parsedBody.To,
-        created_at: new Date().toISOString()
-      };
-    } else {
-      // For existing clients, store the message as usual
-    const { data: newMessage, error: messageError } = await supabase
-      .from('messages')
-      .insert({
-        body,
-        client_id: clientData.id,
-        company_id: clientData.company_id,
-        direction: 'inbound',
-        message_id: messageId,
-        status: 'received',
-        from_number: from,
-        to_number: parsedBody.To,
-      })
-      .select('id')
-      .single();
+      // For unknown numbers, store directly in the database with null client_id
+      console.log('Storing message for unknown number in database...');
+      const { data: newMessage, error: messageError } = await supabase
+        .from('messages')
+        .insert({
+          body,
+          client_id: null, // Use NULL instead of the unknown-* ID
+          company_id: clientData.company_id,
+          direction: 'inbound',
+          message_id: messageId,
+          status: 'received',
+          from_number: from,
+          to_number: parsedBody.To,
+          created_at: new Date().toISOString()
+        })
+        .select('*')  // Get all fields to properly return the message
+        .single();
 
-    if (messageError || !newMessage) {
+      if (messageError) {
+        console.error('Failed to store message for unknown number:', messageError);
+        throw new Error(`Failed to store message: ${messageError.message}`);
+      }
+      
+      messageData = newMessage;
+      console.log('✅ Successfully stored message in database for unknown number');
+    } else {
+      // Existing code for known clients
+      const { data: newMessage, error: messageError } = await supabase
+        .from('messages')
+        .insert({
+          body,
+          client_id: clientData.id,
+          company_id: clientData.company_id,
+          direction: 'inbound',
+          message_id: messageId,
+          status: 'received',
+          from_number: from,
+          to_number: parsedBody.To,
+        })
+        .select('id')
+        .single();
+
+      if (messageError || !newMessage) {
         console.error('Failed to create message:', messageError);
-      throw new Error('Failed to create message');
+        throw new Error('Failed to create message');
       }
       messageData = newMessage;
     }
@@ -518,7 +529,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const clientMessages = messageHistory
       ?.map(m => m.body)
       .filter((msg): msg is string => !!msg)
-      .join(' ') || '';
+      .join(' ')
+      || '';
     const clientTone = analyzeClientTone(clientMessages);
     console.log('Analyzed client tone:', clientTone);
 
@@ -594,45 +606,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const messageOptions = {
           to: from,
           from: parsedBody.To,
-          body: aiResponse.response,
-          statusCallback: `${process.env.VERCEL_URL || 'https://phone-sms-ai.vercel.app'}/api/webhook/message-status`
+          body: aiResponse.response
         };
 
         const twilioResponse = await twilioClient.messages.create(messageOptions);
         console.log('✅ Twilio message sent:', twilioResponse.sid);
         
-        // Store the outgoing message only for known clients
-        if (!clientData.id.startsWith('unknown-')) {
-          console.log('Storing outgoing message in database...');
-          const { error: outgoingError } = await supabase
-            .from('messages')
-            .insert({
-              body: aiResponse.response,
-              client_id: clientData.id,
-              company_id: clientData.company_id,
-              direction: 'outbound',
-              message_id: twilioResponse.sid,
-              status: 'sent',
-              to_number: from,
-              from_number: parsedBody.To,
-              is_ai_response: true,
-              needs_human_review: aiResponse.intent === 'needs_human',
-            });
+        // Store the outgoing message in database for ALL clients
+        console.log('Storing outgoing message in database...');
+        const { error: outgoingError } = await supabase
+          .from('messages')
+          .insert({
+            body: aiResponse.response,
+            client_id: null, // Use null for unknown numbers
+            company_id: clientData.company_id,
+            direction: 'outbound',
+            message_id: twilioResponse.sid,
+            status: 'sent',
+            to_number: from,
+            from_number: parsedBody.To,
+            is_ai_response: true,
+            needs_human: aiResponse.intent === 'needs_human', // Already correct but ensure it is
+          });
 
-          if (outgoingError) {
-            console.error('Failed to store outgoing message:', outgoingError);
-          }
-        } else {
-          console.log('Skipping database storage for outgoing message to unknown client');
+        if (outgoingError) {
+          console.error('Failed to store outgoing message:', outgoingError);
         }
 
-        // Prepare auto-response
+        // Prepare auto-response - always return empty response since we already sent the message
         let twiml = '<Response></Response>';
-        
-        // If outgoing content is provided, wrap it in a message
-        if (aiResponse.response) {
-          twiml = `<Response><Message>${aiResponse.response}</Message></Response>`;
-        }
 
         // Return TwiML response
         res.setHeader('Content-Type', 'text/xml');
