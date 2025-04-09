@@ -16,3 +16,34 @@ if (clientId === "null" || clientId === "") {
     isError: true
   };
 } 
+
+// Check the createClient tool implementation
+
+async function createClient(
+  companyId: string,
+  name: string,
+  phone: string,
+  // other parameters...
+) {
+  // Add logging to help debug
+  console.log(`Creating client with name=${name}, phone=${phone}, companyId=${companyId}`);
+  
+  // Make sure error handling is robust
+  if (!name || !phone || !companyId) {
+    console.error("Missing required parameters for createClient:", { name, phone, companyId });
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            success: false,
+            message: "I need your full name to create your contact. Could you please provide it?"
+          })
+        }
+      ],
+      isError: true
+    };
+  }
+  
+  // Rest of the implementation...
+} 

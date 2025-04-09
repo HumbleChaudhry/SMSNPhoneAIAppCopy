@@ -275,12 +275,15 @@ async function generateAIResponseForMessage(
   toNumber: string
 ) {
   console.log('Building context for AI response...');
-  // Fix client ID handling - ensure it's null not "null" string
-  const clientId = clientData.id && !clientData.id.startsWith('unknown-') ? clientData.id : null;
+  // BEFORE generating AI response, we need to define clientId
+  // Extract clientId from clientData properly
+  const clientId = clientData && clientData.id && !clientData.id.startsWith('unknown-') 
+    ? clientData.id 
+    : null;
 
-  // Create context for AI
+  // Build the context with the properly defined clientId
   const context = {
-    clientId,  // This will be null for unknown clients, not the string "null"
+    clientId,  // This will now be properly defined
     clientName: clientData.name || 'Customer',
     companyId: company.id,
     fromNumber: fromNumber,
