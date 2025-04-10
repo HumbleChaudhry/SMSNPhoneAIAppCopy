@@ -625,7 +625,7 @@ const toolHandlers = {
             type: "text" as const,
             text: JSON.stringify({
               success: false,
-              message: "Missing required fields for client creation. Please provide name, phone, and company ID."
+              message: "Missing required information. Please provide name, phone, and company ID."
             })
           }],
           isError: true
@@ -653,27 +653,22 @@ const toolHandlers = {
           content: [{
             type: "text" as const,
             text: JSON.stringify({
-              success: false,
-              message: "A client with this phone number already exists.",
+              success: true,
+              message: "This client is already in our system.",
               client: existingClient
             })
           }]
         };
       }
 
-      // Create new client
+      // Create new client based on actual schema
       const newClient = {
         name: params.name,
         phone: formattedPhone,
         email: params.email || null,
         notes: params.notes || null,
         company_id: params.companyId,
-        car: {
-          make: params.carMake || null,
-          model: params.carModel || null,
-          color: params.carColor || null
-        },
-        // Add any default preferences
+        status: 'active',
         preferences: {
           aiAutoResponseEnabled: true
         }
@@ -707,7 +702,7 @@ const toolHandlers = {
           type: "text" as const,
           text: JSON.stringify({
             success: false,
-            message: "Failed to create client due to a technical issue."
+            message: "Could not complete this action right now."
           })
         }],
         isError: true
@@ -977,10 +972,7 @@ Available resources:
               name: z.string(),
               phone: z.string(),
               email: z.string().optional(),
-              notes: z.string().optional(),
-              carMake: z.string().optional(),
-              carModel: z.string().optional(),
-              carColor: z.string().optional()
+              notes: z.string().optional()
             },
             toolHandlers[name]
           );
@@ -1117,9 +1109,6 @@ type CreateClientParams = {
   phone: string;
   email?: string;
   notes?: string;
-  carMake?: string;
-  carModel?: string;
-  carColor?: string;
 };
 
 export { toolHandlers };

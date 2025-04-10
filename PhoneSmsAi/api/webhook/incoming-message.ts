@@ -275,11 +275,19 @@ async function generateAIResponseForMessage(
   toNumber: string
 ) {
   console.log('Building context for AI response...');
-  // BEFORE generating AI response, we need to define clientId
-  // Extract clientId from clientData properly
+  // DEFINE CLIENT ID PROPERLY BEFORE USING IT
+  // Extract clientId from clientData before generating requirements
   const clientId = clientData && clientData.id && !clientData.id.startsWith('unknown-') 
     ? clientData.id 
     : null;
+
+  // Now use the defined clientId variable in your requirements and AI context
+  const requirements = `
+  CRITICAL REQUIREMENTS:
+  ${clientId === null ? "- THIS IS AN UNKNOWN CLIENT. You MUST ask for their name and use the createClient tool BEFORE performing any actions like scheduling appointments or bookings." : ""}
+  - Don't mention AI, machine learning, or language models.
+  // rest of requirements...
+  `;
 
   // Build the context with the properly defined clientId
   const context = {
@@ -573,8 +581,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const clientTone = analyzeClientTone(clientMessages);
     console.log('Analyzed client tone:', clientTone);
 
+    // Define clientId properly from clientData
+    const clientId = clientData && clientData.id && !clientData.id.startsWith('unknown-') 
+      ? clientData.id 
+      : null;
+
+    console.log('Client ID for context:', clientId, 'from client data ID:', clientData?.id);
+
     const context: MessageContext = {
-      clientId,  // This will be null for unknown clients, not the string "null"
+      clientId,  // This will now be properly defined
       clientName: clientData.name || 'Unknown',
       companyId: clientData.company_id,
       companyName: company.name,
