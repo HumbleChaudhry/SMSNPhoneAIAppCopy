@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
+import { View, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
 import { TextInput, Button, Text, Surface } from 'react-native-paper';
 import { Link, useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
+import { MessageSquareText, ChevronLeft } from 'lucide-react-native';
 
 export default function RegisterScreen() {
   const router = useRouter();
@@ -10,6 +11,7 @@ export default function RegisterScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
+    name: '',
     email: '',
     password: '',
     confirmPassword: '',
@@ -20,7 +22,7 @@ export default function RegisterScreen() {
     
     // Validation
     if (!formData.email.trim() || !formData.password.trim() || !formData.confirmPassword.trim()) {
-      setError('Please fill in all fields');
+      setError('Please fill in all required fields');
       return;
     }
 
@@ -29,8 +31,8 @@ export default function RegisterScreen() {
       return;
     }
 
-    if (formData.password.length < 6) {
-      setError('Password must be at least 6 characters');
+    if (formData.password.length < 8) {
+      setError('Password must be at least 8 characters');
       return;
     }
 
@@ -70,63 +72,106 @@ export default function RegisterScreen() {
       contentContainerStyle={styles.contentContainer}
     >
       <Surface style={styles.card}>
-        <Text variant="displaySmall" style={styles.title}>
-          PhoneSMS<Text style={styles.aiText}>AI</Text>!
-        </Text>
+        <View style={styles.headerContainer}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+            <ChevronLeft size={24} color="#000" />
+          </TouchableOpacity>
+          
+          <View style={styles.logoContainer}>
+            <MessageSquareText size={32} color="#8F0B0B" />
+            <Text style={styles.logoText}>
+              Client<Text style={styles.commText}>Comm</Text>
+            </Text>
+          </View>
+          
+          <View style={{ width: 40 }}><Text style={{opacity: 0}}>Spacer</Text></View>
+        </View>
+
+        <Text style={styles.title}>Sign up</Text>
 
         {error && (
           <Text style={styles.error}>
             {error}
           </Text>
         )}
-
+        
+        <Text style={styles.inputLabel}>Preferred name (optional)</Text>
         <TextInput
-          label="Email"
+          value={formData.name}
+          onChangeText={(text) => setFormData({ ...formData, name: text })}
+          autoCapitalize="words"
+          style={styles.input}
+          mode="outlined"
+          outlineColor="#8F0B0B20"
+          activeOutlineColor="#8F0B0B"
+        />
+
+        <Text style={styles.inputLabel}>Email</Text>
+        <TextInput
           value={formData.email}
           onChangeText={(text) => setFormData({ ...formData, email: text })}
           autoCapitalize="none"
           keyboardType="email-address"
           style={styles.input}
           mode="outlined"
+          outlineColor="#8F0B0B20"
+          activeOutlineColor="#8F0B0B"
         />
 
+        <Text style={styles.inputLabel}>Password</Text>
         <TextInput
-          label="Password"
           value={formData.password}
           onChangeText={(text) => setFormData({ ...formData, password: text })}
           secureTextEntry
           style={styles.input}
           mode="outlined"
+          outlineColor="#8F0B0B20"
+          activeOutlineColor="#8F0B0B"
         />
 
+        <Text style={styles.inputLabel}>Confirm Password</Text>
         <TextInput
-          label="Confirm Password"
           value={formData.confirmPassword}
           onChangeText={(text) => setFormData({ ...formData, confirmPassword: text })}
           secureTextEntry
           style={styles.input}
           mode="outlined"
+          outlineColor="#8F0B0B20"
+          activeOutlineColor="#8F0B0B"
         />
+
+        <View style={styles.termsContainer}>
+          <Text style={styles.termsText}>
+            By signing up, you agree to ClientComm's{' '}
+            <Text style={styles.termsLink}>Terms of Use</Text>
+            {' '}and{' '}
+            <Text style={styles.termsLink}>Privacy Policy</Text>. 
+            By providing your email, you consent to receive communications from ClientComm. 
+            You can opt-out anytime.
+          </Text>
+        </View>
 
         <Button
           mode="contained"
           onPress={handleSubmit}
           loading={loading}
           disabled={loading}
-          style={[styles.button, { backgroundColor: '#8F0B0B' }]}
+          style={styles.signUpButton}
+          buttonColor="#8F0B0B"
+          labelStyle={styles.buttonLabel}
         >
-          Sign Up
+          Sign up
         </Button>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Already have an account? </Text>
+        <View style={styles.loginContainer}>
+          <Text style={styles.loginText}>Already have an account?</Text>
           <Link href="/login" asChild>
             <Button
               mode="text"
               textColor="#8F0B0B"
-              style={styles.linkButton}
+              style={styles.loginButton}
             >
-              Sign In
+              Log in
             </Button>
           </Link>
         </View>
@@ -141,12 +186,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   contentContainer: {
-    flexGrow: 1,
-    justifyContent: 'center',
+    padding: 16,
+    paddingTop: Platform.OS === 'ios' ? 60 : 40,
   },
   card: {
-    margin: 16,
-    padding: 16,
+    padding: 20,
     borderRadius: 12,
     backgroundColor: '#f8f8f8',
     borderWidth: 1,
@@ -157,41 +201,82 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 4,
   },
-  title: {
-    marginBottom: 24,
-    textAlign: 'center',
-    color: '#000',
-    fontFamily: 'System',
-    fontWeight: 'bold',
+  headerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
   },
-  aiText: {
+  backButton: {
+    padding: 8,
+  },
+  logoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoText: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#000',
+    marginLeft: 8,
+  },
+  commText: {
     color: '#8F0B0B',
-    fontStyle: 'italic',
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#000',
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  inputLabel: {
+    fontSize: 16,
+    marginBottom: 8,
+    color: '#333',
   },
   input: {
     marginBottom: 16,
     backgroundColor: '#fff',
-    borderColor: '#8F0B0B20',
   },
-  button: {
+  termsContainer: {
+    marginBottom: 16,
+  },
+  termsText: {
+    color: '#666',
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  termsLink: {
+    color: '#8F0B0B',
+    textDecorationLine: 'underline',
+  },
+  signUpButton: {
     marginTop: 8,
     paddingVertical: 6,
+    borderRadius: 6,
   },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 16,
-  },
-  footerText: {
-    color: '#666',
-  },
-  linkButton: {
-    marginLeft: -8,
+  buttonLabel: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    paddingVertical: 2,
   },
   error: {
     color: '#8F0B0B',
     marginBottom: 16,
     textAlign: 'center',
   },
+  loginContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
+  },
+  loginText: {
+    color: '#666',
+  },
+  loginButton: {
+    marginLeft: -8,
+  }
 });

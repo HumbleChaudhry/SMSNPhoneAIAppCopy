@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
+import { View, StyleSheet, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
 import { TextInput, Button, Text, Surface } from 'react-native-paper';
 import { Link, useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
+import { MessageSquareText, ChevronLeft } from 'lucide-react-native';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -80,9 +81,20 @@ export default function LoginScreen() {
       contentContainerStyle={styles.contentContainer}
     >
       <Surface style={styles.card}>
-        <Text variant="displaySmall" style={styles.title}>
-          PhoneSMS<Text style={styles.aiText}>AI</Text>!
-        </Text>
+        <View style={styles.headerContainer}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+            <ChevronLeft size={24} color="#000" />
+          </TouchableOpacity>
+          
+          <View style={styles.logoContainer}>
+            <MessageSquareText size={32} color="#8F0B0B" />
+            <Text style={styles.logoText}>
+              Client<Text style={styles.commText}>Comm</Text>
+            </Text>
+          </View>
+          
+          <View style={{ width: 40 }}><Text style={{opacity: 0}}>Spacer</Text></View>
+        </View>
 
         {error && (
           <Text style={styles.error}>
@@ -90,34 +102,28 @@ export default function LoginScreen() {
           </Text>
         )}
 
+        <Text style={styles.inputLabel}>Email</Text>
         <TextInput
-          label="Email"
           value={email}
           onChangeText={setEmail}
           autoCapitalize="none"
           keyboardType="email-address"
           style={styles.input}
           mode="outlined"
+          outlineColor="#8F0B0B20"
+          activeOutlineColor="#8F0B0B"
         />
 
+        <Text style={styles.inputLabel}>Password</Text>
         <TextInput
-          label="Password"
           value={password}
           onChangeText={setPassword}
           secureTextEntry
           style={styles.input}
           mode="outlined"
+          outlineColor="#8F0B0B20"
+          activeOutlineColor="#8F0B0B"
         />
-
-        <Button
-          mode="contained"
-          onPress={handleSubmit}
-          loading={loading}
-          disabled={loading}
-          style={[styles.button, { backgroundColor: '#8F0B0B' }]}
-        >
-          Sign In
-        </Button>
 
         <Button
           mode="text"
@@ -125,18 +131,30 @@ export default function LoginScreen() {
           style={styles.forgotButton}
           textColor="#8F0B0B"
         >
-          Forgot Password?
+          Forgot password?
         </Button>
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>Don't have an account? </Text>
+        <Button
+          mode="contained"
+          onPress={handleSubmit}
+          loading={loading}
+          disabled={loading}
+          style={styles.loginButton}
+          buttonColor="#8F0B0B"
+          labelStyle={styles.buttonLabel}
+        >
+          Log in
+        </Button>
+
+        <View style={styles.signupContainer}>
+          <Text style={styles.signupText}>Don't have an account?</Text>
           <Link href="/register" asChild>
             <Button
               mode="text"
               textColor="#8F0B0B"
-              style={styles.linkButton}
+              style={styles.signupButton}
             >
-              Sign Up
+              Sign up
             </Button>
           </Link>
         </View>
@@ -151,12 +169,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   contentContainer: {
-    flexGrow: 1,
-    justifyContent: 'center',
+    padding: 16,
+    paddingTop: Platform.OS === 'ios' ? 60 : 40,
   },
   card: {
-    margin: 16,
-    padding: 16,
+    padding: 20,
     borderRadius: 12,
     backgroundColor: '#f8f8f8',
     borderWidth: 1,
@@ -167,44 +184,68 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 4,
   },
-  title: {
+  headerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 24,
-    textAlign: 'center',
-    color: '#000',
-    fontFamily: 'System',
-    fontWeight: 'bold',
   },
-  aiText: {
+  backButton: {
+    padding: 8,
+  },
+  logoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoText: {
+    fontSize: 22,
+    fontWeight: 'bold',
+    color: '#000',
+    marginLeft: 8,
+  },
+  commText: {
     color: '#8F0B0B',
-    fontStyle: 'italic',
+  },
+  inputLabel: {
+    fontSize: 16,
+    marginBottom: 8,
+    color: '#333',
   },
   input: {
     marginBottom: 16,
     backgroundColor: '#fff',
-    borderColor: '#8F0B0B20',
   },
-  button: {
+  loginButton: {
     marginTop: 8,
     paddingVertical: 6,
+    borderRadius: 6,
+  },
+  buttonLabel: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    paddingVertical: 2,
   },
   forgotButton: {
-    marginTop: 8,
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 16,
-  },
-  footerText: {
-    color: '#666',
-  },
-  linkButton: {
-    marginLeft: -8,
+    alignSelf: 'flex-end',
+    marginTop: -8,
+    marginBottom: 16,
   },
   error: {
     color: '#8F0B0B',
     marginBottom: 16,
     textAlign: 'center',
   },
+  signupContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 16,
+  },
+  signupText: {
+    color: '#666',
+  },
+  signupButton: {
+    marginLeft: -8,
+  }
 });
