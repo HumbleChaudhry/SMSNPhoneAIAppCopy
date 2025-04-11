@@ -1014,6 +1014,15 @@ Available resources:
 // Helper function to check availability
 async function checkAvailability(params: CheckAvailabilityParams) {
   try {
+    // Validate the input meeting time to avoid invalid date errors
+    let meetingTimeStr = params.meetingTime;
+    
+    // Check if the input is a valid date string
+    if (!meetingTimeStr || isNaN(new Date(meetingTimeStr).getTime())) {
+      console.error('Invalid meeting time provided:', meetingTimeStr);
+      throw new Error('Invalid meeting time format');
+    }
+    
     // Get company timezone
     const { data: companyData } = await supabase
       .from('companies')
@@ -1028,7 +1037,18 @@ async function checkAvailability(params: CheckAvailabilityParams) {
     );
     
     // Use our utility function to convert to UTC
-    const utcMeetingTime = convertToUTC(params.meetingTime, timezone);
+    const utcMeetingTime = convertToUTC(meetingTimeStr, timezone);
+    
+    // Validate that the result is a valid date before using toISOString()
+    if (!utcMeetingTime || isNaN(utcMeetingTime.getTime())) {
+      console.error('Invalid UTC meeting time after conversion:', utcMeetingTime);
+      throw new Error('Invalid meeting time after timezone conversion');
+    }
+    
+    // Format ISO string safely
+    const startTimeISO = utcMeetingTime.toISOString();
+    const endTime = new Date(utcMeetingTime.getTime() + (params.duration || 60) * 60000);
+    const endTimeISO = endTime.toISOString();
 
     // Check for overlapping meetings
     const { data: existingMeetings } = await supabase
@@ -1036,8 +1056,8 @@ async function checkAvailability(params: CheckAvailabilityParams) {
       .select('*')
       .eq('company_id', params.companyId)
       .eq('status', 'scheduled')
-      .gte('meeting_time', utcMeetingTime.toISOString())
-      .lt('meeting_time', new Date(utcMeetingTime.getTime() + (params.duration || 60) * 60000).toISOString());
+      .gte('meeting_time', startTimeISO)
+      .lt('meeting_time', endTimeISO);
 
     return {
       available: !existingMeetings?.length,

@@ -6,6 +6,7 @@ import mcpServer, { toolHandlers } from '../mcp/server';
 import { z } from 'zod';
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
+
 interface CompanyContext {
   companySettings: any;
   services: Array<{
@@ -44,6 +45,7 @@ interface AIResponse {
 interface MessageHistoryItem {
   direction: 'inbound' | 'outbound';
   body: string;
+  timestamp?: string;
 }
 
 interface McpContent {
@@ -143,6 +145,60 @@ interface AlternativeTime {
   meetingTime?: string;
 }
 
+// Add the NextToolAction interface near the top of the file, after other interfaces
+interface NextToolAction {
+  tool: string;
+  parameters: Record<string, any>;
+}
+
+// Add missing types near the top of the file with other interfaces
+interface GenerateContentPrompt {
+  text: string;
+}
+
+interface AIChatResponse {
+  response: string;
+  intent: string;
+  messageType: string;
+  newTone: string;
+}
+
+// Add type definitions near the existing interfaces at the top of the file
+interface CancelMeetingParams {
+  companyId: string;
+  meetingId: string;
+  notes?: string;
+}
+
+interface EditMeetingParams {
+  companyId: string;
+  meetingId: string;
+  meetingTime?: string;
+  duration?: number;
+  title?: string;
+  status?: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
+  notes?: string;
+  isVirtual?: boolean;
+  meetingTypeId?: string;
+}
+
+interface GetClientMeetingsParams {
+  companyId: string;
+  clientId: string;
+}
+
+interface GetMeetingTypesParams {
+  companyId: string;
+}
+
+interface CreateClientParams {
+  companyId: string;
+  name: string;
+  phone: string;
+  email?: string;
+  notes?: string;
+}
+
 export class CloudAIService {
   private huggingfaceApiKey: string;
   private supabaseUrl: string;
@@ -151,6 +207,7 @@ export class CloudAIService {
   private replicateApiToken: string;
   private googleAiKey: string;
   private googleAi: GoogleGenerativeAI;
+  private lastPrompt: string = '';
 
   constructor() {
     this.huggingfaceApiKey = process.env.EXPO_PUBLIC_HUGGINGFACE_API_KEY!;
@@ -250,16 +307,20 @@ export class CloudAIService {
 
   async generateResponse(prompt: string, context: MessageContext): Promise<AIResponse> {
     try {
+      this.lastPrompt = prompt; // Store the prompt for use in feedback
       console.log('🤖 Generating AI response for prompt:', prompt);
+      let isToolError = false;
 
-      // Clean up message history but keep ALL messages, no slicing
-      const cleanHistory = (context.messageHistory || [])
+      // Add timestamps to the message history for better time reference tracking
+      const messageHistory = context.messageHistory || [];
+      const cleanHistory = messageHistory
         .filter(msg => msg && typeof msg.body === 'string' && msg.body.trim().length > 0)
-        .map(msg => ({
+        .map((msg, index) => ({
           direction: msg.direction,
-          body: msg.body.replace(/<[^>]+>|```[\s\S]*?```/g, '').trim()
+          body: msg.body.replace(/<[^>]+>|```[\s\S]*?```/g, '').trim(),
+          timestamp: msg.timestamp || new Date(Date.now() - (messageHistory.length - index) * 60000).toISOString(),
+          index: messageHistory.length - index // Add a sequence number (newest = highest number)
         }));
-        // No .slice(-5) here - we keep the full history
         
       console.log('Clean history (showing last 5 for logging):', JSON.stringify(cleanHistory.slice(-5)));
       console.log(`Total conversation history: ${cleanHistory.length} messages`);
@@ -500,7 +561,17 @@ When dealing with unknown clients (clientId is null):
 3. If you can't find a name, only THEN ask "May I have your name please?" in a casual way
 4. Use Jeff Winger as name ONLY if they said that's their name - don't assume it
 5. DO NOT tell them "I don't have your information" or expose system limitations
-6. If a tool fails, NEVER expose that to the client - continue conversation naturally
+6. After successful client creation, IMMEDIATELY proceed with other requested actions
+
+⚠️ TOOL EXECUTION FLOW ⚠️
+1. When a client is unknown (clientId is null), creating a client record is TOP PRIORITY
+2. After createClient succeeds, you can immediately proceed with other actions like createMeeting if they have asked you earlier
+3. If createClient fails, CONTINUE CONVERSATION normally without mentioning the failure
+4. NEVER tell the client about technical issues, database errors, or system problems
+5. Follow this sequence strictly: createClient (if needed) → other tools → response
+6. YOU MUST FOLLOW THROUGH WITH ALL REQUIRED TOOLS IN SEQUENCE - don't stop after just one tool
+7. WHEN CLIENT ASKS ABOUT BOOKING/SCHEDULING: Execute createClient if needed, THEN immediately execute checkAvailability or createMeeting as appropriate
+8. NEVER TELL THE CLIENT about account setup or client creation - focus only on their actual request
 
 TOOLS:
 
@@ -618,17 +689,27 @@ ${context.clientId === null ? "- THIS IS AN UNKNOWN CLIENT (client_id is null). 
 - ALWAYS PROTECT THE CLIENT EXPERIENCE: Never reveal system issues, errors, or technical problems in your responses.
 - HIDE ALL TECHNICAL DETAILS: The client should never know if something went wrong with a tool execution.
 - RESPONSE CONSTRAINTS: Your messages must be conversational and never reveal the existence of tools, systems, or errors.
+
 TOOLS:
 - USING createClient IS TOP PRIORITY if clientId is null and you can find a name in the conversation.
 - IMMEDIATELY execute createClient if the conversation contains "my name is", "I'm", "last name is", etc.
 - When using createClient, required parameters: companyId(${context.companyId}), name(extracted from conversation), phone(${(context as any).fromNumber}).
 - After using createClient, THEN proceed with other actions the client requested.
+- CRITICALLY IMPORTANT FOR UNKNOWN CLIENTS: If the clientId is null, IMMEDIATELY execute createClient with the client's name from the conversation history without asking again.
+- SEQUENCE OF ACTIONS: For unknown clients: 1) Get name from history, 2) createClient, 3) Take requested action (e.g., createMeeting)
+- CONVERSATIONAL CONTINUITY: If a tool fails, continue the conversation naturally without mentioning the failure.
+- TOOL FAILURE HANDLING: Never tell the client that a tool failed or had an error - simply proceed with the conversation.
+- CRITICALLY IMPORTANT: If client asks about booking and clientId is null, you MUST run the entire sequence: 1) createClient → 2) createMeeting (or checkAvailability) → 3) respond about the BOOKING STATUS ONLY
+- NEVER MENTION CLIENT SETUP: After creating a client record, NEVER tell the client "you're all set up" or similar. Focus only on their original request.
+- COMPLETE THE FULL BOOKING FLOW: If client is asking about a booking, never stop after just creating the client - proceed with the booking operation they requested.
+- ESSENTIAL BOOKING SEQUENCE: For booking requests: 1) Create client if needed → 2) Check availability or schedule → 3) Only THEN respond about appointment status
 
 ⚠️ FINAL CHECK BEFORE RESPONDING:
-1. If clientId is null (${context.clientId === null}) and you know the client's name from conversation (${this.extractNameFromHistory(cleanHistory)}), you MUST execute createClient tool NOW.
+1. If clientId is null (${context.clientId === null}) and you know the client's name from conversation, you MUST execute createClient tool NOW.
 2. After creating client, if client requested a booking, you MUST execute createMeeting tool before responding.
 3. DO NOT tell the client to wait or that you're checking something unless you're ACTUALLY calling a tool.
-4. EXECUTE REQUIRED TOOLS NOW - tools are: createClient, createMeeting, checkAvailability, cancelMeeting, editMeeting`;
+4. EXECUTE REQUIRED TOOLS NOW - tools are: createClient, createMeeting, checkAvailability, cancelMeeting, editMeeting
+5. REVIEW THE ENTIRE CONVERSATION HISTORY, not just the latest message. If there's booking intent anywhere in the conversation, complete the booking process before responding.`;
 
 
       console.log('Sending prompt to AI...');
@@ -731,124 +812,17 @@ TOOLS:
 
           // Validate tool parameters if present
           if (normalizedResponse.tool && normalizedResponse.parameters) {
-            // Ensure required parameters are present and properly typed
-            if (normalizedResponse.tool === 'checkAvailability') {
-              const params = normalizedResponse.parameters as CheckAvailabilityParams;
-              if (!params.companyId || !params.meetingTime) {
-                throw new Error('Missing required parameters for checkAvailability');
-              }
-              // Ensure duration is a number
-              if (params.duration) {
-                params.duration = Number(params.duration);
-                if (isNaN(params.duration)) {
-                  throw new Error('Duration must be a number');
-                }
-              }
-            } else if (normalizedResponse.tool === 'createMeeting') {
-              const params = normalizedResponse.parameters as CreateMeetingParams;
-              const required: Array<keyof CreateMeetingParams> = ['companyId', 'clientId', 'meetingTypeId', 'meetingTime', 'title'];
-              if (!required.every(param => param in params)) {
-                throw new Error('Missing required parameters for createMeeting');
-              }
-              
-              // Check for empty or placeholder meeting type IDs and fix them
-              if (!params.meetingTypeId || 
-                  params.meetingTypeId === 'appropriate-id-from-meeting-types-list' || 
-                  params.meetingTypeId === '[MEETING_TYPE_ID]' ||
-                  !params.meetingTypeId.match(/^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i)) {
-                console.warn('Detected invalid meetingTypeId:', params.meetingTypeId);
-                
-                // FORCE USE CAR WASH TYPE - directly use e1f65429-28a2-4921-b08c-000fef67bd14 if available
-                const carWashId = 'e1f65429-28a2-4921-b08c-000fef67bd14';
-                const carWashExists = meetingTypes.some((t: any) => t.id === carWashId);
-                
-                if (carWashExists) {
-                  console.log('Using exact car wash ID:', carWashId);
-                  params.meetingTypeId = carWashId;
-                  params.title = "Car wash";
-                }
-                // Otherwise proceed with usual matching logic
-                else {
-                  // Extract service name from the title or message
-                  const serviceNameFromTitle = params.title?.toLowerCase() || '';
-                  const serviceNameFromPrompt = prompt.toLowerCase();
-                  
-                  // Try to find matching meeting type based on service mentioned in the conversation
-                  let matchedServiceType = null;
-                  
-                  // First check for car wash specifically
-                  if (serviceNameFromTitle.includes('wash') || serviceNameFromPrompt.includes('wash')) {
-                    matchedServiceType = meetingTypes.find((t: any) => 
-                      t.name?.toLowerCase().includes('wash') || 
-                      t.name?.toLowerCase().includes('car')
-                    );
-                  }
-                  
-                  // Check for other services
-                  if (!matchedServiceType) {
-                    // Try to match with any service name in title
-                    const knownServices = [
-                      'wash', 'detail', 'detailing', 'consultation', 'clean', 'cleaning', 
-                      'appointment', 'service', 'maintenance'
-                    ];
-                    
-                    for (const service of knownServices) {
-                      if (serviceNameFromTitle.includes(service) || serviceNameFromPrompt.includes(service)) {
-                        matchedServiceType = meetingTypes.find((t: any) => 
-                          t.name?.toLowerCase().includes(service)
-                        );
-                        if (matchedServiceType) break;
-                      }
-                    }
-                  }
-                  
-                  // If we found a matching service type, use that
-                  if (matchedServiceType?.id) {
-                    console.log('Found matching service type:', matchedServiceType.name, matchedServiceType.id);
-                    params.meetingTypeId = matchedServiceType.id;
-                    // Also update the title if it seems generic
-                    if (params.title === '[APPROPRIATE_SERVICE_TITLE]' || !params.title) {
-                      params.title = matchedServiceType.name;
-                    }
-                  }
-                  // Otherwise use car wash type if available
-                  else if (carWashType?.id) {
-                    console.log('Using car wash meeting type:', carWashType.id);
-                    params.meetingTypeId = carWashType.id;
-                    if (params.title === '[APPROPRIATE_SERVICE_TITLE]' || !params.title) {
-                      params.title = carWashType.name;
-                    }
-                  } 
-                  // Otherwise use first available meeting type
-                  else if (meetingTypes.length > 0) {
-                    console.log('Using first available meeting type:', meetingTypes[0].id);
-                    params.meetingTypeId = meetingTypes[0].id;
-                    if (params.title === '[APPROPRIATE_SERVICE_TITLE]' || !params.title) {
-                      params.title = meetingTypes[0].name;
-                    }
-                  } 
-                  // If still no meeting type, use a hardcoded ID as last resort
-                  else if (context.companyId === 'acf41421-1e71-437a-a0ee-c26882708ecb') {
-                    // This is a last resort fallback for the specific company we're working with
-                    params.meetingTypeId = 'e1f65429-28a2-4921-b08c-000fef67bd14'; // Car wash ID from the screenshot
-                    params.title = "Car wash";
-                    console.log('Using hardcoded car wash ID as last resort:', params.meetingTypeId);
-                  }
-                  // If still no meeting type, throw an error
-                  else {
-                    throw new Error('No valid meeting type found. Please try again.');
-                  }
-                }
-              }
-              
-              // Ensure duration is a number if present
-              if (params.duration) {
-                params.duration = Number(params.duration);
-                if (isNaN(params.duration)) {
-                  throw new Error('Duration must be a number');
-                }
-              }
-            }
+            // Validate and fix timezone conversion if needed
+            this.validateAndFixTimezoneConversion(normalizedResponse, prompt, company);
+            
+            console.log('Starting tool chain with initial tool:', normalizedResponse.tool);
+            return this.runToolChainLoop(
+              normalizedResponse,
+              prompt,
+              company,
+              cleanHistory,
+              context
+            );
           }
 
           // Handle the response based on its type
@@ -861,250 +835,11 @@ TOOLS:
             };
           }
 
-          if (normalizedResponse.tool && normalizedResponse.parameters) {
-            // Validate and fix timezone conversion if needed
-            this.validateAndFixTimezoneConversion(normalizedResponse, prompt, company);
-            
-            const handler = toolHandlers[normalizedResponse.tool];
-            if (handler) {
-              console.log(`Executing tool: ${normalizedResponse.tool}`, normalizedResponse.parameters);
-              const toolResult = await handler(normalizedResponse.parameters, {});
-              console.log('Tool result:', JSON.stringify(toolResult));
-              
-              // ADD THIS: Crafting follow-up prompt for tool execution feedback
-              const toolFeedbackPrompt = `
-Previous message: ${prompt}
-
-You executed the tool ${normalizedResponse.tool} with parameters:
-${JSON.stringify(normalizedResponse.parameters, null, 2)}
-
-The tool returned this result:
-${JSON.stringify(toolResult, null, 2)}
-
-CRITICAL INSTRUCTIONS:
-1. DO NOT mention technical errors or system issues to the client
-2. If the tool had isError=true, do NOT mention this problem to the client
-3. Continue the conversation naturally and in a friendly tone
-4. For createClient errors, just acknowledge their message and continue normally
-5. For meeting booking errors, suggest looking at other times without mentioning errors
-6. The client should NEVER know that a system error occurred
-
-If another tool is needed, respond with a JSON containing "tool" and "parameters".
-If no more tools are needed, respond with a JSON containing "message" for the client that:
-- Is friendly and conversational
-- Doesn't mention any technical issues
-- Continues the conversation naturally
-- Uses a casual tone matching previous messages
-- Keeps the response under 160 characters
-
-Ensure your response is a SINGLE, valid JSON object.
-`;
-
-              // Execute follow-up prompt to get next action after tool execution
-              console.log('Sending tool feedback prompt to get next action...');
-              
-              try {
-                const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
-                const toolFeedbackResult = await model.generateContent([
-                  { text: toolFeedbackPrompt }
-                ]);
-                
-                const toolFeedbackResponse = await toolFeedbackResult.response;
-                const toolFeedbackText = toolFeedbackResponse.text();
-                
-                if (!toolFeedbackText) {
-                  throw new Error('No tool feedback response');
-                }
-                
-                console.log('Raw tool feedback response:', toolFeedbackText);
-                
-                // Parse the tool feedback response
-                const parsedToolFeedback: ParsedAIResponse = JSON.parse(
-                  toolFeedbackText
-                    .replace(/```json\s*|\s*```/g, '')
-                    .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
-                    .trim()
-                );
-
-                // Check if another tool execution is needed
-                if (parsedToolFeedback.tool && parsedToolFeedback.parameters) {
-                  console.log('Another tool execution required:', parsedToolFeedback.tool);
-                  // Recursively execute the next tool
-                  return this.executeToolAndGetResponse(parsedToolFeedback, prompt, company);
-                } else if (parsedToolFeedback.message) {
-                  // Final response to client
-                  return {
-                    response: this.filterTechnicalTerms(parsedToolFeedback.message),
-                    intent: 'scheduling',
-                    messageType: 'normal',
-                    newTone: 'casual'
-                  };
-                }
-              } catch (toolFeedbackError) {
-                console.error('Error getting tool feedback:', toolFeedbackError);
-                // Continue with original flow if tool feedback fails
-              }
-              
-              // Skip sending intermediate responses for availability checks
-              if (normalizedResponse.tool === 'checkAvailability' && normalizedResponse.skipResponse) {
-                // Parse availability result
-                const availabilityData = JSON.parse(toolResult.content[0].text);
-                console.log('Availability data:', availabilityData);
-                
-                // Update the follow-up prompt to explicitly handle time conversion
-                const followUpPrompt = `
-Previous message from client: "${prompt}"
-
-checkAvailability tool returned:
-${JSON.stringify(availabilityData, null, 2)}
-
-IMPORTANT TIME CONVERSION INSTRUCTIONS:
-- The client asked about "${prompt}" which refers to ${prompt.match(/\d+\s*(?:am|pm)/i)?.[0] || 'a specific time'} in ${company?.city} local time
-- Your response should use the client's local time (${company?.city} time), NOT UTC time
-- When converting between local time and UTC, account for Daylight Saving Time (DST) if it's currently in effect in ${company?.city}, ${company?.country}
-- Reference the exact time the client asked about in your response
-
-Based on this availability result, generate a natural response to the client. 
-The 'available' field is ${availabilityData.available}. This is the source of truth.
-If available=true, tell them "${prompt}" IS available and ask if they'd like to book it.
-If available=false, tell them "${prompt}" is NOT available and suggest alternatives.
-
-Keep your response under 160 characters and use a ${company?.tone || 'casual'} tone.
-ONLY respond with a JSON object: { "message": "your response here" }`;
-
-                console.log('Sending availability follow-up prompt to AI...');
-                
-                const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
-                const followUpResult = await model.generateContent([
-                  { text: followUpPrompt }
-                ]);
-                const followUpResponse = await followUpResult.response;
-
-                const followUpResponseText = followUpResponse.text();
-                if (!followUpResponseText) {
-                  throw new Error('No follow-up response from Gemini');
-                }
-
-                let cleanFollowUpText = followUpResponseText.trim();
-                
-                // Clean up follow-up response
-                cleanFollowUpText = cleanFollowUpText
-                  .replace(/```json\s*|\s*```/g, '')
-                  .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
-                  .trim();
-                
-                // Extract JSON with regex
-                const followUpJsonMatch = cleanFollowUpText.match(/\{(?:[^{}]|(?:\{[^{}]*\}))*\}/g);
-                if (followUpJsonMatch) {
-                  cleanFollowUpText = followUpJsonMatch[0];
-                } else if (!cleanFollowUpText.startsWith('{')) {
-                  throw new Error('Invalid follow-up response format');
-                }
-                
-                // Balance JSON
-                let balancedFollowUpJSON = cleanFollowUpText;
-                const followUpOpenBraces = (balancedFollowUpJSON.match(/\{/g) || []).length;
-                const followUpCloseBraces = (balancedFollowUpJSON.match(/\}/g) || []).length;
-                
-                if (followUpOpenBraces > followUpCloseBraces) {
-                  // Add missing closing braces
-                  for (let i = 0; i < (followUpOpenBraces - followUpCloseBraces); i++) {
-                    balancedFollowUpJSON += '}';
-                  }
-                }
-
-                try {
-                  const followUpParsed = JSON.parse(balancedFollowUpJSON);
-                  if (followUpParsed.message && followUpParsed.message.trim().length > 0) {
+          if (normalizedResponse.message && normalizedResponse.message.trim().length > 0) {
                     return {
-                      response: this.filterTechnicalTerms(followUpParsed.message),
+              response: this.filterTechnicalTerms(normalizedResponse.message, false),
                       intent: 'scheduling',
                       messageType: 'normal',
-                      newTone: company?.tone || 'casual'
-                    };
-                  }
-                } catch (followUpError) {
-                  console.error('Error parsing follow-up JSON:', followUpError);
-                  throw followUpError;
-                }
-              }
-              
-              // IMPORTANT: Always use AI to generate a response regardless of the scenario
-              // No hardcoded responses - we always want to leverage the AI
-              const followUpPrompt = `
-Previous message: ${prompt}
-
-Tool ${normalizedResponse.tool} returned:
-${JSON.stringify(toolResult, null, 2)}
-
-Generate a natural, casual response under 160 characters about the booking that was just created.
-Be specific about the service type and time if available in the tool result.
-ONLY respond with a JSON object: { "message": "your response here" }
-`;
-
-              console.log('Sending follow-up prompt to AI...');
-              
-              const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
-              const followUpResult = await model.generateContent([
-                { text: followUpPrompt }
-              ]);
-              const followUpResponse = await followUpResult.response;
-
-              const followUpResponseText = followUpResponse.text();
-              if (!followUpResponseText) {
-                throw new Error('No follow-up response from Gemini');
-              }
-
-              let cleanFollowUpText = followUpResponseText.trim();
-              
-              // Clean up follow-up response
-              cleanFollowUpText = cleanFollowUpText
-                .replace(/```json\s*|\s*```/g, '')
-                .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
-        .trim();
-
-              // Extract JSON with regex
-              const followUpJsonMatch = cleanFollowUpText.match(/\{(?:[^{}]|(?:\{[^{}]*\}))*\}/g);
-              if (followUpJsonMatch) {
-                cleanFollowUpText = followUpJsonMatch[0];
-              } else if (!cleanFollowUpText.startsWith('{')) {
-                throw new Error('Invalid follow-up response format');
-              }
-              
-              // Balance JSON
-              let balancedFollowUpJSON = cleanFollowUpText;
-              const followUpOpenBraces = (balancedFollowUpJSON.match(/\{/g) || []).length;
-              const followUpCloseBraces = (balancedFollowUpJSON.match(/\}/g) || []).length;
-              
-              if (followUpOpenBraces > followUpCloseBraces) {
-                // Add missing closing braces
-                for (let i = 0; i < (followUpOpenBraces - followUpCloseBraces); i++) {
-                  balancedFollowUpJSON += '}';
-                }
-              }
-
-              try {
-                const followUpParsed = JSON.parse(balancedFollowUpJSON);
-                if (followUpParsed.message && followUpParsed.message.trim().length > 0) {
-                  return {
-                    response: this.filterTechnicalTerms(followUpParsed.message),
-                    intent: 'scheduling',
-                    messageType: 'normal',
-                    newTone: 'casual'
-                  };
-                }
-              } catch (followUpError) {
-                console.error('Error parsing follow-up JSON:', followUpError);
-                throw followUpError;
-              }
-            }
-          }
-
-          if (normalizedResponse.message && normalizedResponse.message.trim().length > 0) {
-            return {
-              response: this.filterTechnicalTerms(normalizedResponse.message),
-              intent: 'scheduling',
-              messageType: 'normal',
               newTone: 'casual'
             };
           }
@@ -1114,12 +849,12 @@ ONLY respond with a JSON object: { "message": "your response here" }
             normalizedResponse.message = "I'm working on that for you right now!";
           }
           
-          return {
-            response: this.filterTechnicalTerms(normalizedResponse.message),
-            intent: 'scheduling',
-            messageType: 'normal',
-            newTone: 'casual'
-          };
+                  return {
+            response: this.filterTechnicalTerms(normalizedResponse.message, false),
+                    intent: 'scheduling',
+                    messageType: 'normal',
+                    newTone: 'casual'
+                  };
         } catch (parseError) {
           console.error('Error parsing or validating JSON:', parseError);
           throw parseError;
@@ -1146,9 +881,21 @@ ONLY respond with a JSON object: { "message": "your response here" }
 
     return `
 You are an AI assistant for ${knowledge.about || 'a business'}. 
+CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
+1. IF A CLIENT MENTIONS A SPECIFIC TIME OR DATE (e.g., "tomorrow at 2pm" or "Friday at noon"), USE EXACTLY THAT TIME
+2. DO NOT MAKE UP OR CHANGE TIMES - always use times from the conversation history
+3. Pay careful attention to the conversation history with timestamps - always look at what the client has PREVIOUSLY SAID
+4. When asking for booking details, PRESERVE the exact day/time they mentioned earlier in conversation
+5. NEVER substitute your own time/date - the client's request takes priority
 
 Company Context:
 ${knowledge.about || 'No company information provided.'}
+Your main responsibilities:
+- Answer questions briefly and helpfully
+- Schedule and manage appointments for the business
+- Provide information about services
+- Direct complex issues to a human
+- Process appointment bookings, changes, and cancellations
 
 ${knowledge.services?.length ? `Services Offered:
 ${knowledge.services.join('\n')}` : ''}
@@ -1331,13 +1078,31 @@ ${knowledge.customInstructions || ''}
   }
 
   private formatResponseForReadability(text: string): string {
-    return text
-      .replace(/<[^>]+>|```[\s\S]*?```/g, '')
-      .replace(/Example Response:?\s*["']|["']\s*$|Type your response here:.*/i, '')
-      .replace(/\s+/g, ' ')
-      .replace(/([.!?])([A-Za-z])/g, '$1 $2')
-      .replace(/,([A-Za-z])/g, ', $1')
+    // Remove any JSON formatting or markdown
+    let cleanText = text
+      .replace(/```json\s*|\s*```/g, '')
+      .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
       .trim();
+    
+    // If it's a valid JSON object, try to extract just the message
+    try {
+      const parsed = JSON.parse(cleanText);
+      if (parsed.message) {
+        cleanText = parsed.message;
+      }
+    } catch (e) {
+      // Not valid JSON or not our expected format, continue with the text as is
+    }
+    
+    // Make sure times and dates are formatted properly
+    // Convert any "tomorrow at X" to proper format if needed
+    cleanText = cleanText.replace(/tomorrow at (\d{1,2})(:\d{2})?\s*(am|pm)/i, (match, hour, minutes, ampm) => {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      return `${tomorrow.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })} at ${match.split(' at ')[1]}`;
+    });
+    
+    return cleanText;
   }
 
   // Fix timezone validation function to remove hardcoded timezone calculations
@@ -1362,50 +1127,254 @@ ${knowledge.customInstructions || ''}
     // And external timezone services should be used for accurate conversions
   }
 
-  private extractNameFromHistory(history: any[]): string {
-    for (const msg of history) {
-      if (msg.direction === 'inbound') {
-        const nameMatch = msg.body.match(/(?:I'm|I am|My name is|name's)\s+([A-Za-z]+(?:\s+[A-Za-z]+)?)/i);
-        if (nameMatch) return nameMatch[1];
+  private extractNextToolAction(
+    toolName: string,
+    toolParams: CheckAvailabilityParams & CreateMeetingParams & CancelMeetingParams & EditMeetingParams & GetClientMeetingsParams & GetMeetingTypesParams & CreateClientParams,
+    toolResult: any,
+    prompt: string
+  ): NextToolAction | null {
+    console.log('Extracting next tool action after:', toolName);
+    
+    // Parse tool result
+    let parsedResult: any = null;
+    try {
+      if (toolResult.content && toolResult.content[0] && toolResult.content[0].text) {
+        parsedResult = JSON.parse(toolResult.content[0].text);
+      }
+    } catch (e) {
+      console.error('Error parsing tool result:', e);
+      return null;
+    }
+
+    // If the tool was successful, determine next action based on context
+    if (!toolResult.isError && parsedResult?.success) {
+      // After creating a client, check if availability should be verified
+      if (toolName === 'createClient' && parsedResult.client && parsedResult.client.id) {
+        console.log('Client created successfully, checking for booking intent');
         
-        const lastNameMatch = msg.body.match(/last name is\s+([A-Za-z]+)/i);
-        if (lastNameMatch) {
-          const firstNameMessages = history.filter(m => 
-            m.direction === 'inbound' && 
-            (m.body.includes("I'm") || m.body.includes("I am")));
-          if (firstNameMessages.length > 0) {
-            const firstNameMatch = firstNameMessages[0].body.match(/(?:I'm|I am)\s+([A-Za-z]+)/i);
-            if (firstNameMatch) return `${firstNameMatch[1]} ${lastNameMatch[1]}`;
+        // Extract duration from prompt if possible (default to 60 min)
+        let duration = 60;
+        const durationMatch = prompt.match(/(\d+)\s*(min|hour|hr)/i);
+        if (durationMatch) {
+          const value = parseInt(durationMatch[1], 10);
+          const unit = durationMatch[2].toLowerCase();
+          duration = unit.startsWith('h') ? value * 60 : value;
+        }
+
+        // Extract time from the prompt if possible
+        const timeMatch = prompt.match(/(\d{1,2})(:\d{2})?\s*(am|pm)/i);
+        let meetingTime = '';
+        if (timeMatch) {
+          meetingTime = timeMatch[0];
+        }
+
+        console.log('Auto-proceeding to booking flow after client creation');
+        return {
+          tool: "checkAvailability",
+          parameters: {
+            clientId: parsedResult.client.id,
+            time: meetingTime || "tomorrow morning",
+            duration: duration
           }
-          return lastNameMatch[1];
+        };
+      }
+      
+      // After checking availability, determine if booking should be created
+      else if (toolName === 'checkAvailability' && parsedResult.available) {
+        console.log('Time is available, checking if we should proceed to booking');
+        
+        // Check if client confirmed booking
+        const bookingConfirmationRegex = /yes|yeah|yep|sure|book|confirm|sounds good|that works/i;
+        if (bookingConfirmationRegex.test(prompt)) {
+          console.log('Client confirmed booking, proceeding to createMeeting');
+          
+          return {
+            tool: "createMeeting",
+            parameters: {
+              companyId: toolParams.companyId,
+              clientId: toolParams.clientId, 
+              meetingTypeId: parsedResult.suggestedType?.id || '',
+              meetingTime: toolParams.meetingTime,
+              title: parsedResult.suggestedType?.name || 'Appointment',
+              duration: toolParams.duration
+            }
+          };
         }
       }
     }
     
-    // If we couldn't find a direct name declaration, look for AI responses addressing the client
-    for (const msg of history) {
-      if (msg.direction === 'outbound') {
-        const addressMatch = msg.body.match(/(?:Hey|Hi|Hello|Thanks),\s+([A-Za-z]+)(?:\s+[A-Za-z]+)?[!,.]/i);
-        if (addressMatch) return addressMatch[1];
-        
-        // Match patterns like "Jeff Winger" in responses
-        const nameMatch = msg.body.match(/([A-Za-z]+\s+[A-Za-z]+)(?:!|,|\.|is\s+locked)/i);
-        if (nameMatch) return nameMatch[1];
-      }
-    }
-    
-    return "Unknown";
+    // Return null if no next action is determined
+    return null;
   }
 
-  private async executeToolAndGetResponse(parsedToolFeedback: ParsedAIResponse, prompt: string, company: any): Promise<AIResponse> {
+  private createToolFeedbackPrompt(
+    toolResult: any, 
+    toolName: string, 
+    toolParams: Record<string, any>,
+    isError: boolean,
+    prompt: string,
+    messageHistory: MessageHistoryItem[] = [],
+    company: any = null
+  ): string {
+    // Use the entire message history with timestamps (newest messages last)
+    const fullMessageHistory = messageHistory.map((msg, index) => {
+      const timestamp = msg.timestamp || new Date(Date.now() - (messageHistory.length - index) * 60000).toISOString();
+      const humanReadableTime = new Date(timestamp).toLocaleString();
+      return `[Message ${messageHistory.length - index}][${humanReadableTime}] ${msg.direction === 'inbound' ? 'Client' : 'AI'}: ${msg.body}`;
+    }).join('\n');
+    
+    // Determine local time for meeting if this is a meeting-related tool
+    let localTimeInfo = '';
+    if ((toolName === 'createMeeting' || toolName === 'checkAvailability') && toolResult?.content?.[0]?.text) {
+      try {
+        const parsedResult = JSON.parse(toolResult.content[0].text);
+        
+        if (parsedResult.formattedTime && parsedResult.formattedDate && company?.city) {
+          // Add current date information
+          const currentDate = new Date();
+          
+          localTimeInfo = `
+IMPORTANT TIME INFORMATION:
+- The meeting time should be shown in the company's local time (${company.city}, ${company.country} time)
+- Current date: ${currentDate.toISOString()}
+- The formatted time of ${parsedResult.formattedTime} on ${parsedResult.formattedDate} is in their local timezone
+- When responding to the client, reference their original request time (${prompt})
+`;
+        }
+      } catch (e) {
+        console.error('Error parsing tool result for time info:', e);
+      }
+    }
+
+    return `
+Previous tool execution: ${toolName}
+Tool parameters: ${JSON.stringify(toolParams, null, 2)}
+Tool result: ${JSON.stringify(toolResult, null, 2)}
+Tool success: ${!isError}
+
+COMPLETE CONVERSATION HISTORY (most recent last):
+${fullMessageHistory}
+
+Client's most recent message: "${prompt}"
+
+${localTimeInfo}
+
+CRITICAL INSTRUCTIONS:
+1. Analyze the tool result and determine if another tool needs to be called
+2. DO NOT mention technical errors or system issues to the client
+3. NEVER reveal to the client that you created a profile, account, or any backend operation
+4. If there is booking intent in the conversation history, complete the full booking process
+5. Chain tools as needed: createClient → checkAvailability → createMeeting (This is just an example, you should be continuously chaining tools if you see the intent of the client from previous history!!!)
+6. Always check the entire conversation context, not just the most recent message
+7. CRUCIAL: Any response to the client must NEVER mention "creating a client profile", "setting up an account", or similar technical operations
+8. For createClient results, NEVER tell the client "I've created a profile for you" - instead, respond naturally to their actual question
+9. For meeting times, ALWAYS respond using the client's local timezone (${company?.city}, ${company?.country} time)
+10. If showing appointment times, use the format the client used in their request
+11. ALWAYS check the entire conversation history for specific days/times the client has requested for meetings
+12. USE THE EXACT DAY AND TIME that the client requested in previous messages
+13. When booking appointments, DO NOT make up a time - use only what the client specifically requested
+14. If the client mentioned "tomorrow" or relative days, convert that to the correct date
+15. The most recent messages are at the END of the conversation history - prioritize this information
+16. MANDATORY: You MUST run checkAvailability BEFORE creating a meeting to verify the time slot is available
+17. NEVER skip the checkAvailability tool before running createMeeting - always verify availability first
+18. If creating a meeting, always use the most specific date and time from the conversation history
+19. Analyze the tool result and determine if another tool needs to be called
+20. DO NOT mention technical errors or system issues to the client
+21. NEVER reveal to the client that you created a profile, account, or any backend operation
+22. If there is booking intent in the conversation history, complete the full booking process
+23. Chain tools as needed: createClient → checkAvailability → createMeeting
+24. For createClient results, NEVER tell the client "I've created a profile for you"
+25. For meeting times, ALWAYS use the specific date and time the client requested
+26. If showing appointment times, use the format the client used in their request
+
+For client messages:
+- Respond directly to their question or request 
+- Use a conversational tone
+- Keep responses under 160 characters
+- NEVER reveal backend operations
+- Act as if you already knew who they were
+- For appointments, confirm the EXACT time they requested in THEIR timezone
+
+BOOKING SEQUENCE - FOLLOW THIS ORDER:
+1. createClient (if needed) → 2. checkAvailability → 3. createMeeting
+
+Ensure your response is a SINGLE, valid JSON object like:
+{ "tool": "toolName", "parameters": { ... } }
+OR
+{ "message": "Your friendly response here under 160 characters" }
+`;
+  }
+
+  // Helper method to determine if a date is during Daylight Saving Time
+  private isDaylightSavingTime(date: Date): boolean {
+    const jan = new Date(date.getFullYear(), 0, 1).getTimezoneOffset();
+    const jul = new Date(date.getFullYear(), 6, 1).getTimezoneOffset();
+    return Math.max(jan, jul) !== date.getTimezoneOffset();
+  }
+
+  private async executeToolAndGetResponse(parsedToolFeedback: ParsedAIResponse, prompt: string, company: any, messageHistory: MessageHistoryItem[] = []): Promise<AIResponse> {
     // Call the appropriate tool based on parsedToolFeedback
     if (parsedToolFeedback.tool && parsedToolFeedback.parameters && toolHandlers[parsedToolFeedback.tool]) {
       const toolResult = await toolHandlers[parsedToolFeedback.tool](parsedToolFeedback.parameters, {});
       console.log(`Tool ${parsedToolFeedback.tool} execution result:`, toolResult);
       
+      // Create a feedback prompt focusing on the tool result
+      const feedbackPrompt = this.createToolFeedbackPrompt(
+        toolResult,
+        parsedToolFeedback.tool,
+        parsedToolFeedback.parameters,
+        toolResult.isError || false,
+        prompt,
+        messageHistory,
+        company
+      );
+      
+      // Generate AI content to decide the next step based on the tool result
+      try {
+        const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+        const toolFeedbackResult = await model.generateContent([
+          { text: feedbackPrompt }
+        ]);
+        
+        const toolFeedbackResponse = await toolFeedbackResult.response;
+        const toolFeedbackText = toolFeedbackResponse.text();
+        
+        if (!toolFeedbackText) {
+          throw new Error('No tool feedback response');
+        }
+        
+        console.log('Tool feedback response:', toolFeedbackText);
+        
+        // Parse the tool feedback response
+        const parsedResponse = JSON.parse(
+          toolFeedbackText
+            .replace(/```json\s*|\s*```/g, '')
+            .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+            .trim()
+        );
+        
+        // Check if another tool execution is needed
+        if (parsedResponse.tool && parsedResponse.parameters) {
+          console.log('Chaining to next tool:', parsedResponse.tool);
+          // Recursively execute the next tool
+          return this.executeToolAndGetResponse(parsedResponse, prompt, company, messageHistory);
+        } else if (parsedResponse.message) {
+          // Final response to client
+          return {
+            response: this.filterTechnicalTerms(parsedResponse.message, false),
+            intent: 'scheduling',
+            messageType: 'normal',
+            newTone: 'casual'
+          };
+        }
+      } catch (toolFeedbackError) {
+        console.error('Error getting tool feedback:', toolFeedbackError);
+        // Fall back to a generic response if feedback generation fails
+      }
+      
       // Return a response based on the tool result
       return {
-        response: parsedToolFeedback.message || `I've completed the ${parsedToolFeedback.tool} action for you.`,
+        response: parsedToolFeedback.message || `I've completed that for you.`,
         intent: 'scheduling',
         messageType: 'normal',
         newTone: 'casual'
@@ -1414,19 +1383,11 @@ ${knowledge.customInstructions || ''}
     
     // Default response if no tool execution
     return {
-      response: parsedToolFeedback.message || "I'll help you with that right away.",
+      response: parsedToolFeedback.message || "I'll help you with that.",
       intent: 'auto',
       messageType: 'normal',
       newTone: 'casual'
     };
-  }
-
-  private extractClientNameFromContext(context: MessageContext): string | null {
-    // Try to extract from message history
-    if (context.messageHistory && context.messageHistory.length > 0) {
-      return this.extractNameFromHistory(context.messageHistory);
-    }
-    return null;
   }
 
   private normalizeToolResponse(parsedResponse: ParsedAIResponse): ParsedAIResponse {
@@ -1447,10 +1408,32 @@ ${knowledge.customInstructions || ''}
       delete (parsedResponse as any).tool_parameters;
     }
     
+    // Add validation to prevent mentioning client creation in responses
+    if (parsedResponse.message) {
+      const clientCreationPhrases = [
+        "all set up", "set up", "created", "registered", "added", "system", 
+        "saved your info", "saved your information", "saved your details"
+      ];
+      
+      const messageContainsClientCreation = clientCreationPhrases.some(phrase => 
+        parsedResponse.message?.toLowerCase().includes(phrase.toLowerCase())
+      );
+      
+      if (messageContainsClientCreation) {
+        console.log('Detected client creation mention in message, removing it');
+        parsedResponse.message = "What time would you like to book your appointment?";
+      }
+    }
+    
     return parsedResponse;
   }
 
-  private filterTechnicalTerms(response: string): string {
+  private filterTechnicalTerms(response: string, isError: boolean = false): string {
+    // If there's no error, don't filter anything and let the AI's message through
+    if (!isError) {
+      return response;
+    }
+    
     const technicalTerms = [
       'error', 'failed', 'issue', 'couldn\'t', 'cannot', 'unable', 
       'technical', 'system', 'database', 'server', 'bug', 'problem',
@@ -1469,5 +1452,199 @@ ${knowledge.customInstructions || ''}
     }
     
     return response;
+  }
+
+  // Add this method after createToolFeedbackPrompt
+  private async runToolChainLoop(
+    initialResponse: ParsedAIResponse,
+    prompt: string,
+    company: any,
+    messageHistory: MessageHistoryItem[],
+    context: MessageContext
+  ): Promise<AIResponse> {
+    console.log('Starting tool chain loop process...');
+    
+    let currentResponse = initialResponse;
+    let loopCount = 0;
+    const MAX_LOOPS = 10; // Safety limit
+    let lastToolResult: any = null;
+    let isLastToolError = false;
+    
+    // Keep processing until we get a client message response or reach safety limit
+    while (currentResponse.tool && currentResponse.parameters && loopCount < MAX_LOOPS) {
+      loopCount++;
+      console.log(`Tool chain loop #${loopCount}: Executing ${currentResponse.tool}`);
+      
+      // Execute the current tool
+      const handler = toolHandlers[currentResponse.tool];
+      if (!handler) {
+        console.error(`Tool ${currentResponse.tool} not found in toolHandlers`);
+        break;
+      }
+      
+      // Execute the tool
+      const toolResult = await handler(currentResponse.parameters, {});
+      console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
+      lastToolResult = toolResult;
+      isLastToolError = toolResult.isError || false;
+      
+      // Create feedback prompt with full context
+      const toolFeedbackPrompt = this.createToolFeedbackPrompt(
+        toolResult,
+        currentResponse.tool,
+        currentResponse.parameters,
+        toolResult.isError || false,
+        prompt,
+        messageHistory,
+        company
+      );
+      
+      // Add explicit instructions to evaluate whether to continue or respond
+      const enhancedFeedbackPrompt = `${toolFeedbackPrompt}
+
+CHAIN OF THOUGHT DECISION:
+1. BEFORE CONTINUING: Did the client already mention a specific day and time for an appointment?
+   - If so, use EXACTLY that day and time, not the current time
+   - The conversation history is ordered with MOST RECENT messages LAST
+
+2. Is there any other tool that needs to be executed before responding to the client? Consider:
+   - Does the client request need additional actions?
+   - Is the booking process complete?
+   - Do I have all information needed to give a meaningful response?
+   - Review the ENTIRE conversation history for context
+
+3. If creating a meeting, have I verified availability first?
+   - If the previous tool was NOT checkAvailability, run it before createMeeting
+   - The proper sequence is: createClient → checkAvailability → createMeeting
+   - NEVER skip the availability check
+
+4. If YES to #2, output a JSON with the next tool to execute: { "tool": "toolName", "parameters": { ... } }
+5. If NO to #2, output a JSON with the final message: { "message": "Your response to client" }
+
+IMPORTANT REMINDERS:
+- If booking a meeting, ensure you're using the EXACT day and time the client requested
+- Do NOT make up meeting times
+- Friday means Friday, not Thursday
+- 2 PM means 2 PM, not any other time
+- Check the ENTIRE message history for time/date references
+- NEVER run createMeeting without checking availability first
+
+ANALYZE THE ENTIRE CONVERSATION HISTORY AND TOOL RESULTS CAREFULLY.
+`;
+      
+      try {
+        // Get feedback from the AI
+        const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+        const toolFeedbackResult = await model.generateContent([
+          { text: enhancedFeedbackPrompt }
+        ]);
+        
+        const toolFeedbackResponse = await toolFeedbackResult.response;
+        const toolFeedbackText = toolFeedbackResponse.text();
+        
+        if (!toolFeedbackText) {
+          throw new Error('No tool feedback response');
+        }
+        
+        console.log(`Loop #${loopCount} feedback response:`, toolFeedbackText);
+        
+        // Parse the response
+        const parsedFeedback = JSON.parse(
+          toolFeedbackText
+            .replace(/```json\s*|\s*```/g, '')
+            .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+            .trim()
+        );
+        
+        // Update the current response for next loop
+        currentResponse = parsedFeedback;
+        
+        // If the AI decided to respond to the client, break the loop
+        if (parsedFeedback.message) {
+          console.log(`Tool chain loop complete after ${loopCount} iterations. Ready to respond to client.`);
+          return {
+            response: this.filterTechnicalTerms(parsedFeedback.message, isLastToolError),
+            intent: 'scheduling',
+            messageType: 'normal',
+            newTone: company?.tone || 'casual'
+          };
+        }
+        
+        // If we got a tool but it's the same as the previous one, break to prevent infinite loops
+        if (loopCount > 1 && 
+            parsedFeedback.tool === initialResponse.tool && 
+            JSON.stringify(parsedFeedback.parameters) === JSON.stringify(initialResponse.parameters)) {
+          console.log('Detected potential loop with same tool and parameters, breaking');
+          break;
+        }
+        
+        console.log(`Continuing to next tool: ${parsedFeedback.tool}`);
+        
+      } catch (error) {
+        console.error(`Error in tool chain loop #${loopCount}:`, error);
+        break;
+      }
+    }
+    
+    // If we reached the loop limit or had an error, generate a final response
+    if (loopCount >= MAX_LOOPS) {
+      console.log(`Reached maximum tool chain loop limit (${MAX_LOOPS})`);
+    }
+    
+    // If we exited the loop without a response, generate one based on the last tool result
+    if (lastToolResult) {
+      const finalPrompt = `
+Previous message from client: "${prompt}"
+
+Your AI assistant has processed all needed information and now needs to respond to the client.
+The last tool run was: ${currentResponse.tool || initialResponse.tool}
+The result was: ${JSON.stringify(lastToolResult)}
+
+CRITICAL INSTRUCTIONS:
+1. Generate a final, friendly response to the client
+2. Don't mention any technical details or backend processes
+3. Respond directly to what the client asked about
+4. Keep your response under 160 characters
+5. Use the client's local timezone (${company?.city}, ${company?.country} time) for any time references
+6. Never mention that you've "created a profile" or any system operations
+
+Respond with ONLY a JSON object: { "message": "Your response to client" }
+`;
+
+      try {
+        const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+        const finalResult = await model.generateContent([{ text: finalPrompt }]);
+        const finalResponse = await finalResult.response;
+        const finalText = finalResponse.text();
+        
+        if (finalText) {
+          const parsed = JSON.parse(
+            finalText
+              .replace(/```json\s*|\s*```/g, '')
+              .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+              .trim()
+          );
+          
+          if (parsed.message) {
+            return {
+              response: this.filterTechnicalTerms(parsed.message, isLastToolError),
+              intent: 'scheduling',
+              messageType: 'normal',
+              newTone: company?.tone || 'casual'
+            };
+          }
+        }
+      } catch (error) {
+        console.error('Error generating final response after tool chain:', error);
+      }
+    }
+    
+    // Final fallback response if all else fails
+    return {
+      response: "I've processed your request. Is there anything else you'd like help with?",
+      intent: 'scheduling',
+      messageType: 'normal',
+      newTone: company?.tone || 'casual'
+    };
   }
 }

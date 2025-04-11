@@ -285,6 +285,8 @@ async function generateAIResponseForMessage(
   const requirements = `
   CRITICAL REQUIREMENTS:
   ${clientId === null ? "- THIS IS AN UNKNOWN CLIENT. You MUST ask for their name and use the createClient tool BEFORE performing any actions like scheduling appointments or bookings." : ""}
+  - ALWAYS run checkAvailability BEFORE creating a meeting - never skip this step!
+  - When booking appointments, use the EXACT date and time the client requested
   - Don't mention AI, machine learning, or language models.
   // rest of requirements...
   `;
@@ -340,33 +342,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log('✅ Twilio signature validated');
 
     const { From: from, Body: body, MessageSid: messageId } = parsedBody;
-    console.log('Extracted message details:', { from, messageId, bodyLength: body?.length });
     
-    if (!from || !body || !messageId) {
+    // Ensure these values are defined and are strings
+    const fromNumber: string = typeof from === 'string' ? from : '';
+    const messageBody: string = typeof body === 'string' ? body : '';
+    const messageSid: string = typeof messageId === 'string' ? messageId : '';
+    
+    console.log('Extracted message details:', { 
+      from: fromNumber, 
+      messageId: messageSid, 
+      bodyLength: messageBody.length 
+    });
+    
+    if (!fromNumber || !messageBody || !messageSid) {
       throw new Error('Missing required fields from Twilio webhook');
     }
 
     // Check for duplicate message
-    console.log('Checking for duplicate message:', messageId);
+    console.log('Checking for duplicate message:', messageSid);
     const { data: existingMessage } = await supabase
       .from('messages')
       .select('id')
-      .eq('message_id', messageId)
+      .eq('message_id', messageSid)
       .single();
 
     if (existingMessage) {
-      console.log('Duplicate message received, skipping:', messageId);
+      console.log('Duplicate message received, skipping:', messageSid);
       return res.status(200).send('<Response></Response>');
     }
     console.log('✅ No duplicate message found');
 
     // Get or create client
-    console.log('Looking up client by phone:', from);
+    console.log('Looking up client by phone:', fromNumber);
     let clientData: ClientData;
     const { data: existingClient } = await supabase
       .from('clients')
       .select('id, name, company_id')
-      .eq('phone', from)
+      .eq('phone', fromNumber)
       .single();
 
     if (existingClient) {
@@ -398,12 +410,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
         clientData = {
-          id: `unknown-${from.replace(/[^0-9]/g, '')}`,
+          id: `unknown-${fromNumber.replace(/[^0-9]/g, '')}`,
           company_id: company.id
         };
       } else {
         clientData = {
-          id: `unknown-${from.replace(/[^0-9]/g, '')}`,
+          id: `unknown-${fromNumber.replace(/[^0-9]/g, '')}`,
           company_id: companyFromPhone.id
         };
       }
@@ -426,9 +438,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           client_id: null, // Use NULL instead of the unknown-* ID
           company_id: clientData.company_id,
           direction: 'inbound',
-          message_id: messageId,
+          message_id: messageSid,
           status: 'received',
-          from_number: from,
+          from_number: fromNumber,
           to_number: parsedBody.To,
           created_at: new Date().toISOString()
         })
@@ -447,13 +459,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const { data: newMessage, error: messageError } = await supabase
         .from('messages')
         .insert({
-          body,
+          body: messageBody,
           client_id: clientData.id,
           company_id: clientData.company_id,
           direction: 'inbound',
-          message_id: messageId,
+          message_id: messageSid,
           status: 'received',
-          from_number: from,
+          from_number: fromNumber,
           to_number: parsedBody.To,
         })
         .select('id')
@@ -504,60 +516,49 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     console.log('✅ Found company:', { id: company.id, name: company.name });
 
-    // Get message history (skip for unknown clients)
+    // Get message history based on phone number and company ID
     let messageHistory: any[] = [];
-    if (!clientData.id.startsWith('unknown-')) {
-      console.log('Fetching message history for known client...');
-      const { data: history } = await supabase
-        .from('messages')
-        .select('body, direction, created_at')
-        .eq('client_id', clientData.id)
-        .order('created_at', { ascending: false })
-        .limit(10);
+    console.log('Fetching message history by phone number and company ID...');
+    
+    // Always get message history by phone number with two separate queries
+    // Get messages where this number is the sender
+    const { data: inboundMessages } = await supabase
+      .from('messages')
+      .select('body, direction, created_at')
+      .eq('company_id', clientData.company_id)
+      .eq('from_number', fromNumber)
+      .order('created_at', { ascending: true })
+      .limit(100);
 
-      messageHistory = history || [];
-    } else {
-      // For unknown clients, get message history by phone number with two separate queries
-      console.log('Fetching message history for unknown client by phone number...');
+    // Get messages where this number is the recipient
+    const { data: outboundMessages } = await supabase
+      .from('messages')
+      .select('body, direction, created_at')
+      .eq('company_id', clientData.company_id)
+      .eq('to_number', fromNumber)
+      .order('created_at', { ascending: true })
+      .limit(100);
 
-      // Get messages where this number is the sender
-      const { data: inboundMessages } = await supabase
-        .from('messages')
-        .select('body, direction, created_at')
-        .eq('company_id', clientData.company_id)
-        .eq('from_number', from)
-        .order('created_at', { ascending: true });
+    // Combine and sort messages
+    const allMessages = [...(inboundMessages || []), ...(outboundMessages || [])];
+    const history = allMessages.sort((a, b) => 
+      new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    );
 
-      // Get messages where this number is the recipient
-      const { data: outboundMessages } = await supabase
-        .from('messages')
-        .select('body, direction, created_at')
-        .eq('company_id', clientData.company_id)
-        .eq('to_number', from)
-        .order('created_at', { ascending: true });
+    console.log(`Found ${history.length} messages in history for phone ${fromNumber} (${inboundMessages?.length || 0} inbound, ${outboundMessages?.length || 0} outbound)`);
 
-      // Combine and sort messages
-      const allMessages = [...(inboundMessages || []), ...(outboundMessages || [])];
-      const history = allMessages.sort((a, b) => 
-        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
-      );
-
-      console.log(`Found ${history.length} messages in history for phone ${from} (${inboundMessages?.length || 0} inbound, ${outboundMessages?.length || 0} outbound)`);
-
-      messageHistory = history || [];
-      
-      // If no history found, at least include the current message
-      if (!messageHistory.length) {
-        messageHistory = [{
-          body,
-          direction: 'inbound',
-          created_at: new Date().toISOString()
-        }];
-      }
-      
-      console.log(`Found ${messageHistory.length} previous messages for unknown number`);
+    messageHistory = history || [];
+    
+    // If no history found, at least include the current message
+    if (!messageHistory.length) {
+      messageHistory = [{
+        body,
+        direction: 'inbound',
+        created_at: new Date().toISOString()
+      }];
     }
-    console.log('Message history count:', messageHistory?.length);
+    
+    console.log(`Message history count: ${messageHistory.length}`);
 
     // Create context for AI
     console.log('Creating AI context...');
@@ -614,15 +615,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       clientTone,
       fromCity: parsedBody.FromCity || 'Unknown',
       fromCountry: parsedBody.FromCountry || 'Unknown',
-      fromNumber: from,
+      fromNumber: fromNumber,
       toNumber: parsedBody.To, // Add the Twilio number as toNumber
     };
 
     // Generate AI response
     console.log('Generating AI response...');
     const aiResponse = await generateAIResponseForMessage(
-      body,
-      from,
+      messageBody,
+      fromNumber,
       clientData,
       company,
       messageHistory,
@@ -658,7 +659,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       try {
         const messageOptions = {
-          to: from,
+          to: fromNumber,
           from: parsedBody.To,
           body: aiResponse.response
         };
@@ -677,7 +678,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             direction: 'outbound',
             message_id: twilioResponse.sid,
             status: 'sent',
-            to_number: from,
+            to_number: fromNumber,
             from_number: parsedBody.To,
             is_ai_response: true,
             needs_human: aiResponse.intent === 'needs_human', // Already correct but ensure it is
