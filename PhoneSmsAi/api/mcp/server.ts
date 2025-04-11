@@ -106,16 +106,44 @@ const toolHandlers = {
       // Validate meeting type ID
       if (!params.meetingTypeId || params.meetingTypeId === 'appropriate-id-from-meeting-types-list') {
         console.error('Invalid meeting type ID provided:', params.meetingTypeId);
-        // Get a real meeting type as a fallback
-        const { data: fallbackTypes } = await supabase
-          .from('meeting_types')
-          .select('id, name')
-          .eq('company_id', params.companyId)
-          .limit(1);
+        
+        // First, try to find a meeting type from the name or description if provided
+        let fallbackTypes = null;
+        
+        if (params.title) {
+          // Search for meeting type by name similarity
+          const { data: matchingTypes } = await supabase
+            .from('meeting_types')
+            .select('id, name, duration')
+            .eq('company_id', params.companyId)
+            .ilike('name', `%${params.title.replace(/\s+meeting$/i, '')}%`)
+            .limit(1);
+            
+          if (matchingTypes && matchingTypes.length > 0) {
+            console.log('Found meeting type by name similarity:', matchingTypes[0]);
+            fallbackTypes = matchingTypes;
+          }
+        }
+        
+        // If no matching type found by name, get any available type
+        if (!fallbackTypes) {
+          const { data: anyTypes } = await supabase
+            .from('meeting_types')
+            .select('id, name, duration')
+            .eq('company_id', params.companyId)
+            .limit(1);
+            
+          fallbackTypes = anyTypes;
+        }
         
         if (fallbackTypes && fallbackTypes.length > 0) {
           console.log('Using fallback meeting type:', fallbackTypes[0]);
           params.meetingTypeId = fallbackTypes[0].id;
+          
+          // If title is missing or generic, use the meeting type name
+          if (!params.title || params.title === 'Appointment' || params.title === 'Meeting') {
+            params.title = `${fallbackTypes[0].name} Appointment`;
+          }
         } else {
           return {
             content: [{

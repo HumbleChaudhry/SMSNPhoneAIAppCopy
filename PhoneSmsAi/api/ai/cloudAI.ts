@@ -438,13 +438,16 @@ export class CloudAIService {
         availableTypes: meetingTypes.map((t: any) => ({ id: t.id, name: t.name }))
       });
 
-      const quickPrompt = `⚠️ URGENT EXECUTION INSTRUCTIONS ⚠️
+      const quickPrompt = `
+${this.buildSystemPrompt(company)}
+You are a helpful text messaging assistant for a business (${company?.name}) employee managing appointments and inquiries.   
+⚠️ URGENT EXECUTION INSTRUCTIONS ⚠️
 THIS SYSTEM REQUIRES YOU TO USE TOOLS IN THIS EXACT ORDER:
-1. IF CLIENT IS UNKNOWN (clientId is null) → EXECUTE createClient IMMEDIATELY with info from conversation
-2. IF CLIENT WANTS APPOINTMENT → EXECUTE createMeeting IMMEDIATELY
+1. IF CLIENT IS UNKNOWN (clientId is null) → EXECUTE createClient IMMEDIATELY with info from conversation and if not found then ask for what you need
+2. IF CLIENT WANTS APPOINTMENT → EXECUTE checkAvailability IMMEDIATELY and then createMeeting IMMEDIATELY
 3. ONLY AFTER TOOLS ARE EXECUTED → RESPOND to client with confirmation
 
-You are a helpful text messaging assistant for a business employee managing appointments and inquiries.
+
 
 Current Date/Time Context:
 ${JSON.stringify({
@@ -464,7 +467,7 @@ ${JSON.stringify({
   city: company?.city,
   country: company?.country,
   about: company?.knowledge?.about,
-  tone: 'casual'
+  tone: company?.tone || 'professional'
 }, null, 2)}
 
 Meeting Types:
@@ -619,7 +622,7 @@ Parameters:
 - status (string, optional): New status ('scheduled', 'completed', 'cancelled', 'no_show')
 - notes (string, optional): Additional notes
 
-5. ⚠️ HIGHEST PRIORITY - createClient - EXECUTE THIS TOOL IMMEDIATELY when clientId is null (${context.clientId === null})
+5. ⚠️ HIGHEST PRIORITY - createClient - EXECUTE THIS TOOL IMMEDIATELY when clientId is null, here is what it is right now: ${context.clientId}
 Parameters:
 - companyId (string, required): "${context.companyId}"
 - name (string, required): Extract from conversation 
@@ -640,7 +643,7 @@ Requirements:
 - All dates must be in ISO format in UTC but when talking to a client or client is talking to you use the timezone of ${company?.city}, ${company?.country}
 - If client is asking about availability ("is X available?"), ONLY check availability - don't book
 - If client is confirming or explicitly requesting a booking, use createMeeting to book it
-- I'm pretty sure you are smart, so you can infer some things the client is asking or wants, or if they are just casually texting you you can hear them out you know? Never perform an action without gathering all you need. 
+- I'm pretty sure you are smart, so you can infer some things the client is asking or wants, or if they are just casually texting you you know? Never perform an action without gathering all you need. 
 - Be smart, know all the stuff they have already told you using the convo history we provided you with so you dont repeat yourself and make the client mad. Clients love it when you remember things for them because they will trust and respect you more!
 - If the number is unsaved, you can ask who it is and you can to get more details about them and then store it in our clients table using the createClient tool and obviously the phone number they are texting you from is their number so don't ask that
 - Always ask nicely for things and if they refuse that is fine, but let them know you can't really proceed with anything without it
@@ -1470,23 +1473,291 @@ OR
     let lastToolResult: any = null;
     let isLastToolError = false;
     
+    // Track tool execution states to ensure proper sequence
+    const toolState: {
+      hasCheckedAvailability: boolean;
+      hasCheckedMeetingTypes: boolean;
+      lastMeetingTypes: Array<{id: string; name: string}> | null;
+    } = {
+      hasCheckedAvailability: false,
+      hasCheckedMeetingTypes: false,
+      lastMeetingTypes: null
+    };
+    
     // Keep processing until we get a client message response or reach safety limit
     while (currentResponse.tool && currentResponse.parameters && loopCount < MAX_LOOPS) {
       loopCount++;
       console.log(`Tool chain loop #${loopCount}: Executing ${currentResponse.tool}`);
+
+      // ----- ENFORCE PROPER TOOL SEQUENCE -----
+      
+      // 1. Check if we need to create client first
+      if (context.clientId === null && currentResponse.tool !== 'createClient') {
+        console.warn('CLIENT DOES NOT EXIST! Redirecting to createClient tool first');
+        
+        // Create an error result to feed back to the AI
+        const createClientError = {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "CRITICAL: Must create client record first before any other operations.",
+              clientExists: false
+            })
+          }],
+          isError: true
+        };
+        
+        // Feed error to AI through feedback prompt
+        const createClientFeedbackPrompt = this.createToolFeedbackPrompt(
+          createClientError,
+          currentResponse.tool,
+          currentResponse.parameters,
+          true,
+          prompt,
+          messageHistory,
+          company
+        );
+        
+        try {
+          // Generate corrected action for client creation
+          const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+          const correctionResult = await model.generateContent([
+            { text: createClientFeedbackPrompt + "\nCRITICAL INSTRUCTION: You MUST run the createClient tool FIRST. The client does not exist in our system. Extract the client name from conversation if possible." }
+          ]);
+          
+          const correctionResponse = await correctionResult.response;
+          const correctionText = correctionResponse.text();
+          
+          if (correctionText) {
+            try {
+              const parsedCorrection = JSON.parse(
+                correctionText
+                  .replace(/```json\s*|\s*```/g, '')
+                  .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+                  .trim()
+              );
+              
+              if (parsedCorrection.tool === 'createClient') {
+                // Success - AI chose to create client
+                currentResponse = parsedCorrection;
+                continue; // Skip to next iteration
+              } else {
+                // Force createClient even if AI chose wrong
+                console.warn('AI did not choose createClient, forcing correct sequence');
+                currentResponse = {
+                  tool: 'createClient',
+                  parameters: {
+                    companyId: company.id,
+                    name: context.clientName || 'Customer',
+                    phone: context.fromNumber || (context as any).fromNumber
+                  }
+                };
+                continue;
+              }
+            } catch (e) {
+              console.error('Error parsing correction JSON for client creation:', e);
+              // Force createClient if parsing failed
+              currentResponse = {
+                tool: 'createClient',
+                parameters: {
+                  companyId: company.id,
+                  name: context.clientName || 'Customer',
+                  phone: context.fromNumber || (context as any).fromNumber
+                }
+              };
+              continue;
+            }
+          }
+        } catch (e) {
+          console.error('Error generating correction for client creation:', e);
+        }
+      }
+      
+      // 2. Validation - enforce check availability before creating meeting
+      if (currentResponse.tool === 'createMeeting') {
+        // Check if we've verified availability already
+        if (!toolState.hasCheckedAvailability) {
+          console.warn('Attempt to create meeting without checking availability first');
+          const errResult = {
+            content: [{
+              type: "text" as const,
+              text: JSON.stringify({
+                success: false,
+                message: "CRITICAL ERROR: Must check availability before creating a meeting.",
+                properSequence: "checkAvailability → createMeeting"
+              })
+            }],
+            isError: true
+          };
+          lastToolResult = errResult;
+          isLastToolError = true;
+          
+          // Create feedback prompt asking to check availability first
+          const toolFeedbackPrompt = this.createToolFeedbackPrompt(
+            errResult,
+            currentResponse.tool,
+            currentResponse.parameters,
+            true,
+            prompt,
+            messageHistory,
+            company
+          );
+          
+          try {
+            // Generate corrected action
+            const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+            const correctionResult = await model.generateContent([
+              { text: toolFeedbackPrompt + "\nCRITICAL INSTRUCTION: You MUST run checkAvailability first before creating a meeting." }
+            ]);
+            
+            const correctionResponse = await correctionResult.response;
+            const correctionText = correctionResponse.text();
+            
+            if (correctionText) {
+              try {
+                const parsedCorrection = JSON.parse(
+                  correctionText
+                    .replace(/```json\s*|\s*```/g, '')
+                    .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+                    .trim()
+                );
+                
+                if (parsedCorrection.tool === 'checkAvailability') {
+                  // AI correctly chose to check availability
+                  currentResponse = parsedCorrection;
+                  continue;
+                } else {
+                  // Force checkAvailability if AI chose wrong
+                  currentResponse = {
+                    tool: 'checkAvailability',
+                    parameters: {
+                      companyId: currentResponse.parameters.companyId,
+                      meetingTime: currentResponse.parameters.meetingTime,
+                      duration: currentResponse.parameters.duration || 60
+                    }
+                  };
+                  continue;
+                }
+              } catch (e) {
+                console.error('Error parsing correction JSON for availability:', e);
+                // Force checkAvailability if parsing failed
+                currentResponse = {
+                  tool: 'checkAvailability',
+                  parameters: {
+                    companyId: currentResponse.parameters.companyId,
+                    meetingTime: currentResponse.parameters.meetingTime,
+                    duration: currentResponse.parameters.duration || 60
+                  }
+                };
+                continue;
+              }
+            }
+          } catch (e) {
+            console.error('Error generating correction for improper tool sequence:', e);
+            // Force checkAvailability if AI generation failed
+            currentResponse = {
+              tool: 'checkAvailability',
+              parameters: {
+                companyId: currentResponse.parameters.companyId,
+                meetingTime: currentResponse.parameters.meetingTime,
+                duration: currentResponse.parameters.duration || 60
+              }
+            };
+            continue;
+          }
+        }
+        
+        // Validate meeting type ID
+        if (!currentResponse.parameters.meetingTypeId || 
+            currentResponse.parameters.meetingTypeId === 'appropriate-id-from-meeting-types-list') {
+          console.warn('Invalid meeting type ID in createMeeting parameters');
+          
+          // Try to use meeting types from previous lookup if available
+          if (toolState.lastMeetingTypes && toolState.lastMeetingTypes.length > 0) {
+            console.log('Using first available meeting type from previous lookup:', toolState.lastMeetingTypes[0]);
+            currentResponse.parameters.meetingTypeId = toolState.lastMeetingTypes[0].id;
+          }
+        }
+      }
       
       // Execute the current tool
       const handler = toolHandlers[currentResponse.tool];
       if (!handler) {
         console.error(`Tool ${currentResponse.tool} not found in toolHandlers`);
+        isLastToolError = true;
+        
+        // Feed error back to AI
+        const toolNotFoundError = {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: `Tool ${currentResponse.tool} not found.`
+            })
+          }],
+          isError: true
+        };
+        
+        lastToolResult = toolNotFoundError;
         break;
       }
       
-      // Execute the tool
-      const toolResult = await handler(currentResponse.parameters, {});
-      console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
-      lastToolResult = toolResult;
-      isLastToolError = toolResult.isError || false;
+      // Execute the tool and capture both success and errors
+      let toolResult;
+      try {
+        // Execute the tool
+        toolResult = await handler(currentResponse.parameters, {});
+        console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
+        lastToolResult = toolResult;
+        isLastToolError = toolResult.isError || false;
+        
+        // Update tool state tracking based on tool execution
+        if (currentResponse.tool === 'checkAvailability') {
+          toolState.hasCheckedAvailability = true;
+        } else if (currentResponse.tool === 'getMeetingTypes') {
+          toolState.hasCheckedMeetingTypes = true;
+          try {
+            // Parse the result which should be an array of meeting types
+            if (toolResult && toolResult.content && toolResult.content[0] && toolResult.content[0].text) {
+              const parsedResult = JSON.parse(toolResult.content[0].text);
+              if (Array.isArray(parsedResult) && parsedResult.length > 0) {
+                toolState.lastMeetingTypes = parsedResult;
+              }
+            }
+          } catch (e) {
+            console.error('Error parsing meeting types result:', e);
+          }
+        } else if (currentResponse.tool === 'createClient') {
+          // Update context after client creation
+          try {
+            if (toolResult && toolResult.content && toolResult.content[0] && toolResult.content[0].text) {
+              const parsedResult = JSON.parse(toolResult.content[0].text);
+              if (parsedResult.success && parsedResult.client && parsedResult.client.id) {
+                // Update context with new client ID
+                context.clientId = parsedResult.client.id;
+                console.log('Updated context with new client ID:', context.clientId);
+              }
+            }
+          } catch (e) {
+            console.error('Error parsing client creation result:', e);
+          }
+        }
+      } catch (error) {
+        console.error(`Error executing tool ${currentResponse.tool}:`, error);
+        isLastToolError = true;
+        toolResult = {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: `Error executing ${currentResponse.tool}: ${(error as Error).message}`
+            })
+          }],
+          isError: true
+        };
+        lastToolResult = toolResult;
+      }
       
       // Create feedback prompt with full context
       const toolFeedbackPrompt = this.createToolFeedbackPrompt(

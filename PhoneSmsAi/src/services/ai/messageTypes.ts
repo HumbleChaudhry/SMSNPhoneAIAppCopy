@@ -1,4 +1,4 @@
-import { CompanyKnowledge } from '../../models';
+import { CompanyKnowledge as DBCompanyKnowledge } from '../../models';
 
 export enum MessageType {
   FOLLOW_UP = 'follow_up',
@@ -10,7 +10,7 @@ export enum MessageType {
 }
 
 export interface MessageContext {
-  clientId: string;
+  clientId: string | null;
   clientName: string;
   companyId: string;
   companyKnowledge?: CompanyKnowledge;
@@ -20,6 +20,8 @@ export interface MessageContext {
   clientTone?: string;
   fromCountry: string;
   fromCity: string;
+  fromNumber?: string;
+  toNumber?: string;
   companyName?: string;
   companyPhone?: string;
   companyEmail?: string;

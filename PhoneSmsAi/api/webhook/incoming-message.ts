@@ -288,6 +288,14 @@ async function generateAIResponseForMessage(
   - ALWAYS run checkAvailability BEFORE creating a meeting - never skip this step!
   - When booking appointments, use the EXACT date and time the client requested
   - Don't mention AI, machine learning, or language models.
+  
+  BOOKING SEQUENCE - FOLLOW THIS ORDER:
+  1. For unknown clients (clientId is null), first use createClient to create a client record
+  2. ALWAYS use getMeetingTypes to get available service types before booking
+  3. ALWAYS use checkAvailability to verify time slot is available
+  4. Only if time is available, use createMeeting with a valid meetingTypeId from getMeetingTypes
+  
+  NEVER run createMeeting without first running checkAvailability and getMeetingTypes.
   // rest of requirements...
   `;
 
