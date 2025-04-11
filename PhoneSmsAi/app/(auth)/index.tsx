@@ -1,8 +1,7 @@
 import React from 'react';
 import { View, StyleSheet, ScrollView } from 'react-native';
-import { Text, Button, Surface } from 'react-native-paper';
+import { Text, Button } from 'react-native-paper';
 import { Link } from 'expo-router';
-import { MessageSquareText } from 'lucide-react-native';
 import OnboardingCarousel, { CarouselItemType } from '../components/OnboardingCarousel';
 
 // Define carousel items based on app features
@@ -36,16 +35,9 @@ const carouselItems: CarouselItemType[] = [
 export default function WelcomeScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
-      <Surface style={styles.card}>
-        <View style={styles.logoContainer}>
-          <MessageSquareText size={40} color="#8F0B0B" />
-          <Text style={styles.logoText}>
-            Client<Text style={styles.commText}>Comm</Text>
-          </Text>
-        </View>
+      <OnboardingCarousel items={carouselItems} />
 
-        <OnboardingCarousel items={carouselItems} />
-
+      <View style={styles.buttonContainer}>
         <Link href="/register" asChild>
           <Button
             mode="contained"
@@ -67,7 +59,7 @@ export default function WelcomeScreen() {
             Log in
           </Button>
         </Link>
-      </Surface>
+      </View>
     </ScrollView>
   );
 }
@@ -79,52 +71,29 @@ const styles = StyleSheet.create({
   },
   contentContainer: {
     flexGrow: 1,
-    justifyContent: 'center',
-    padding: 16,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 40,
   },
-  card: {
-    padding: 20,
-    borderRadius: 12,
-    backgroundColor: '#f8f8f8',
-    borderWidth: 1,
-    borderColor: '#8F0B0B20',
-    elevation: 2,
-    shadowColor: '#8F0B0B',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  logoContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 30,
-    marginTop: 10,
-  },
-  logoText: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#000',
-    marginLeft: 8,
-  },
-  commText: {
-    color: '#8F0B0B',
+  buttonContainer: {
+    marginTop: 30,
+    width: '100%',
   },
   signUpButton: {
-    marginTop: 8,
-    paddingVertical: 6,
-    borderRadius: 6,
-    marginBottom: 16,
+    marginBottom: 12,
+    borderRadius: 30,
+    height: 50,
+    justifyContent: 'center',
   },
   loginButton: {
     borderColor: '#8F0B0B',
     borderWidth: 1,
-    paddingVertical: 6,
-    borderRadius: 6,
+    borderRadius: 30,
+    height: 50,
+    justifyContent: 'center',
   },
   buttonLabel: {
     fontSize: 16,
     fontWeight: 'bold',
-    paddingVertical: 2,
   },
 });

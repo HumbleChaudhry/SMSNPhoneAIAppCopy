@@ -10,8 +10,11 @@ interface AuthContextType {
   session: Session | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<SignInResult>;
-  signUp: (email: string, password: string) => Promise<{ error?: { message: string } }>;
+  signUp: (email: string, password: string) => Promise<SignInResult>;
   signOut: () => Promise<void>;
+  signInWithGoogle: (accessToken: string) => Promise<SignInResult>;
+  enroll2FA: (phoneNumber: string) => Promise<TwoFactorResult>;
+  verify2FA: (phone: string, token: string) => Promise<TwoFactorResult>;
 }
 
 export const AuthContext = createContext<AuthContextType>(
@@ -19,6 +22,13 @@ export const AuthContext = createContext<AuthContextType>(
 );
 
 interface SignInResult {
+  error?: { message: string };
+  user?: User;
+  session?: Session;
+}
+
+interface TwoFactorResult {
+  success: boolean;
   error?: {
     message: string;
   };
@@ -172,7 +182,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSession(data.session);
 
       console.log('Sign in successful');
-      return { error: undefined };
+      return { 
+        error: undefined,
+        user: data.session.user,
+        session: data.session
+      };
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : 'Failed to sign in';
@@ -181,12 +195,129 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const signUp = async (email: string, password: string) => {
-    return supabase.auth.signUp({ email, password });
+  const signInWithGoogle = async (accessToken: string): Promise<SignInResult> => {
+    try {
+      const { data, error } = await supabase.auth.signInWithIdToken({
+        provider: 'google',
+        token: accessToken,
+      });
+
+      if (error) {
+        console.error('Google sign in error:', error.message);
+        return { error: { message: error.message } };
+      }
+
+      if (!data?.session) {
+        return { error: { message: 'No session created from Google sign in' } };
+      }
+
+      // Set the user state
+      setUser(data.session.user);
+      setSession(data.session);
+
+      return { 
+        error: undefined,
+        user: data.session.user,
+        session: data.session
+      };
+    } catch (error) {
+      const errorMessage = 
+        error instanceof Error ? error.message : 'Failed to sign in with Google';
+      return { error: { message: errorMessage } };
+    }
   };
 
-  const signOut = async () => {
-    return supabase.auth.signOut();
+  const enroll2FA = async (phoneNumber: string): Promise<TwoFactorResult> => {
+    try {
+      const { error } = await supabase.auth.updateUser({
+        phone: phoneNumber
+      });
+
+      if (error) {
+        return { 
+          success: false,
+          error: { message: error.message }
+        };
+      }
+
+      return { success: true };
+    } catch (error) {
+      const errorMessage = 
+        error instanceof Error ? error.message : 'Failed to enroll in 2FA';
+      return { 
+        success: false,
+        error: { message: errorMessage }
+      };
+    }
+  };
+
+  const verify2FA = async (phone: string, token: string): Promise<TwoFactorResult> => {
+    try {
+      const { error } = await supabase.auth.verifyOtp({
+        phone,
+        token,
+        type: 'sms'
+      });
+
+      if (error) {
+        return { 
+          success: false,
+          error: { message: error.message }
+        };
+      }
+
+      return { success: true };
+    } catch (error) {
+      const errorMessage = 
+        error instanceof Error ? error.message : 'Failed to verify 2FA code';
+      return { 
+        success: false,
+        error: { message: errorMessage }
+      };
+    }
+  };
+
+  const signUp = async (email: string, password: string): Promise<SignInResult> => {
+    try {
+      const { data, error } = await supabase.auth.signUp({ email, password });
+      
+      if (error) {
+        return { error: { message: error.message } };
+      }
+      
+      return { 
+        error: undefined,
+        user: data.user || undefined,
+        session: data.session || undefined
+      };
+    } catch (error) {
+      const errorMessage = 
+        error instanceof Error ? error.message : 'Failed to sign up';
+      return { error: { message: errorMessage } };
+    }
+  };
+
+  const signOut = async (): Promise<void> => {
+    try {
+      // Clear company state from the store first
+      const { setCompany } = useCompanyStore.getState();
+      await setCompany(null);
+      
+      // Sign out from Supabase
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        console.error('Error signing out:', error.message);
+      }
+      
+      // Clear user and session state
+      setUser(null);
+      setSession(null);
+      
+      // Navigate to auth screen
+      router.replace('/(auth)/login');
+    } catch (error) {
+      console.error('Error signing out:', error);
+    }
   };
 
   const value = {
@@ -196,6 +327,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     signIn,
     signUp,
     signOut,
+    signInWithGoogle,
+    enroll2FA,
+    verify2FA
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
