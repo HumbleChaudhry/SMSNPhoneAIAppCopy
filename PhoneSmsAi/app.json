@@ -1,12 +1,12 @@
 {
   "expo": {
-    "scheme": "smsai",
+    "scheme": "clientcomm",
     "web": {
       "bundler": "metro"
     },
     "plugins": ["expo-router"],
-    "name": "PhoneSmsAi",
-    "slug": "PhoneSmsAi",
+    "name": "ClientComm",
+    "slug": "ClientComm",
     "experiments": {
       "newArchEnabled": true,
       "tsconfigPaths": true
@@ -17,16 +17,23 @@
           "action": "VIEW",
           "data": [
             {
-              "scheme": "smsai",
+              "scheme": "clientcomm",
               "host": "*"
             }
           ],
           "category": ["BROWSABLE", "DEFAULT"]
         }
-      ]
+      ],
+      "package": "com.clientcomm.app"
     },
     "ios": {
-      "usesNonExemptEncryption": false
+      "usesNonExemptEncryption": false,
+      "bundleIdentifier": "com.clientcomm.app"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "your-project-id"
+      }
     }
   }
 }

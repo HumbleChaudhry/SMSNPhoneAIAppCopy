@@ -19,6 +19,7 @@ import * as Font from 'expo-font';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as SplashScreen from 'expo-splash-screen';
 import { useMessageStore } from '../src/stores/MessageStore';
+import { preloadMessages } from '../lib/messages';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();

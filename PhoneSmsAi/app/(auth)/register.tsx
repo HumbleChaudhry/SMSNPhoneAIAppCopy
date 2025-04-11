@@ -1,14 +1,28 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
-import { TextInput, Button, Text, Surface } from 'react-native-paper';
+import React, { useState, useEffect } from 'react';
+import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, Dimensions } from 'react-native';
+import { TextInput, Button, Text, Surface, Divider } from 'react-native-paper';
 import { Link, useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { MessageSquareText, ChevronLeft } from 'lucide-react-native';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withTiming, 
+  Easing,
+  runOnJS 
+} from 'react-native-reanimated';
+import * as WebBrowser from 'expo-web-browser';
+
+WebBrowser.maybeCompleteAuthSession();
+
+// Get screen dimensions for animations
+const { width, height } = Dimensions.get('window');
 
 export default function RegisterScreen() {
   const router = useRouter();
-  const { signUp } = useAuth();
+  const { signUp, signInWithOAuth } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     name: '',
@@ -16,6 +30,77 @@ export default function RegisterScreen() {
     password: '',
     confirmPassword: '',
   });
+
+  // Animation values
+  const slideAnimation = useSharedValue(width); // Start off-screen
+  
+  // Slide in on component mount
+  useEffect(() => {
+    slideAnimation.value = withTiming(0, {
+      duration: 350,
+      easing: Easing.out(Easing.cubic)
+    });
+  }, []);
+  
+  const handleGoBack = () => {
+    // Slide out animation before navigating back
+    slideAnimation.value = withTiming(width, {
+      duration: 300,
+      easing: Easing.in(Easing.cubic)
+    }, () => {
+      runOnJS(router.back)();
+    });
+  };
+  
+  const animatedStyles = useAnimatedStyle(() => {
+    return {
+      transform: [{ translateX: slideAnimation.value }]
+    };
+  });
+
+  // Handle Google sign-in optimized for mobile
+  const handleGoogleSignIn = async () => {
+    try {
+      setGoogleLoading(true);
+      setError(null);
+      
+      const result = await signInWithOAuth('google');
+      
+      if (result.error) {
+        if (result.error.message.includes('provider is not enabled')) {
+          throw new Error(
+            'Google sign-in is not enabled. Please contact support to enable Google authentication.'
+          );
+        }
+        throw new Error(result.error.message);
+      }
+      
+      if (!result.url) {
+        throw new Error('No authentication URL returned');
+      }
+      
+      // Open authentication URL in browser
+      const browserResult = await WebBrowser.openAuthSessionAsync(
+        result.url, 
+        'clientcomm://auth/callback'
+      );
+      
+      if (browserResult.type === 'success') {
+        // Success case is handled by auth callback
+        console.log('Google sign-in completed successfully');
+      } else if (browserResult.type === 'cancel') {
+        setError('Sign-in was cancelled');
+      } else {
+        setError('Failed to complete sign-in process');
+      }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Failed to sign in with Google';
+      console.error('Google sign-in error:', errorMessage);
+      setError(errorMessage);
+    } finally {
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async () => {
     setError(null);
@@ -67,116 +152,105 @@ export default function RegisterScreen() {
   };
 
   return (
-    <ScrollView 
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
-    >
-      <Surface style={styles.card}>
+    <Animated.View style={[styles.container, animatedStyles]}>
+      <ScrollView contentContainerStyle={styles.contentContainer}>
+        <View style={styles.logoContainer}>
+          <MessageSquareText size={48} color="#8F0B0B" />
+          <Text style={styles.logoText}>
+            Client<Text style={styles.commText}>Comm</Text>
+          </Text>
+        </View>
+        
         <View style={styles.headerContainer}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <ChevronLeft size={24} color="#000" />
+          <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
+            <ChevronLeft color="#333" size={24} />
           </TouchableOpacity>
+          <Text style={styles.headerTitle}>Sign up for ClientComm</Text>
+          <View style={{ width: 32 }} /> {/* Empty space for balance */}
+        </View>
+
+        <View style={styles.formContainer}>
+          {error && <Text style={styles.error}>{error}</Text>}
           
-          <View style={styles.logoContainer}>
-            <MessageSquareText size={32} color="#8F0B0B" />
-            <Text style={styles.logoText}>
-              Client<Text style={styles.commText}>Comm</Text>
+          <TextInput
+            label="Preferred name (optional)"
+            value={formData.name}
+            onChangeText={(text) => setFormData({ ...formData, name: text })}
+            autoCapitalize="words"
+            style={styles.input}
+          />
+
+          <TextInput
+            label="Email"
+            value={formData.email}
+            onChangeText={(text) => setFormData({ ...formData, email: text })}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            style={styles.input}
+          />
+
+          <TextInput
+            label="Password"
+            value={formData.password}
+            onChangeText={(text) => setFormData({ ...formData, password: text })}
+            secureTextEntry
+            style={styles.input}
+          />
+
+          <TextInput
+            label="Confirm Password"
+            value={formData.confirmPassword}
+            onChangeText={(text) => setFormData({ ...formData, confirmPassword: text })}
+            secureTextEntry
+            style={styles.input}
+          />
+
+          <View style={styles.termsContainer}>
+            <Text style={styles.termsText}>
+              By signing up, you agree to ClientComm's{' '}
+              <Text style={styles.termsLink}>Terms of Use</Text>
+              {' '}and{' '}
+              <Text style={styles.termsLink}>Privacy Policy</Text>. 
+              By providing your email, you consent to receive communications from ClientComm. 
+              You can opt-out anytime.
             </Text>
           </View>
-          
-          <View style={{ width: 40 }}><Text style={{opacity: 0}}>Spacer</Text></View>
+
+          <Button
+            mode="contained"
+            onPress={handleSubmit}
+            loading={loading}
+            disabled={loading || googleLoading}
+            style={styles.signUpButton}
+            buttonColor="#8F0B0B"
+            labelStyle={styles.buttonLabel}
+          >
+            Sign up
+          </Button>
+
+          <View style={styles.dividerContainer}>
+            <Divider style={styles.divider} />
+            <Text style={styles.dividerText}>OR</Text>
+            <Divider style={styles.divider} />
+          </View>
+
+          <Button
+            mode="outlined"
+            onPress={() => {
+              setGoogleLoading(true);
+              handleGoogleSignIn();
+            }}
+            loading={googleLoading}
+            disabled={loading || googleLoading}
+            style={styles.googleButton}
+            icon="google"
+            textColor="#333"
+          >
+            Sign up with Google
+          </Button>
         </View>
-
-        <Text style={styles.title}>Sign up</Text>
-
-        {error && (
-          <Text style={styles.error}>
-            {error}
-          </Text>
-        )}
-        
-        <Text style={styles.inputLabel}>Preferred name (optional)</Text>
-        <TextInput
-          value={formData.name}
-          onChangeText={(text) => setFormData({ ...formData, name: text })}
-          autoCapitalize="words"
-          style={styles.input}
-          mode="outlined"
-          outlineColor="#8F0B0B20"
-          activeOutlineColor="#8F0B0B"
-        />
-
-        <Text style={styles.inputLabel}>Email</Text>
-        <TextInput
-          value={formData.email}
-          onChangeText={(text) => setFormData({ ...formData, email: text })}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          style={styles.input}
-          mode="outlined"
-          outlineColor="#8F0B0B20"
-          activeOutlineColor="#8F0B0B"
-        />
-
-        <Text style={styles.inputLabel}>Password</Text>
-        <TextInput
-          value={formData.password}
-          onChangeText={(text) => setFormData({ ...formData, password: text })}
-          secureTextEntry
-          style={styles.input}
-          mode="outlined"
-          outlineColor="#8F0B0B20"
-          activeOutlineColor="#8F0B0B"
-        />
-
-        <Text style={styles.inputLabel}>Confirm Password</Text>
-        <TextInput
-          value={formData.confirmPassword}
-          onChangeText={(text) => setFormData({ ...formData, confirmPassword: text })}
-          secureTextEntry
-          style={styles.input}
-          mode="outlined"
-          outlineColor="#8F0B0B20"
-          activeOutlineColor="#8F0B0B"
-        />
-
-        <View style={styles.termsContainer}>
-          <Text style={styles.termsText}>
-            By signing up, you agree to ClientComm's{' '}
-            <Text style={styles.termsLink}>Terms of Use</Text>
-            {' '}and{' '}
-            <Text style={styles.termsLink}>Privacy Policy</Text>. 
-            By providing your email, you consent to receive communications from ClientComm. 
-            You can opt-out anytime.
-          </Text>
-        </View>
-
-        <Button
-          mode="contained"
-          onPress={handleSubmit}
-          loading={loading}
-          disabled={loading}
-          style={styles.signUpButton}
-          buttonColor="#8F0B0B"
-          labelStyle={styles.buttonLabel}
-        >
-          Sign up
-        </Button>
-
-        <View style={styles.loginContainer}>
-          <Text style={styles.loginText}>Already have an account?</Text>
-          <Link href="/login" asChild>
-            <Button
-              mode="text"
-              textColor="#8F0B0B"
-              style={styles.loginButton}
-            >
-              Log in
-            </Button>
-          </Link>
-        </View>
-      </Surface>
-    </ScrollView>
+      </ScrollView>
+    </Animated.View>
   );
 }
 
@@ -186,74 +260,53 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   contentContainer: {
-    padding: 16,
+    flexGrow: 1,
+    padding: 20,
     paddingTop: Platform.OS === 'ios' ? 60 : 40,
   },
-  card: {
-    padding: 20,
-    borderRadius: 12,
-    backgroundColor: '#f8f8f8',
-    borderWidth: 1,
-    borderColor: '#8F0B0B20',
-    elevation: 2,
-    shadowColor: '#8F0B0B',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
+  formContainer: {
+    width: '100%',
+    paddingHorizontal: 10,
   },
   headerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 30,
+    width: '100%',
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#333',
+    textAlign: 'center',
   },
   backButton: {
     padding: 8,
-  },
-  logoContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoText: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#000',
-    marginLeft: 8,
-  },
-  commText: {
-    color: '#8F0B0B',
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: 'bold',
-    color: '#000',
-    marginBottom: 16,
-    textAlign: 'center',
-  },
-  inputLabel: {
-    fontSize: 16,
-    marginBottom: 8,
-    color: '#333',
   },
   input: {
     marginBottom: 16,
     backgroundColor: '#fff',
   },
-  termsContainer: {
+  error: {
+    color: '#8F0B0B',
     marginBottom: 16,
+    textAlign: 'center',
+  },
+  termsContainer: {
+    marginBottom: 20,
   },
   termsText: {
+    fontSize: 12,
     color: '#666',
-    fontSize: 14,
-    lineHeight: 20,
+    lineHeight: 18,
   },
   termsLink: {
     color: '#8F0B0B',
-    textDecorationLine: 'underline',
+    fontWeight: '600',
   },
   signUpButton: {
-    marginTop: 8,
+    marginBottom: 16,
     paddingVertical: 6,
     borderRadius: 6,
   },
@@ -262,21 +315,44 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     paddingVertical: 2,
   },
-  error: {
-    color: '#8F0B0B',
-    marginBottom: 16,
-    textAlign: 'center',
-  },
-  loginContainer: {
+  dividerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 16,
+    marginVertical: 20,
   },
-  loginText: {
+  divider: {
+    flex: 1,
+    height: 1,
+    backgroundColor: '#ddd',
+  },
+  dividerText: {
+    marginHorizontal: 10,
     color: '#666',
+    fontSize: 14,
   },
-  loginButton: {
-    marginLeft: -8,
-  }
+  googleButton: {
+    borderWidth: 1,
+    borderColor: '#ddd',
+    backgroundColor: '#fff',
+    marginBottom: 16,
+  },
+  logoContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 30,
+    flexDirection: 'row',
+    alignSelf: 'center',
+    marginTop: Platform.OS === 'ios' ? 20 : 0,
+  },
+  logoText: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#333',
+    marginLeft: 8,
+  },
+  commText: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#8F0B0B',
+  },
 });

@@ -1,99 +1,211 @@
-import React from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
-import { Text, Button } from 'react-native-paper';
-import { Link } from 'expo-router';
-import OnboardingCarousel, { CarouselItemType } from '../components/OnboardingCarousel';
+import React, { useState } from 'react';
+import { View, StyleSheet, Pressable } from 'react-native';
+import { Button, Text } from 'react-native-paper';
+import { StatusBar } from 'expo-status-bar';
+import AnimatedOnboardingCarousel from '../components/AnimatedOnboardingCarousel';
+import AuthModal from '../components/AuthModal';
+import { 
+  FootballIcon, 
+  ChatBubbleIcon, 
+  SkullIcon, 
+  GlobeIcon,
+  InfinityIcon,
+  PhoneIcon,
+  MessageIcon,
+  MoneyIcon
+} from '../components/AnimatedIcons';
 
-// Define carousel items based on app features
-const carouselItems: CarouselItemType[] = [
+// Define carousel items with background colors and animated icons
+const carouselItems = [
   {
     id: '1',
-    title: 'Grow your client relationships',
-    description: 'Build long-term connections with smart messaging tools and personalized AI assistance.',
-    icon: 'message-circle',
+    title: 'Welcome to phone service made simple',
+    description: 'Free unlimited calling & texting',
+    backgroundColor: '#000000',
+    icons: [
+      {
+        icon: <ChatBubbleIcon />,
+        position: { top: 210, left: 70 },
+        size: 50,
+        delay: 300
+      },
+      {
+        icon: <SkullIcon />,
+        position: { top: 150, left: 230 },
+        size: 50,
+        delay: 600
+      },
+      {
+        icon: <FootballIcon />,
+        position: { top: 350, left: 280 },
+        size: 50,
+        delay: 900
+      }
+    ]
   },
   {
     id: '2',
-    title: 'Easy client management',
-    description: 'Organize contacts, track interactions, and keep client information at your fingertips.',
-    icon: 'users',
+    title: 'Pick a free local phone number in the area code of your choice',
+    description: '',
+    backgroundColor: '#FF88E2',
+    icons: [
+      {
+        icon: <PhoneIcon />,
+        position: { top: 200, left: 120 },
+        size: 60,
+        delay: 500
+      }
+    ]
   },
   {
     id: '3',
-    title: 'AI-powered messaging',
-    description: 'Save time with intelligent response suggestions and automated follow-ups.',
-    icon: 'zap',
+    title: 'With free unlimited calling & texting to USA and Canada',
+    description: '',
+    backgroundColor: '#88FF95',
+    icons: [
+      {
+        icon: <InfinityIcon />,
+        position: { top: 150, left: 130 },
+        size: 60,
+        delay: 300
+      },
+      {
+        icon: <MessageIcon />,
+        position: { top: 250, left: 70 },
+        size: 50,
+        delay: 600
+      },
+      {
+        icon: <PhoneIcon />,
+        position: { top: 250, left: 290 },
+        size: 50,
+        delay: 900
+      }
+    ]
   },
   {
     id: '4',
-    title: 'Build your business with no hassle',
-    description: 'Manage client communications easily with no setup fees and no complicated systems.',
-    icon: 'trending-up',
-  },
+    title: 'So you can stay in touch anywhere you go without paying a cent',
+    description: '',
+    backgroundColor: '#FFD64D',
+    icons: [
+      {
+        icon: <GlobeIcon />,
+        position: { top: 160, left: 180 },
+        size: 60,
+        delay: 400
+      },
+      {
+        icon: <MoneyIcon />,
+        position: { top: 250, left: 110 },
+        size: 50,
+        delay: 700
+      }
+    ]
+  }
 ];
 
 export default function WelcomeScreen() {
-  return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.contentContainer}>
-      <OnboardingCarousel items={carouselItems} />
+  const [authModalVisible, setAuthModalVisible] = useState(false);
+  const [modalType, setModalType] = useState<'login' | 'signup'>('signup');
 
-      <View style={styles.buttonContainer}>
-        <Link href="/register" asChild>
+  const handleOpenSignup = () => {
+    setModalType('signup');
+    setAuthModalVisible(true);
+  };
+
+  const handleOpenLogin = () => {
+    setModalType('login');
+    setAuthModalVisible(true);
+  };
+
+  const handleToggleAuthType = (type: 'login' | 'signup') => {
+    setModalType(type);
+  };
+
+  return (
+    <>
+      <View style={styles.container}>
+        <StatusBar style="light" />
+        
+        {/* Animated carousel with slides */}
+        <AnimatedOnboardingCarousel 
+          items={carouselItems} 
+          autoSlideInterval={6000} 
+        />
+        
+        {/* Bottom buttons */}
+        <View style={styles.buttonContainer}>
           <Button
             mode="contained"
             style={styles.signUpButton}
-            buttonColor="#8F0B0B"
             labelStyle={styles.buttonLabel}
+            onPress={handleOpenSignup}
           >
-            Sign up
+            Sign Up
           </Button>
-        </Link>
 
-        <Link href="/login" asChild>
           <Button
-            mode="outlined"
+            mode="contained"
             style={styles.loginButton}
-            textColor="#8F0B0B"
             labelStyle={styles.buttonLabel}
+            onPress={handleOpenSignup}
           >
             Log in
           </Button>
-        </Link>
+        </View>
       </View>
-    </ScrollView>
+      
+      {/* Auth modal for sign-up and login (rendered outside the main view for proper stacking) */}
+      <AuthModal 
+        visible={authModalVisible} 
+        type={modalType}
+        onClose={() => setAuthModalVisible(false)}
+        onToggleType={handleToggleAuthType}
+      />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
-  },
-  contentContainer: {
-    flexGrow: 1,
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 40,
+    backgroundColor: '#000',
   },
   buttonContainer: {
-    marginTop: 30,
-    width: '100%',
+    position: 'absolute',
+    bottom: 40,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 20,
+    alignItems: 'center',
+    zIndex: 50,
   },
   signUpButton: {
-    marginBottom: 12,
+    width: '100%',
     borderRadius: 30,
-    height: 50,
-    justifyContent: 'center',
+    paddingVertical: 8,
+    backgroundColor: '#000',
   },
   loginButton: {
-    borderColor: '#8F0B0B',
-    borderWidth: 1,
+    width: '100%',
     borderRadius: 30,
-    height: 50,
-    justifyContent: 'center',
+    paddingVertical: 8,
+    backgroundColor: '#8F0B0B',
+    marginTop: 10,
   },
   buttonLabel: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: 'bold',
+    paddingVertical: 4,
   },
+  loginText: {
+    marginTop: 20,
+    fontSize: 14,
+    color: 'white',
+  },
+  loginLink: {
+    fontWeight: 'bold',
+    textDecorationLine: 'underline',
+  }
 });

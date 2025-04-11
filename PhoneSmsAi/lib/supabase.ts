@@ -58,3 +58,8 @@ export const supabase = createClient(
     } : undefined
   }
 );
+
+// NOTE: Make sure to enable Google authentication in the Supabase dashboard:
+// 1. Go to Authentication > Providers
+// 2. Toggle on Google provider
+// 3. Enter your Google OAuth Client ID and Secret

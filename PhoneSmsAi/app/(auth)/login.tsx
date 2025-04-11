@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, Image } from 'react-native';
+import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, Image, Dimensions } from 'react-native';
 import { TextInput, Button, Text, Surface, Divider, ActivityIndicator } from 'react-native-paper';
 import { Link, useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
@@ -8,8 +8,18 @@ import { MessageSquareText, ChevronLeft, Fingerprint, Key } from 'lucide-react-n
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
+import Animated, { 
+  useSharedValue, 
+  useAnimatedStyle, 
+  withTiming, 
+  Easing,
+  runOnJS 
+} from 'react-native-reanimated';
 
 WebBrowser.maybeCompleteAuthSession();
+
+// Get screen dimensions for animations
+const { width, height } = Dimensions.get('window');
 
 // Secure storage keys
 const EMAIL_STORE_KEY = 'clientcomm.email';
@@ -17,7 +27,7 @@ const BIOMETRIC_ENABLED_KEY = 'clientcomm.biometric.enabled';
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { signIn, signInWithGoogle } = useAuth();
+  const { signIn, signInWithOAuth } = useAuth();
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +39,33 @@ export default function LoginScreen() {
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSession, setTwoFactorSession] = useState<any>(null);
   
+  // Animation values
+  const slideAnimation = useSharedValue(width); // Start off-screen
+  
+  // Slide in on component mount
+  useEffect(() => {
+    slideAnimation.value = withTiming(0, {
+      duration: 350,
+      easing: Easing.out(Easing.cubic)
+    });
+  }, []);
+  
+  const handleGoBack = () => {
+    // Slide out animation before navigating back
+    slideAnimation.value = withTiming(width, {
+      duration: 300,
+      easing: Easing.in(Easing.cubic)
+    }, () => {
+      runOnJS(router.back)();
+    });
+  };
+  
+  const animatedStyles = useAnimatedStyle(() => {
+    return {
+      transform: [{ translateX: slideAnimation.value }]
+    };
+  });
+
   // Check if biometrics are available and if the user previously enabled them
   useEffect(() => {
     const checkBiometrics = async () => {
@@ -54,37 +91,45 @@ export default function LoginScreen() {
     checkBiometrics();
   }, []);
 
-  // Handle Google sign-in 
+  // Handle Google sign-in optimized for mobile
   const handleGoogleSignIn = async () => {
     try {
       setGoogleLoading(true);
       setError(null);
       
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: {
-          redirectTo: Platform.OS === 'web' 
-            ? window.location.origin 
-            : 'smsai://auth/callback',
-          skipBrowserRedirect: true
+      const result = await signInWithOAuth('google');
+      
+      if (result.error) {
+        if (result.error.message.includes('provider is not enabled')) {
+          throw new Error(
+            'Google sign-in is not enabled. Please contact support to enable Google authentication.'
+          );
         }
-      });
-      
-      if (error) {
-        throw error;
+        throw new Error(result.error.message);
       }
       
-      // For web, the redirect will happen automatically
-      // For mobile, we need to open the URL
-      if (data?.url && Platform.OS !== 'web') {
-        await WebBrowser.openAuthSessionAsync(data.url, 'smsai://auth/callback');
+      if (!result.url) {
+        throw new Error('No authentication URL returned');
       }
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
+      
+      // Open authentication URL in browser
+      const browserResult = await WebBrowser.openAuthSessionAsync(
+        result.url, 
+        'clientcomm://auth/callback'
+      );
+      
+      if (browserResult.type === 'success') {
+        // Success case is handled by auth callback
+        console.log('Google sign-in completed successfully');
+      } else if (browserResult.type === 'cancel') {
+        setError('Sign-in was cancelled');
       } else {
-        setError('An unexpected error occurred during Google sign-in');
+        setError('Failed to complete sign-in process');
       }
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Failed to sign in with Google';
+      console.error('Google sign-in error:', errorMessage);
+      setError(errorMessage);
     } finally {
       setGoogleLoading(false);
     }
@@ -297,138 +342,145 @@ export default function LoginScreen() {
   }
 
   return (
-    <ScrollView 
-      style={styles.container}
-      contentContainerStyle={styles.contentContainer}
-    >
-      <Surface style={styles.card}>
+    <Animated.View style={[styles.container, animatedStyles]}>
+      <ScrollView contentContainerStyle={styles.contentContainer}>
+        <View style={styles.logoContainer}>
+          <MessageSquareText size={48} color="#8F0B0B" />
+          <Text style={styles.logoText}>
+            Client<Text style={styles.commText}>Comm</Text>
+          </Text>
+        </View>
+        
         <View style={styles.headerContainer}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <ChevronLeft size={24} color="#000" />
+          <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
+            <ChevronLeft color="#333" size={24} />
           </TouchableOpacity>
-          
-          <View style={styles.logoContainer}>
-            <MessageSquareText size={32} color="#8F0B0B" />
-            <Text style={styles.logoText}>
-              Client<Text style={styles.commText}>Comm</Text>
-            </Text>
-          </View>
-          
-          <View style={{ width: 40 }}><Text style={{opacity: 0}}>Spacer</Text></View>
+          <Text style={styles.headerTitle}>Log in to ClientComm</Text>
+          <View style={{ width: 32 }} /> {/* Empty space for balance */}
         </View>
 
-        {error && (
-          <Text style={styles.error}>
-            {error}
-          </Text>
-        )}
+        {/* Keep the Surface but make it take full width with minimal padding */}
+        <View style={styles.formContainer}>
+          {/* Rest of your form content ... */}
 
-        <Text style={styles.inputLabel}>Email</Text>
-        <TextInput
-          value={email}
-          onChangeText={setEmail}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          autoComplete="email" // Enable autofill
-          style={styles.input}
-          mode="outlined"
-          outlineColor="#8F0B0B20"
-          activeOutlineColor="#8F0B0B"
-        />
+          {error && <Text style={styles.error}>{error}</Text>}
 
-        <Text style={styles.inputLabel}>Password</Text>
-        <TextInput
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          autoComplete="password" // Enable password autofill
-          style={styles.input}
-          mode="outlined"
-          outlineColor="#8F0B0B20"
-          activeOutlineColor="#8F0B0B"
-        />
+          {twoFactorRequired ? (
+            // Two-factor authentication form
+            <>
+              <Text style={styles.twoFactorText}>
+                Please enter the verification code sent to your phone.
+              </Text>
+              <TextInput
+                label="Verification Code"
+                value={twoFactorCode}
+                onChangeText={setTwoFactorCode}
+                style={styles.input}
+                keyboardType="number-pad"
+                maxLength={6}
+              />
+              <Button
+                mode="contained"
+                onPress={handleTwoFactorVerification}
+                loading={loading}
+                disabled={loading}
+                style={styles.loginButton}
+                buttonColor="#8F0B0B"
+                labelStyle={styles.buttonLabel}
+              >
+                Verify
+              </Button>
+            </>
+          ) : (
+            // Normal login form
+            <>
+              <TextInput
+                label="Email"
+                value={email}
+                onChangeText={setEmail}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                style={styles.input}
+              />
+              <TextInput
+                label="Password"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                style={styles.input}
+              />
 
-        <View style={styles.actionsRow}>
-          <Button
-            mode="text"
-            onPress={handleForgotPassword}
-            style={styles.forgotButton}
-            textColor="#8F0B0B"
-          >
-            Forgot password?
-          </Button>
+              <View style={styles.actionsRow}>
+                <TouchableOpacity 
+                  onPress={handleForgotPassword}
+                  style={styles.forgotButton}
+                >
+                  <Text style={{ color: '#8F0B0B' }}>Forgot password?</Text>
+                </TouchableOpacity>
 
-          {biometricsAvailable && (
-            <Button
-              mode="text"
-              onPress={toggleBiometrics}
-              style={styles.biometricsButton}
-              textColor="#8F0B0B"
-              icon={() => <Fingerprint color="#8F0B0B" size={20} />}
-            >
-              {biometricsEnabled ? 'Disable biometrics' : 'Enable biometrics'}
-            </Button>
+                {biometricsAvailable && (
+                  <TouchableOpacity 
+                    onPress={toggleBiometrics}
+                    style={styles.biometricsButton}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                      <Text style={{ color: '#8F0B0B', marginRight: 4 }}>
+                        {biometricsEnabled ? 'Disable' : 'Enable'} biometrics
+                      </Text>
+                      <Fingerprint color="#8F0B0B" size={20} />
+                    </View>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              <Button
+                mode="contained"
+                onPress={() => handleSignIn()}
+                loading={loading}
+                disabled={loading || googleLoading}
+                style={styles.loginButton}
+                buttonColor="#8F0B0B"
+                labelStyle={styles.buttonLabel}
+              >
+                Log in
+              </Button>
+
+              {biometricsAvailable && biometricsEnabled && (
+                <TouchableOpacity 
+                  style={styles.biometricLoginButton}
+                  onPress={handleBiometricAuth}
+                  disabled={loading}
+                >
+                  <Fingerprint color="#8F0B0B" size={24} />
+                  <Text style={styles.biometricLoginText}>Sign in with biometrics</Text>
+                </TouchableOpacity>
+              )}
+
+              <View style={styles.dividerContainer}>
+                <Divider style={styles.divider} />
+                <Text style={styles.dividerText}>OR</Text>
+                <Divider style={styles.divider} />
+              </View>
+
+              <Button
+                mode="outlined"
+                onPress={() => {
+                  setGoogleLoading(true);
+                  handleGoogleSignIn();
+                }}
+                loading={googleLoading}
+                disabled={loading || googleLoading}
+                style={styles.googleButton}
+                icon="google"
+                textColor="#333"
+              >
+                Sign in with Google
+              </Button>
+            </>
           )}
         </View>
-
-        <Button
-          mode="contained"
-          onPress={() => handleSignIn()}
-          loading={loading}
-          disabled={loading}
-          style={styles.loginButton}
-          buttonColor="#8F0B0B"
-          labelStyle={styles.buttonLabel}
-        >
-          Log in
-        </Button>
-
-        {biometricsAvailable && biometricsEnabled && (
-          <TouchableOpacity 
-            style={styles.biometricLoginButton}
-            onPress={handleBiometricAuth}
-            disabled={loading}
-          >
-            <Fingerprint color="#8F0B0B" size={24} />
-            <Text style={styles.biometricLoginText}>Sign in with biometrics</Text>
-          </TouchableOpacity>
-        )}
-
-        <View style={styles.dividerContainer}>
-          <Divider style={styles.divider} />
-          <Text style={styles.dividerText}>OR</Text>
-          <Divider style={styles.divider} />
-        </View>
-
-        <Button
-          mode="outlined"
-          onPress={() => {
-            setGoogleLoading(true);
-            handleGoogleSignIn();
-          }}
-          loading={googleLoading}
-          disabled={loading || googleLoading}
-          style={styles.googleButton}
-          icon="google"
-          textColor="#333"
-        >
-          Sign in with Google
-        </Button>
-
-        <View style={styles.signupContainer}>
-          <Text style={styles.signupText}>Don't have an account?</Text>
-          <Link href="/register" asChild>
-            <Button
-              mode="text"
-              textColor="#8F0B0B"
-              style={styles.signupButton}
-            >
-              Sign up
-            </Button>
-          </Link>
-        </View>
-      </Surface>
-    </ScrollView>
+      </ScrollView>
+    </Animated.View>
   );
 }
 
@@ -438,8 +490,29 @@ const styles = StyleSheet.create({
     backgroundColor: '#fff',
   },
   contentContainer: {
-    padding: 16,
+    flexGrow: 1,
+    padding: 20,
     paddingTop: Platform.OS === 'ios' ? 60 : 40,
+  },
+  formContainer: {
+    width: '100%',
+    paddingHorizontal: 10,
+  },
+  headerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 30,
+    width: '100%',
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#333',
+    textAlign: 'center',
+  },
+  backButton: {
+    padding: 8,
   },
   card: {
     padding: 20,
@@ -452,34 +525,6 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
-  },
-  headerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 24,
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
-  },
-  backButton: {
-    padding: 8,
-  },
-  logoContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoText: {
-    fontSize: 22,
-    fontWeight: 'bold',
-    color: '#000',
-    marginLeft: 8,
-  },
-  commText: {
-    color: '#8F0B0B',
   },
   inputLabel: {
     fontSize: 16,
@@ -531,18 +576,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     textAlign: 'center',
   },
-  signupContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 16,
-  },
-  signupText: {
-    color: '#666',
-  },
-  signupButton: {
-    marginLeft: -8,
-  },
   dividerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -568,5 +601,24 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     color: '#333',
     textAlign: 'center',
+  },
+  logoContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 30,
+    flexDirection: 'row',
+    alignSelf: 'center',
+    marginTop: Platform.OS === 'ios' ? 20 : 0,
+  },
+  logoText: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#333',
+    marginLeft: 8,
+  },
+  commText: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    color: '#8F0B0B',
   },
 });

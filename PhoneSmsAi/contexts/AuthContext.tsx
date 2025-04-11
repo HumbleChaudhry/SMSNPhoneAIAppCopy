@@ -1,9 +1,12 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { router, useSegments, useRootNavigationState } from 'expo-router';
 import { supabase } from '../lib/supabase';
-import { Session, User } from '@supabase/supabase-js';
-import { ActivityIndicator, View } from 'react-native';
+import { Session, User, Provider, OAuthResponse } from '@supabase/supabase-js';
+import { ActivityIndicator, View, Platform } from 'react-native';
 import { useCompanyStore } from '../src/stores/CompanyStore';
+
+// Define OAuthProvider type
+type OAuthProvider = Provider;
 
 interface AuthContextType {
   user: User | null;
@@ -13,6 +16,10 @@ interface AuthContextType {
   signUp: (email: string, password: string) => Promise<SignInResult>;
   signOut: () => Promise<void>;
   signInWithGoogle: (accessToken: string) => Promise<SignInResult>;
+  signInWithOAuth: (provider: OAuthProvider) => Promise<{
+    url?: string;
+    error?: { message: string };
+  }>;
   enroll2FA: (phoneNumber: string) => Promise<TwoFactorResult>;
   verify2FA: (phone: string, token: string) => Promise<TwoFactorResult>;
 }
@@ -227,6 +234,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // OAuth sign-in method optimized for mobile platforms
+  const signInWithOAuth = async (provider: OAuthProvider): Promise<{
+    url?: string;
+    error?: { message: string };
+  }> => {
+    try {
+      // Always use the app scheme for mobile - we'll handle web separately if needed later
+      const redirectUrl = 'clientcomm://auth/callback';
+      
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: {
+          redirectTo: redirectUrl,
+          skipBrowserRedirect: true, // Skip automatic redirect for all platforms
+        },
+      });
+
+      if (error) {
+        return { error: { message: error.message } };
+      }
+
+      return { url: data.url };
+    } catch (error) {
+      console.error('OAuth sign-in error:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Failed to sign in with OAuth';
+      return { error: { message: errorMessage } };
+    }
+  };
+
   const enroll2FA = async (phoneNumber: string): Promise<TwoFactorResult> => {
     try {
       const { error } = await supabase.auth.updateUser({
@@ -328,6 +364,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     signUp,
     signOut,
     signInWithGoogle,
+    signInWithOAuth,
     enroll2FA,
     verify2FA
   };
