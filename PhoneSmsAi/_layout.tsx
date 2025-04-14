@@ -1,192 +1,117 @@
-import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity, Platform } from 'react-native';
-import { Text, TextInput, Button } from 'react-native-paper';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { supabase } from '../../lib/supabase';
-import { ChevronLeft } from 'lucide-react-native';
+import React, { useEffect, useState } from 'react';
+import { AuthProvider } from './contexts/AuthContext';
+import { CompanyProvider } from './contexts/CompanyContext';
+import { ClientProvider } from './contexts/ClientContext';
+import { ThemeProvider, Provider as PaperProvider } from 'react-native-paper';
+import { NavigationGuard } from './src/components/NavigationGuard';
+import { Stack } from 'expo-router';
+import { ErrorBoundary } from './src/components/ErrorBoundary';
+import { Toast } from './src/components/Toast';
+import { theme } from './src/theme';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { StyleSheet } from 'react-native';
+import { useAuth } from './contexts/AuthContext';
+import { Easing } from 'react-native';
+import { Asset } from 'expo-asset';
+import * as Font from 'expo-font';
+import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
+import * as SplashScreen from 'expo-splash-screen';
+import { useMessageStore } from './src/stores/MessageStore';
+import { preloadMessages } from './lib/messages';
 
-export default function ResetPasswordScreen() {
-  const router = useRouter();
-  const params = useLocalSearchParams();
-  const [loading, setLoading] = useState(false);
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+// Keep splash screen visible while we load resources
+SplashScreen.preventAutoHideAsync();
 
-  const handleGoBack = () => {
-    router.replace('/(auth)/login');
-  };
+// Function to preload icon fonts
+async function preloadFonts() {
+  await Font.loadAsync(MaterialIcons.font);
+  await Font.loadAsync(MaterialCommunityIcons.font);
+}
 
-  const handleResetPassword = async () => {
-    setError(null);
+export default function RootLayout() {
+  const [appIsReady, setAppIsReady] = useState(false);
 
-    // Validation
-    if (!password.trim() || !confirmPassword.trim()) {
-      setError('Please fill in all fields');
-      return;
-    }
+  useEffect(() => {
+    async function prepare() {
+      try {
+        // Pre-load fonts and other assets
+        await preloadFonts();
 
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters');
-      return;
-    }
+        // DO NOT set up message subscription or preload messages here
+        // They will be set up after login and company selection in (app)/_layout.tsx
 
-    if (password !== confirmPassword) {
-      setError('Passwords do not match');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const { error: resetError } = await supabase.auth.updateUser({
-        password: password
-      });
-
-      if (resetError) {
-        setError(resetError.message);
-      } else {
-        setSuccess(true);
-        setTimeout(() => {
-          router.replace('/(auth)/login');
-        }, 3000);
+        // You can also preload images here if needed
+      } catch (e) {
+        console.warn(e);
+      } finally {
+        // Tell the application to render
+        setAppIsReady(true);
       }
-    } catch (err) {
-      setError('Failed to reset password. Please try again.');
-    } finally {
-      setLoading(false);
     }
-  };
+
+    prepare();
+  }, []);
+
+  useEffect(() => {
+    if (appIsReady) {
+      // This tells the splash screen to hide immediately
+      SplashScreen.hideAsync();
+    }
+  }, [appIsReady]);
+
+  if (!appIsReady) {
+    return null;
+  }
 
   return (
-    <View style={styles.container}>
-      <View style={styles.headerContainer}>
-        <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
-          <ChevronLeft color="#333" size={24} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Reset Password</Text>
-        <View style={{ width: 32 }}></View>
-      </View>
-
-      <View style={styles.formContainer}>
-        {error && <Text style={styles.error}>{error}</Text>}
-        
-        {success ? (
-          <View style={styles.successContainer}>
-            <Text style={styles.successText}>
-              Password has been successfully reset.
-            </Text>
-            <Text style={styles.successSubtext}>
-              Redirecting you to login...
-            </Text>
-          </View>
-        ) : (
-          <>
-            <Text style={styles.instructions}>
-              Please enter your new password below.
-            </Text>
-
-            <TextInput
-              label="New Password"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              style={styles.input}
-            />
-
-            <TextInput
-              label="Confirm New Password"
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              secureTextEntry
-              style={styles.input}
-            />
-
-            <Button
-              mode="contained"
-              onPress={handleResetPassword}
-              loading={loading}
-              disabled={loading}
-              style={styles.resetButton}
-              buttonColor="#8F0B0B"
-              labelStyle={styles.buttonLabel}
-            >
-              Reset Password
-            </Button>
-          </>
-        )}
-      </View>
-    </View>
+    <ErrorBoundary>
+      <AuthProvider>
+        <PaperProvider theme={theme}>
+          <CompanyProvider>
+            <ClientProvider>
+              <GestureHandlerRootView style={styles.container}>
+                <NavigationGuard />
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    contentStyle: { backgroundColor: 'white' },
+                  }}
+                >
+                  <Stack.Screen name="index" />
+                  <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
+                  <Stack.Screen name="(app)" options={{ animation: 'none' }} />
+                  <Stack.Screen name="auth/reset-password" options={{ animation: 'slide_from_right' }} />
+                  <Stack.Screen
+                    name="settings"
+                    options={{
+                      presentation: 'modal',
+                      animation: 'fade',
+                      animationDuration: 150,
+                      gestureEnabled: true,
+                    }}
+                  />
+                  <Stack.Screen
+                    name="messages/[id]"
+                    options={{
+                      animation: 'slide_from_right',
+                      animationDuration: 200,
+                      gestureEnabled: true,
+                      gestureDirection: 'horizontal',
+                    }}
+                  />
+                </Stack>
+                <Toast />
+              </GestureHandlerRootView>
+            </ClientProvider>
+          </CompanyProvider>
+        </PaperProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
-    paddingTop: Platform.OS === 'ios' ? 60 : 40,
-    padding: 20,
-  },
-  headerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 30,
-    width: '100%',
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#333',
-    textAlign: 'center',
-  },
-  backButton: {
-    padding: 8,
-  },
-  formContainer: {
-    width: '100%',
-    paddingHorizontal: 10,
-  },
-  instructions: {
-    fontSize: 16,
-    color: '#444',
-    marginBottom: 24,
-    textAlign: 'center',
-  },
-  input: {
-    marginBottom: 16,
-    backgroundColor: '#fff',
-  },
-  resetButton: {
-    marginTop: 8,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  buttonLabel: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    paddingVertical: 2,
-  },
-  error: {
-    color: '#8F0B0B',
-    marginBottom: 16,
-    textAlign: 'center',
-  },
-  successContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  successText: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#4CAF50',
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  successSubtext: {
-    fontSize: 14,
-    color: '#666',
-    textAlign: 'center',
   },
 }); 

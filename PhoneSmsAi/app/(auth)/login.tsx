@@ -303,17 +303,15 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
+      // Send password reset email with no redirectTo
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-        email,
-        {
-          redirectTo: 'clientcomm://auth/reset-password',
-        }
+        email
       );
 
       if (resetError) {
         setError(resetError.message);
       } else {
-        setError('Password reset link sent to your email');
+        setError('Password reset link sent to your email. When you click the link, copy the new password you set and return to this app to login.');
       }
     } catch (error) {
       setError('Failed to send reset password email');

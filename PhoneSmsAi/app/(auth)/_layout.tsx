@@ -32,6 +32,13 @@ export default function AuthLayout() {
           headerShown: false,
         }}
       />
+      <Stack.Screen 
+        name="reset-password"
+        options={{
+          headerShown: false,
+          animation: 'slide_from_right',
+        }}
+      />
     </Stack>
   );
 } 

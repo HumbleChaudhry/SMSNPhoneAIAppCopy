@@ -80,7 +80,6 @@ export default function RootLayout() {
                   <Stack.Screen name="index" />
                   <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
                   <Stack.Screen name="(app)" options={{ animation: 'none' }} />
-                  <Stack.Screen name="auth/reset-password" options={{ animation: 'slide_from_right' }} />
                   <Stack.Screen
                     name="settings"
                     options={{

@@ -13,7 +13,19 @@ export default function AuthCallback() {
     // Process the OAuth callback
     const handleOAuthCallback = async () => {
       try {
-        // Show status updates to the user
+        // Check if this is a password recovery redirect
+        const recoveryType = params.type === 'recovery';
+        
+        if (recoveryType) {
+          setStatus('Preparing password reset...');
+          // Navigate to password reset screen
+          setTimeout(() => {
+            router.replace('/(auth)/reset-password');
+          }, 1000);
+          return;
+        }
+        
+        // Regular OAuth flow
         setStatus('Checking authentication...');
         
         // First check if session exists
@@ -77,7 +89,7 @@ export default function AuthCallback() {
     };
 
     handleOAuthCallback();
-  }, [router]);
+  }, [router, params]);
 
   return (
     <View style={styles.container}>
