@@ -188,7 +188,6 @@ const CarouselItem = ({
 
   const textColor = isDarkSlide ? '#FFFFFF' : '#333333';
   const descriptionColor = isDarkSlide ? '#FFFFFF' : '#666666';
-  const logoClientColor = isDarkSlide ? '#FFFFFF' : '#333';
 
   return (
     <View
@@ -198,14 +197,6 @@ const CarouselItem = ({
       ]}
     >
       <View style={styles.carouselItem}>
-        {/* ClientComm Logo */}
-        <View style={styles.logoContainer}>
-          <MessageSquareText color="#8F0B0B" size={36} />
-          <Text style={[styles.logoText, { color: logoClientColor }]}>
-            Client<Text style={styles.commText}>Comm</Text>
-          </Text>
-        </View>
-
         {/* Render animated icons/bubbles */}
         {item.icons.map((iconConfig, iconIndex) => (
           <AnimatedIcon
@@ -337,6 +328,15 @@ export const AnimatedOnboardingCarousel: React.FC<
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const animationCompleted = useRef(false);
 
+  // Determine the logo color based on current slide
+  const isDarkSlide =
+    items[activeIndex].backgroundColor === '#000000' ||
+    items[activeIndex].backgroundColor === 'black' ||
+    items[activeIndex].backgroundColor === '#8E44AD' || // Purple - slide 3
+    items[activeIndex].backgroundColor === '#34495E'; // Dark blue - slide 5
+
+  const logoClientColor = isDarkSlide ? '#FFFFFF' : '#333';
+
   // Function to move to a specific slide
   const goToSlide = (index: number) => {
     // Keep track of the previous index for slide transitions
@@ -414,6 +414,14 @@ export const AnimatedOnboardingCarousel: React.FC<
 
   return (
     <View style={styles.container}>
+      {/* Fixed logo that stays in position but changes color based on slide */}
+      <View style={styles.logoContainer}>
+        <MessageSquareText color="#8F0B0B" size={36} />
+        <Text style={[styles.logoText, { color: logoClientColor }]}>
+          Client<Text style={styles.commText}>Comm</Text>
+        </Text>
+      </View>
+
       <FlatList
         ref={flatListRef}
         data={items}
@@ -550,7 +558,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: Platform.OS === 'ios' ? 60 : 40,
     alignSelf: 'center',
-    zIndex: 10,
+    zIndex: 100,
+    elevation: 5,
   },
   logoText: {
     fontSize: 24,
