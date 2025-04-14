@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   Platform,
   Dimensions,
+  BackHandler,
 } from 'react-native';
 import { TextInput, Button, Text, Surface, Divider } from 'react-native-paper';
 import { Link, useRouter } from 'expo-router';
@@ -49,8 +50,23 @@ export default function RegisterScreen() {
     });
   }, []);
 
+  // Handle hardware back button to navigate to onboarding
+  useEffect(() => {
+    const backAction = () => {
+      handleGoBack();
+      return true; // Prevent default behavior
+    };
+
+    const backHandler = BackHandler.addEventListener(
+      'hardwareBackPress',
+      backAction
+    );
+
+    return () => backHandler.remove();
+  }, []);
+
   const handleGoBack = () => {
-    // Slide out animation before navigating back
+    // Navigate to the onboarding page
     slideAnimation.value = withTiming(
       width,
       {
@@ -58,7 +74,7 @@ export default function RegisterScreen() {
         easing: Easing.in(Easing.cubic),
       },
       () => {
-        runOnJS(router.back)();
+        runOnJS(() => router.replace('/(auth)'))();
       }
     );
   };

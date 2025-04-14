@@ -127,7 +127,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (Platform.OS !== 'web') {
         const browserResult = await WebBrowser.openAuthSessionAsync(
           result.url, 
-          'smsai://auth/callback'
+          'clientcomm://auth/callback'
         );
         
         if (browserResult.type === 'success') {
@@ -167,7 +167,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       if (Platform.OS !== 'web') {
         const browserResult = await WebBrowser.openAuthSessionAsync(
           result.url, 
-          'smsai://auth/callback'
+          'clientcomm://auth/callback'
         );
         
         if (browserResult.type === 'success') {

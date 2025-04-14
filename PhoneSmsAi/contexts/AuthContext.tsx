@@ -240,8 +240,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     error?: { message: string };
   }> => {
     try {
-      // Always use the app scheme for mobile - we'll handle web separately if needed later
-      const redirectUrl = 'clientcomm://auth/callback';
+      // Use different redirect URLs for web vs mobile
+      const redirectUrl = Platform.OS === 'web' 
+        ? `${window.location.origin}/auth/callback`
+        : 'clientcomm://auth/callback';
       
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider,
@@ -349,8 +351,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setSession(null);
       
-      // Navigate to auth screen
-      router.replace('/(auth)/login');
+      // Navigate to auth welcome screen instead of login
+      router.replace('/(auth)');
     } catch (error) {
       console.error('Error signing out:', error);
     }

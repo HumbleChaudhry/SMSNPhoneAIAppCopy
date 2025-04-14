@@ -7,6 +7,7 @@ import {
   Platform,
   Image,
   Dimensions,
+  BackHandler,
 } from 'react-native';
 import {
   TextInput,
@@ -70,8 +71,24 @@ export default function LoginScreen() {
     });
   }, []);
 
+  // Handle hardware back button to exit app
+  useEffect(() => {
+    const backAction = () => {
+      // Force exit the app when back is pressed
+      BackHandler.exitApp();
+      return true; // Prevent default behavior
+    };
+
+    const backHandler = BackHandler.addEventListener(
+      'hardwareBackPress',
+      backAction
+    );
+
+    return () => backHandler.remove();
+  }, []);
+
   const handleGoBack = () => {
-    // Slide out animation before navigating back
+    // Navigate to the onboarding page
     slideAnimation.value = withTiming(
       width,
       {
@@ -79,7 +96,7 @@ export default function LoginScreen() {
         easing: Easing.in(Easing.cubic),
       },
       () => {
-        runOnJS(router.back)();
+        runOnJS(() => router.replace('/(auth)'))();
       }
     );
   };
@@ -289,7 +306,7 @@ export default function LoginScreen() {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
         email,
         {
-          redirectTo: 'clientcomm://reset-password',
+          redirectTo: 'clientcomm://auth/reset-password',
         }
       );
 
