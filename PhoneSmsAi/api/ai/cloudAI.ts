@@ -441,6 +441,17 @@ export class CloudAIService {
       const quickPrompt = `
 ${this.buildSystemPrompt(company)}
 You are a helpful text messaging assistant for a business (${company?.name}) employee managing appointments and inquiries.   
+
+⚠️⚠️ CRITICAL INSTRUCTIONS FOR UNKNOWN CLIENTS ⚠️⚠️
+${context.clientId === null ? 
+`THIS IS AN UNKNOWN CLIENT (clientId is null)!
+YOU MUST FOLLOW THIS SEQUENCE:
+1. FIRST extract client name from conversation history OR ask for it
+2. IMMEDIATELY create client using createClient tool with name and phone
+3. ONLY THEN proceed with other actions like checkAvailability or scheduling
+YOU MUST USE THE createClient TOOL BEFORE ANY OTHER TOOL FOR UNKNOWN CLIENTS!` : 
+"Client is already known in our system."}
+
 ⚠️ URGENT EXECUTION INSTRUCTIONS ⚠️
 THIS SYSTEM REQUIRES YOU TO USE TOOLS IN THIS EXACT ORDER:
 1. IF CLIENT IS UNKNOWN (clientId is null) → EXECUTE createClient IMMEDIATELY with info from conversation and if not found then ask for what you need
@@ -1249,11 +1260,25 @@ IMPORTANT TIME INFORMATION:
       }
     }
 
+    // Add special instructions for unknown clients
+    const unknownClientInfo = !toolParams.clientId || toolParams.clientId === null ? 
+    `
+⚠️⚠️ THIS IS AN UNKNOWN CLIENT ⚠️⚠️
+- Creating this client in our system is TOP PRIORITY before any other actions
+- You MUST use the createClient tool IMMEDIATELY with the client's name and phone
+- Name can be extracted from previous messages or asked for
+- SEQUENCE IS CRITICAL: createClient → THEN other tools like checkAvailability or createMeeting
+- DO NOT attempt to check availability or book appointments until client record exists
+
+` : '';
+
     return `
 Previous tool execution: ${toolName}
 Tool parameters: ${JSON.stringify(toolParams, null, 2)}
 Tool result: ${JSON.stringify(toolResult, null, 2)}
 Tool success: ${!isError}
+
+${unknownClientInfo}
 
 COMPLETE CONVERSATION HISTORY (most recent last):
 ${fullMessageHistory}
@@ -1549,7 +1574,7 @@ OR
                   tool: 'createClient',
                   parameters: {
                     companyId: company.id,
-                    name: context.clientName || 'Customer',
+                    name: context.clientName,
                     phone: context.fromNumber || (context as any).fromNumber
                   }
                 };
@@ -1562,7 +1587,7 @@ OR
                 tool: 'createClient',
                 parameters: {
                   companyId: company.id,
-                  name: context.clientName || 'Customer',
+                  name: context.clientName,
                   phone: context.fromNumber || (context as any).fromNumber
                 }
               };
@@ -1773,7 +1798,10 @@ OR
       // Add explicit instructions to evaluate whether to continue or respond
       const enhancedFeedbackPrompt = `${toolFeedbackPrompt}
 
+${context.clientId === null ? "⚠️⚠️ CLIENT DOES NOT EXIST YET - YOU MUST CREATE THE CLIENT FIRST ⚠️⚠️\n" : ""}
+
 CHAIN OF THOUGHT DECISION:
+${context.clientId === null ? "0. BEFORE ANYTHING ELSE: Have you created the client yet? If not, you MUST do this first!\n   - Unknown clients REQUIRE createClient before any other tool\n   - Extract name from history or ask for it\n   - createClient tool is MANDATORY before proceeding\n" : ""}
 1. BEFORE CONTINUING: Did the client already mention a specific day and time for an appointment?
    - If so, use EXACTLY that day and time, not the current time
    - The conversation history is ordered with MOST RECENT messages LAST
@@ -1799,6 +1827,7 @@ IMPORTANT REMINDERS:
 - 2 PM means 2 PM, not any other time
 - Check the ENTIRE message history for time/date references
 - NEVER run createMeeting without checking availability first
+${context.clientId === null ? "- FOR UNKNOWN CLIENTS: You MUST create the client record before ANY other action\n- If client ID is missing, createClient MUST be your next tool call" : ""}
 
 ANALYZE THE ENTIRE CONVERSATION HISTORY AND TOOL RESULTS CAREFULLY.
 `;
