@@ -17,6 +17,7 @@ import Animated, {
   withSequence,
   Easing,
   withRepeat,
+  interpolate,
 } from 'react-native-reanimated';
 import { MessageSquareText } from 'lucide-react-native';
 
@@ -233,6 +234,88 @@ const CarouselItem = ({
   );
 };
 
+// Indicator progress component
+interface ProgressIndicatorProps {
+  isActive: boolean;
+  index: number;
+  activeIndex: number;
+  previousIndex: number;
+  totalSlides: number;
+  autoSlideInterval: number;
+  onPress: () => void;
+}
+
+const ProgressIndicator: React.FC<ProgressIndicatorProps> = ({
+  isActive,
+  index,
+  activeIndex,
+  previousIndex,
+  totalSlides,
+  autoSlideInterval,
+  onPress,
+}) => {
+  const progressWidth = useSharedValue(0);
+
+  // Reset and start the progress animation when a slide becomes active
+  useEffect(() => {
+    // Handle the specific case when going from last slide to first slide
+    const isLastToFirstTransition =
+      activeIndex === 0 && previousIndex === totalSlides - 1;
+
+    if (isActive) {
+      // Reset progress
+      progressWidth.value = 0;
+
+      // Slight delay to ensure animation timing looks natural
+      setTimeout(() => {
+        // Start the progress animation over the autoSlideInterval duration
+        progressWidth.value = withTiming(1, {
+          duration: autoSlideInterval - 50, // Slightly shorter than interval for visual smoothness
+          easing: Easing.linear,
+        });
+      }, 10);
+    } else if (isLastToFirstTransition) {
+      // When going from last to first slide
+      if (index === totalSlides - 1) {
+        // The last indicator should reset
+        progressWidth.value = withTiming(0, { duration: 300 });
+      } else if (index < activeIndex) {
+        // Indicators before current should be filled
+        progressWidth.value = withTiming(1, { duration: 300 });
+      } else {
+        // All other indicators should be empty
+        progressWidth.value = withTiming(0, { duration: 300 });
+      }
+    } else if (index < activeIndex) {
+      // If this indicator is before the active one, it should be filled
+      progressWidth.value = withTiming(1, { duration: 300 });
+    } else {
+      // Reset progress for future slides
+      progressWidth.value = withTiming(0, { duration: 300 });
+    }
+  }, [isActive, activeIndex, previousIndex, index, totalSlides]);
+
+  // Style for the progress fill
+  const progressStyle = useAnimatedStyle(() => {
+    return {
+      width: `${progressWidth.value * 100}%`,
+      height: '100%',
+      backgroundColor: 'white',
+      borderRadius: 2,
+    };
+  });
+
+  return (
+    <TouchableOpacity
+      style={[styles.indicator, isActive && styles.activeIndicator]}
+      onPress={onPress}
+      activeOpacity={0.7}
+    >
+      <Animated.View style={progressStyle} />
+    </TouchableOpacity>
+  );
+};
+
 // Define component props
 interface AnimatedOnboardingCarouselProps {
   items: AnimatedCarouselItemType[];
@@ -244,12 +327,16 @@ export const AnimatedOnboardingCarousel: React.FC<
   AnimatedOnboardingCarouselProps
 > = ({ items, autoSlideInterval = 5000, onCompleted }) => {
   const [activeIndex, setActiveIndex] = useState(0);
+  const [previousIndex, setPreviousIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const animationCompleted = useRef(false);
 
   // Function to move to a specific slide
   const goToSlide = (index: number) => {
+    // Keep track of the previous index for slide transitions
+    setPreviousIndex(activeIndex);
+
     if (flatListRef.current) {
       flatListRef.current.scrollToOffset({
         offset: index * width,
@@ -279,7 +366,15 @@ export const AnimatedOnboardingCarousel: React.FC<
 
   // Setup auto-sliding
   useEffect(() => {
+    // Clear existing timer if any
+    if (timerRef.current) {
+      clearInterval(timerRef.current);
+    }
+
+    // Set a new timer for auto-sliding
     timerRef.current = setInterval(autoSlide, autoSlideInterval);
+
+    // Clean up on unmount
     return () => {
       if (timerRef.current) {
         clearInterval(timerRef.current);
@@ -332,6 +427,8 @@ export const AnimatedOnboardingCarousel: React.FC<
             event.nativeEvent.contentOffset.x / width
           );
           setActiveIndex(slideIndex);
+
+          // Reset the auto-slide timer whenever the user manually changes slides
           if (timerRef.current) {
             clearInterval(timerRef.current);
             timerRef.current = setInterval(autoSlide, autoSlideInterval);
@@ -348,14 +445,15 @@ export const AnimatedOnboardingCarousel: React.FC<
 
       <View style={styles.indicatorContainer}>
         {items.map((_, index) => (
-          <TouchableOpacity
-            key={index}
-            style={[
-              styles.indicator,
-              index === activeIndex ? styles.activeIndicator : {},
-            ]}
+          <ProgressIndicator
+            key={`indicator-${index}`}
+            isActive={index === activeIndex}
+            index={index}
+            activeIndex={activeIndex}
+            previousIndex={previousIndex}
+            totalSlides={items.length}
+            autoSlideInterval={autoSlideInterval}
             onPress={() => goToSlide(index)}
-            activeOpacity={0.7}
           />
         ))}
       </View>
@@ -419,22 +517,26 @@ const styles = StyleSheet.create({
   },
   indicatorContainer: {
     flexDirection: 'row',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     position: 'absolute',
     bottom: 200,
+    left: 30,
+    right: 30,
+    width: width - 60, // Full screen width minus padding
     alignSelf: 'center',
-    zIndex: 10,
+    zIndex: 50,
   },
   indicator: {
-    height: 8,
-    width: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.4)',
-    marginHorizontal: 4,
+    height: 4, // Very skinny
+    width: '18%', // A reasonable percentage that works for 5 items with margins
+    marginHorizontal: 3,
+    borderRadius: 2,
+    backgroundColor: 'rgba(255, 255, 255, 0.35)',
+    overflow: 'hidden',
+    position: 'relative',
   },
   activeIndicator: {
-    backgroundColor: 'white',
-    width: 16, // Make active dot wider
+    backgroundColor: 'rgba(255, 255, 255, 0.5)',
   },
   logoContainer: {
     flexDirection: 'row',

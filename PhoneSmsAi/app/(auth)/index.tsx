@@ -234,7 +234,8 @@ const styles = StyleSheet.create({
     right: 0,
     paddingHorizontal: 20,
     alignItems: 'center',
-    zIndex: 50,
+    zIndex: 40,
+    backgroundColor: 'transparent',
   },
   signUpButton: {
     width: '100%',
