@@ -181,39 +181,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  // Handle Apple sign-in
-  const handleAppleSignIn = async () => {
-    try {
-      setLoading(true);
-      
-      const result = await signInWithOAuth('apple');
-      
-      if (result.error) {
-        throw new Error(result.error.message);
-      }
-      
-      if (!result.url) {
-        throw new Error('No authentication URL returned');
-      }
-      
-      // For mobile, we need to open the URL in a browser
-      if (Platform.OS !== 'web') {
-        const browserResult = await WebBrowser.openAuthSessionAsync(
-          result.url, 
-          'smsai://auth/callback'
-        );
-        
-        if (browserResult.type === 'success') {
-          handleClose();
-        }
-      }
-    } catch (err: unknown) {
-      console.error('Apple sign-in error:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   // Modify the email auth handler with a smooth transition animation
   const handleEmailAuth = async () => {
     // First slide the modal down with a smooth animation
@@ -326,25 +293,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                         {type === 'login' ? 'Continue with Facebook' : 'Sign Up with Facebook'}
                       </Text>
                     </TouchableOpacity>
-
-                    {Platform.OS === 'ios' && (
-                      <TouchableOpacity 
-                        key={`apple-${type}`}
-                        style={[
-                          styles.providerButton,
-                          loading && styles.providerButtonDisabled
-                        ]}
-                        onPress={handleAppleSignIn}
-                        disabled={loading}
-                      >
-                        <View style={styles.providerIconContainer}>
-                          <AntDesign name="apple1" size={24} color="#000" />
-                        </View>
-                        <Text style={styles.providerButtonText}>
-                          {type === 'login' ? 'Continue with Apple' : 'Sign Up with Apple'}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
 
                     <TouchableOpacity 
                       key={`email-${type}`}
