@@ -87,6 +87,13 @@ export default function CompanySettingsScreen() {
             right={props => <List.Icon {...props} icon="chevron-right" color={appColors.primary} />}
             onPress={() => router.push('/settings/service-areas')}
           />
+          <List.Item
+            title="Scheduling Providers"
+            description="Integrate with external scheduling APIs"
+            left={props => <List.Icon {...props} icon="calendar-sync" color={appColors.primary} />}
+            right={props => <List.Icon {...props} icon="chevron-right" color={appColors.primary} />}
+            onPress={() => router.push('/settings/scheduling')}
+          />
         </List.Section>
 
         <Divider />

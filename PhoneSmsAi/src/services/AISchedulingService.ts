@@ -1,5 +1,9 @@
 import { supabase } from '../../lib/supabase';
 import { parseISO, format, addDays, isAfter, isBefore, isValid, parse, setHours, setMinutes } from 'date-fns';
+import { 
+  SchedulingAdapterService, 
+  SchedulingParams
+} from './SchedulingAdapterService';
 
 // Types
 interface SchedulingRequest {
@@ -357,172 +361,133 @@ export class AISchedulingService {
    */
   static async checkAvailability(request: SchedulingRequest): Promise<AvailabilityResult> {
     try {
+      // Get company ID for the client
       const companyId = await this.getCompanyIdForClient(request.clientId);
       
       if (!companyId) {
         return {
           available: false,
-          message: "Couldn't find company information for this client."
+          message: "Client not found or not associated with a company."
         };
       }
       
-      // Determine date range for availability check
-      const startDate = request.desiredDate 
-        ? this.parseDesiredDate(request.desiredDate) 
-        : new Date(); // Today
-        
-      if (!startDate) {
-        return {
-          available: false,
-          message: "Couldn't understand the requested date. Please provide a specific date or say 'tomorrow', 'next Monday', etc."
-        };
+      // Parse desired date and time
+      const parsedDate = this.parseDesiredDate(request.desiredDate);
+      const parsedTime = this.parseDesiredTime(request.desiredTime);
+      
+      // Default to now + 24 hours if no date/time provided
+      const now = new Date();
+      const defaultDate = addDays(now, 1);
+      const startDate = parsedDate || defaultDate;
+      
+      // Set time on the date if provided
+      let startTime: Date;
+      if (parsedTime) {
+        startTime = new Date(startDate);
+        startTime.setHours(parsedTime.hours, parsedTime.minutes, 0, 0);
+      } else {
+        // Default time is 9:00 AM on the target date
+        startTime = new Date(startDate);
+        startTime.setHours(9, 0, 0, 0);
       }
       
-      // End date for availability search (7 days from start date if not specified)
-      const endDate = addDays(startDate, 7);
-      
-      // Get default meeting duration if not specified
-      let meetingDuration = request.duration || 30;
-      
-      // If a specific time is requested, get hours and minutes
-      const requestedTime = request.desiredTime 
-        ? this.parseDesiredTime(request.desiredTime) 
-        : null;
-        
-      // Get available time slots
-      const availableSlots = await this.getAvailableTimeSlots(
-        companyId,
-        startDate,
-        endDate,
-        meetingDuration
-      );
-      
-      if (availableSlots.length === 0) {
-        return {
-          available: false,
-          message: `No available time slots found from ${format(startDate, 'EEEE, MMMM d')} to ${format(endDate, 'EEEE, MMMM d')} for a ${meetingDuration}-minute meeting.`
-        };
-      }
-      
-      // If specific time requested, filter slots to match requested time
-      let filteredSlots = availableSlots;
-      
-      if (requestedTime) {
-        const { hours, minutes } = requestedTime;
-        
-        // Allow for a 2-hour window around the requested time
-        const earliestTime = new Date();
-        earliestTime.setHours(hours - 1, minutes, 0, 0);
-        
-        const latestTime = new Date();
-        latestTime.setHours(hours + 1, minutes, 0, 0);
-        
-        filteredSlots = availableSlots.filter(slot => {
-          const slotHours = slot.startTime.getHours();
-          const slotMinutes = slot.startTime.getMinutes();
-          
-          const slotTime = new Date();
-          slotTime.setHours(slotHours, slotMinutes, 0, 0);
-          
-          return slotTime >= earliestTime && slotTime <= latestTime;
-        });
-      }
-      
-      // Filter by specific date if requested
-      if (request.desiredDate) {
-        const specificDate = this.parseDesiredDate(request.desiredDate);
-        
-        if (specificDate) {
-          filteredSlots = filteredSlots.filter(slot => 
-            format(slot.date, 'yyyy-MM-dd') === format(specificDate, 'yyyy-MM-dd')
-          );
+      // Ensure we're not scheduling in the past
+      if (isBefore(startTime, now)) {
+        if (parsedTime) {
+          // If specific time was provided, try next day at same time
+          startTime = addDays(startTime, 1);
+        } else {
+          // Otherwise use a time in the future
+          startTime = addDays(now, 1);
+          startTime.setHours(9, 0, 0, 0);
         }
       }
       
-      // Sort slots by date and time
-      filteredSlots.sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
+      // Calculate end time based on duration
+      const duration = request.duration || 30; // Default to 30 minutes
+      const endTime = new Date(startTime.getTime() + duration * 60000);
       
-      // Limit to first 5 suggestions
-      const suggestedSlots = filteredSlots.slice(0, 5);
+      // Use the SchedulingAdapterService to check availability
+      const adapterResult = await SchedulingAdapterService.checkAvailability(
+        companyId,
+        startTime,
+        endTime,
+        duration
+      );
       
-      if (suggestedSlots.length === 0) {
-        // If no slots match the specific time, return original slots
-        return {
-          available: true,
-          suggestedSlots: availableSlots.slice(0, 5),
-          message: `No slots available at the requested time, but here are other available times.`
-        };
-      }
-      
+      // Convert adapter result to our result format
       return {
-        available: true,
-        suggestedSlots,
-        message: `Found ${suggestedSlots.length} available time slot(s) matching your request.`
+        available: adapterResult.available,
+        message: adapterResult.message,
+        suggestedSlots: adapterResult.suggestedSlots ? 
+          adapterResult.suggestedSlots.map(slot => ({
+            date: new Date(slot.startTime),
+            startTime: slot.startTime,
+            endTime: slot.endTime
+          })) : undefined
       };
     } catch (error) {
       console.error('Error in checkAvailability:', error);
       return {
         available: false,
-        message: "An error occurred while checking availability. Please try again later."
+        message: "An error occurred while checking availability."
       };
     }
   }
   
   /**
-   * Schedule a meeting through the AI assistant
+   * Schedule a meeting
    */
   static async scheduleMeeting(
     request: SchedulingRequest,
     chosenSlot: TimeSlot
   ): Promise<SchedulingResult> {
     try {
-      // Check if client can schedule via AI
-      const canSchedule = await this.canClientScheduleViaAI(request.clientId);
-      
-      if (!canSchedule) {
-        return {
-          success: false,
-          message: "This client is not authorized to schedule meetings through the AI assistant."
-        };
-      }
-      
+      // Get company ID for the client
       const companyId = await this.getCompanyIdForClient(request.clientId);
       
       if (!companyId) {
         return {
           success: false,
-          message: "Couldn't find company information for this client."
+          message: "Client not found or not associated with a company."
         };
       }
       
-      // Get default meeting type
-      const { data: meetingTypes, error: typesError } = await supabase
+      // Get meeting type that closest matches the requested duration
+      const duration = request.duration || 30; // Default to 30 minutes
+      
+      const { data: meetingTypes, error: typeError } = await supabase
         .from('meeting_types')
         .select('*')
-        .eq('company_id', companyId)
-        .order('duration', { ascending: true });
+        .eq('company_id', companyId);
         
-      if (typesError) {
-        console.error('Error fetching meeting types:', typesError);
+      if (typeError) {
+        console.error('Error fetching meeting types:', typeError);
         return {
           success: false,
           message: "Failed to retrieve meeting types."
         };
       }
       
-      // Find closest meeting type by duration
-      const meetingDuration = request.duration || 30;
-      const defaultType = meetingTypes.find(type => type.is_default);
+      // Find meeting type with closest duration
       const closestType = meetingTypes.reduce((prev, curr) => {
-        return Math.abs(curr.duration - meetingDuration) < Math.abs(prev.duration - meetingDuration)
-          ? curr
-          : prev;
-      }, defaultType || meetingTypes[0]);
+        const prevDiff = Math.abs((prev.duration || 30) - duration);
+        const currDiff = Math.abs((curr.duration || 30) - duration);
+        return currDiff < prevDiff ? curr : prev;
+      }, meetingTypes[0] || { id: null, duration: 30 });
       
-      // Get client name for meeting title
+      if (!closestType.id) {
+        console.error('No meeting types found for company:', companyId);
+        return {
+          success: false,
+          message: "No meeting types configured."
+        };
+      }
+      
+      // Get client info
       const { data: clientData, error: clientError } = await supabase
         .from('clients')
-        .select('name')
+        .select('name, email, phone')
         .eq('id', request.clientId)
         .single();
         
@@ -539,49 +504,35 @@ export class AISchedulingService {
         ? `Meeting with ${clientData.name}: ${request.purpose}`
         : `Meeting with ${clientData.name}`;
         
-      // Create the meeting
-      const { data: meetingData, error: meetingError } = await supabase
-        .from('meetings')
-        .insert({
-          company_id: companyId,
-          client_id: request.clientId,
-          meeting_type_id: closestType.id,
-          title: meetingTitle,
-          description: request.purpose,
-          meeting_time: chosenSlot.startTime.toISOString(),
-          duration: closestType.duration,
-          is_virtual: request.isVirtual !== undefined ? request.isVirtual : true,
-          meeting_link: request.isVirtual !== false ? 'To be provided' : null,
-          status: 'scheduled',
-          created_by: 'ai'
-        })
-        .select()
-        .single();
-        
-      if (meetingError) {
-        console.error('Error creating meeting:', meetingError);
-        return {
-          success: false,
-          message: "Failed to create the meeting. Please try again later."
-        };
-      }
+      // Use the SchedulingAdapterService to schedule the meeting
+      const adapterResult = await SchedulingAdapterService.scheduleMeeting({
+        clientId: request.clientId,
+        clientName: clientData.name,
+        clientEmail: clientData.email,
+        clientPhone: clientData.phone,
+        companyId: companyId,
+        meetingTypeId: closestType.id,
+        startTime: chosenSlot.startTime,
+        duration: closestType.duration,
+        title: meetingTitle,
+        description: request.purpose,
+        isVirtual: request.isVirtual !== undefined ? request.isVirtual : true,
+        location: request.isVirtual === false ? 'On-site' : undefined
+      });
       
-      // Format nice response
-      const meetingDate = format(new Date(meetingData.meeting_time), 'EEEE, MMMM d, yyyy');
-      const meetingTime = format(new Date(meetingData.meeting_time), 'h:mm a');
-      
+      // Convert adapter result to our result format
       return {
-        success: true,
-        meetingId: meetingData.id,
-        meetingTime: meetingData.meeting_time,
-        meetingDuration: meetingData.duration,
-        message: `Meeting scheduled for ${meetingDate} at ${meetingTime} (${meetingData.duration} minutes).`
+        success: adapterResult.success,
+        meetingId: adapterResult.meetingId,
+        meetingTime: adapterResult.meetingTime,
+        meetingDuration: adapterResult.meetingDuration,
+        message: adapterResult.message
       };
     } catch (error) {
       console.error('Error in scheduleMeeting:', error);
       return {
         success: false,
-        message: "An error occurred while scheduling the meeting. Please try again later."
+        message: "An error occurred while scheduling the meeting."
       };
     }
   }
