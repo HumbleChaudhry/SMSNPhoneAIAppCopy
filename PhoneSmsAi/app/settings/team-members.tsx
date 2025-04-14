@@ -1,0 +1,891 @@
+import React, { useState, useEffect } from 'react';
+import { View, StyleSheet, ScrollView, Alert, FlatList } from 'react-native';
+import { Text, Button, List, Surface, IconButton, Portal, Modal, TextInput, Menu, Divider, Avatar, Chip, useTheme } from 'react-native-paper';
+import { useRouter } from 'expo-router';
+import { supabase } from '../../lib/supabase';
+import { useCompanyStore } from '../../src/stores/CompanyStore';
+import { useAuth } from '../../contexts/AuthContext';
+import { appColors } from '../../src/theme';
+
+// Define roles with their permissions
+type RoleType = 'owner' | 'admin' | 'manager' | 'member';
+
+type RoleInfo = {
+  label: string;
+  canInvite: boolean;
+  canManageRoles: boolean;
+  canDeleteCompany: boolean;
+  description: string;
+};
+
+const ROLES: Record<RoleType, RoleInfo> = {
+  owner: {
+    label: 'Owner',
+    canInvite: true,
+    canManageRoles: true,
+    canDeleteCompany: true,
+    description: 'Full access to all features and company settings'
+  },
+  admin: {
+    label: 'Admin',
+    canInvite: true,
+    canManageRoles: true,
+    canDeleteCompany: false,
+    description: 'Can manage team members and access most settings'
+  },
+  manager: {
+    label: 'Manager',
+    canInvite: true,
+    canManageRoles: false,
+    canDeleteCompany: false,
+    description: 'Can invite members and manage daily operations'
+  },
+  member: {
+    label: 'Member',
+    canInvite: false,
+    canManageRoles: false,
+    canDeleteCompany: false,
+    description: 'Basic access to messaging and clients'
+  }
+};
+
+interface TeamMember {
+  id: string;
+  user_id: string;
+  company_id: string;
+  role: string;
+  user_email?: string;
+  user_name?: string;
+  created_at: string;
+  auth_users?: {
+    email: string;
+  } | null;
+}
+
+interface Invitation {
+  id: string;
+  email: string;
+  company_id: string;
+  status: string;
+  role: string;
+  created_at: string;
+  expires_at: string;
+  invitation_link?: string;
+}
+
+export default function TeamMembersScreen() {
+  const router = useRouter();
+  const theme = useTheme();
+  const { company } = useCompanyStore();
+  const { user } = useAuth();
+  
+  const [members, setMembers] = useState<TeamMember[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [currentUserRole, setCurrentUserRole] = useState<RoleType>('member');
+  const [loading, setLoading] = useState(true);
+  const [inviteModalVisible, setInviteModalVisible] = useState(false);
+  const [roleModalVisible, setRoleModalVisible] = useState(false);
+  const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
+  
+  // Form data for invitations
+  const [inviteForm, setInviteForm] = useState({
+    email: '',
+    name: '',
+    role: 'member' as RoleType,
+  });
+
+  // State for role selection menu
+  const [roleMenuVisible, setRoleMenuVisible] = useState(false);
+  const [roleEditMenuVisible, setRoleEditMenuVisible] = useState(false);
+  const [selectedNewRole, setSelectedNewRole] = useState<RoleType>('member');
+
+  useEffect(() => {
+    if (company) {
+      fetchTeamMembers();
+      fetchInvitations();
+    }
+  }, [company]);
+
+  const fetchTeamMembers = async () => {
+    if (!company) return;
+    
+    try {
+      setLoading(true);
+      
+      // Fetch team members without the join first
+      const { data, error } = await supabase
+        .from('company_members')
+        .select(`
+          id,
+          user_id,
+          company_id,
+          role,
+          created_at
+        `)
+        .eq('company_id', company.id);
+      
+      if (error) throw error;
+      
+      // Get user emails in a separate query
+      const userIds = data.map(member => member.user_id);
+      
+      // Only try to get auth users if we have members
+      let userEmails: Record<string, string> = {};
+      if (userIds.length > 0) {
+        try {
+          // First try to get the user's profile from the profiles table
+          const { data: profileData, error: profileError } = await supabase
+            .from('profiles')
+            .select('id, email')
+            .in('id', userIds);
+          
+          if (!profileError && profileData && profileData.length > 0) {
+            // Create a map of user_id to email from profiles
+            profileData.forEach(profile => {
+              if (profile.id && profile.email) {
+                userEmails[profile.id] = profile.email;
+              }
+            });
+          }
+          
+          // For any missing emails, use fallbacks
+          for (const memberId of userIds) {
+            if (!userEmails[memberId]) {
+              // Set all remaining members to use placeholder emails
+              userEmails[memberId] = memberId === user?.id ? 
+                (user?.email || `owner@example.com`) : 
+                `user_${memberId.substring(0, 4)}@example.com`;
+            }
+          }
+        } catch (error) {
+          console.error('Error handling user emails:', error);
+          
+          // Fallback to at least show the current user's email
+          if (user?.id && user?.email) {
+            userEmails[user.id] = user.email;
+          }
+        }
+      }
+      
+      // Transform the data to include user information
+      const transformedMembers = data.map(member => {
+        return {
+          ...member,
+          user_email: userEmails[member.user_id] || undefined,
+        };
+      });
+      
+      setMembers(transformedMembers as TeamMember[]);
+      
+      // Set the current user's role
+      const currentMember = transformedMembers.find(m => m.user_id === user?.id);
+      if (currentMember) {
+        setCurrentUserRole(currentMember.role as RoleType);
+      }
+    } catch (error) {
+      console.error('Error fetching team members:', error);
+      Alert.alert('Error', 'Failed to load team members');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchInvitations = async () => {
+    if (!company) return;
+    
+    try {
+      const { data, error } = await supabase
+        .from('company_invitations')
+        .select('*')
+        .eq('company_id', company.id)
+        .eq('status', 'pending');
+      
+      if (error) throw error;
+      
+      // Get invitation links for each invitation
+      const invitationsWithLinks = await Promise.all((data || []).map(async (invitation) => {
+        try {
+          // Generate an invitation link using the function
+          const { data: linkData, error: linkError } = await supabase
+            .rpc('generate_invitation_link', { invitation_id: invitation.id });
+          
+          if (linkError) {
+            console.error('Error generating invitation link:', linkError);
+            return invitation;
+          }
+          
+          return {
+            ...invitation,
+            invitation_link: linkData ? `${window.location.origin}/${linkData}` : undefined
+          };
+        } catch (linkErr) {
+          console.error('Error processing invitation link:', linkErr);
+          return invitation;
+        }
+      }));
+      
+      setInvitations(invitationsWithLinks);
+    } catch (error) {
+      console.error('Error fetching invitations:', error);
+    }
+  };
+
+  const sendInvitation = async () => {
+    if (!company || !user) return;
+    
+    if (!inviteForm.email.trim()) {
+      Alert.alert('Error', 'Email is required');
+      return;
+    }
+    
+    try {
+      setLoading(true);
+      
+      // Create the invitation
+      const { data, error } = await supabase
+        .from('company_invitations')
+        .insert({
+          company_id: company.id,
+          inviter_id: user.id,
+          email: inviteForm.email.trim(),
+          name: inviteForm.name.trim() || null,
+          role: inviteForm.role,
+          status: 'pending',
+        })
+        .select()
+        .single();
+      
+      if (error) throw error;
+      
+      // Generate invitation link
+      if (data) {
+        const { data: linkData, error: linkError } = await supabase
+          .rpc('generate_invitation_link', { invitation_id: data.id });
+        
+        if (linkError) {
+          console.error('Error generating invitation link:', linkError);
+        } else if (linkData) {
+          // Share invitation link
+          const inviteLink = `${window.location.origin}/${linkData}`;
+          
+          // Show success alert with the invitation link
+          Alert.alert(
+            'Invitation Sent',
+            `An invitation has been sent to ${inviteForm.email}.\n\nShare this link manually if needed:\n${inviteLink}`,
+            [
+              { 
+                text: 'Copy Link', 
+                onPress: () => {
+                  try {
+                    // Copy to clipboard functionality
+                    if (navigator.clipboard) {
+                      navigator.clipboard.writeText(inviteLink);
+                    }
+                  } catch (err) {
+                    console.error('Failed to copy: ', err);
+                  }
+                } 
+              },
+              { text: 'OK' }
+            ]
+          );
+        }
+      }
+      
+      // Refresh invitations list
+      fetchInvitations();
+      
+      // Reset form
+      setInviteForm({
+        email: '',
+        name: '',
+        role: 'member',
+      });
+      
+      setInviteModalVisible(false);
+    } catch (error) {
+      console.error('Error sending invitation:', error);
+      Alert.alert('Error', 'Failed to send invitation');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const cancelInvitation = async (invitationId: string) => {
+    try {
+      setLoading(true);
+      
+      const { error } = await supabase
+        .from('company_invitations')
+        .update({ status: 'cancelled' })
+        .eq('id', invitationId);
+      
+      if (error) throw error;
+      
+      // Refresh invitations list
+      fetchInvitations();
+      
+      Alert.alert('Success', 'Invitation cancelled');
+    } catch (error) {
+      console.error('Error cancelling invitation:', error);
+      Alert.alert('Error', 'Failed to cancel invitation');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const updateMemberRole = async () => {
+    if (!selectedMember || !company) return;
+    
+    try {
+      setLoading(true);
+      
+      // Check if trying to change the only owner
+      if (selectedMember.role === 'owner') {
+        const ownersCount = members.filter(m => m.role === 'owner').length;
+        if (ownersCount <= 1 && selectedNewRole !== 'owner') {
+          Alert.alert('Error', 'Cannot change the role of the only owner');
+          return;
+        }
+      }
+      
+      const { error } = await supabase
+        .from('company_members')
+        .update({ role: selectedNewRole })
+        .eq('id', selectedMember.id);
+      
+      if (error) throw error;
+      
+      // Refresh members list
+      fetchTeamMembers();
+      
+      setRoleModalVisible(false);
+      Alert.alert('Success', 'Member role updated');
+    } catch (error) {
+      console.error('Error updating member role:', error);
+      Alert.alert('Error', 'Failed to update member role');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const removeMember = async (memberId: string, memberRole: string) => {
+    // Check if trying to remove the only owner
+    if (memberRole === 'owner') {
+      const ownersCount = members.filter(m => m.role === 'owner').length;
+      if (ownersCount <= 1) {
+        Alert.alert('Error', 'Cannot remove the only owner');
+        return;
+      }
+    }
+    
+    try {
+      Alert.alert(
+        'Confirm Removal',
+        'Are you sure you want to remove this team member?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Remove',
+            style: 'destructive',
+            onPress: async () => {
+              setLoading(true);
+              
+              const { error } = await supabase
+                .from('company_members')
+                .delete()
+                .eq('id', memberId);
+              
+              if (error) throw error;
+              
+              // Refresh members list
+              fetchTeamMembers();
+              
+              Alert.alert('Success', 'Team member removed');
+              setLoading(false);
+            }
+          }
+        ]
+      );
+    } catch (error) {
+      console.error('Error removing member:', error);
+      Alert.alert('Error', 'Failed to remove team member');
+      setLoading(false);
+    }
+  };
+
+  // Determine if current user can manage roles
+  const canManageRoles = ['owner', 'admin'].includes(currentUserRole);
+  
+  // Determine if current user can invite members
+  const canInvite = ['owner', 'admin', 'manager'].includes(currentUserRole);
+
+  const copyInviteLink = (link: string) => {
+    try {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(link);
+        Alert.alert('Success', 'Invitation link copied to clipboard');
+      } else {
+        Alert.alert('Error', 'Unable to copy link to clipboard');
+      }
+    } catch (err) {
+      console.error('Failed to copy:', err);
+      Alert.alert('Error', 'Failed to copy link to clipboard');
+    }
+  };
+
+  const renderMemberItem = ({ item }: { item: TeamMember }) => (
+    <Surface style={styles.memberCard} elevation={1}>
+      <View style={styles.memberCardContent}>
+        <View style={styles.memberInfo}>
+          <Avatar.Text 
+            size={40} 
+            label={item.user_email ? item.user_email.substring(0, 2).toUpperCase() : '??'} 
+            style={{ backgroundColor: appColors.primary }}
+          />
+          <View style={styles.memberDetails}>
+            <Text variant="titleMedium">{item.user_email}</Text>
+            <Chip 
+              style={{ 
+                backgroundColor: 
+                  item.role === 'owner' ? '#FFCDD2' : 
+                  item.role === 'admin' ? '#BBDEFB' : 
+                  item.role === 'manager' ? '#C8E6C9' : '#E0E0E0'
+              }}
+              textStyle={{ color: '#333' }}
+            >
+              {item.role in ROLES ? ROLES[item.role as RoleType].label : item.role}
+            </Chip>
+          </View>
+        </View>
+        
+        {canManageRoles && user?.id !== item.user_id && (
+          <View style={styles.memberActions}>
+            <IconButton
+              icon="pencil"
+              size={20}
+              onPress={() => {
+                setSelectedMember(item);
+                setSelectedNewRole(item.role as RoleType);
+                setRoleModalVisible(true);
+              }}
+            />
+            <IconButton
+              icon="delete"
+              size={20}
+              iconColor="#D32F2F"
+              onPress={() => removeMember(item.id, item.role)}
+            />
+          </View>
+        )}
+      </View>
+    </Surface>
+  );
+
+  const renderInvitationItem = ({ item }: { item: Invitation }) => (
+    <Surface style={styles.inviteCard} elevation={1}>
+      <View style={styles.inviteCardContent}>
+        <View style={styles.inviteInfo}>
+          <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
+          <View style={styles.inviteDetails}>
+            <Text variant="titleMedium">{item.email}</Text>
+            <View style={styles.inviteStatusRow}>
+              <Chip 
+                style={{ backgroundColor: '#E1BEE7' }}
+                textStyle={{ color: '#333' }}
+              >
+                {item.role in ROLES ? ROLES[item.role as RoleType].label : item.role}
+              </Chip>
+              <Text variant="bodySmall" style={{ marginLeft: 8, color: '#757575' }}>
+                Pending
+              </Text>
+            </View>
+          </View>
+        </View>
+        
+        <View style={styles.inviteActions}>
+          {item.invitation_link && (
+            <IconButton
+              icon="content-copy"
+              size={20}
+              iconColor="#1976D2"
+              onPress={() => copyInviteLink(item.invitation_link!)}
+            />
+          )}
+          <IconButton
+            icon="close"
+            size={20}
+            iconColor="#D32F2F"
+            onPress={() => cancelInvitation(item.id)}
+          />
+        </View>
+      </View>
+    </Surface>
+  );
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <IconButton 
+          icon="arrow-left" 
+          onPress={() => router.back()}
+          iconColor="#8F0B0B"
+        />
+        <Text variant="headlineMedium">Team Members</Text>
+      </View>
+      
+      <ScrollView style={styles.content}>
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text variant="titleLarge">Members</Text>
+            {canInvite && (
+              <Button 
+                mode="contained" 
+                onPress={() => setInviteModalVisible(true)}
+                icon="account-plus"
+                style={{ backgroundColor: appColors.primary }}
+              >
+                Invite
+              </Button>
+            )}
+          </View>
+          
+          <FlatList
+            data={members}
+            renderItem={renderMemberItem}
+            keyExtractor={item => item.id}
+            scrollEnabled={false}
+            ListEmptyComponent={() => (
+              <Text style={styles.emptyText}>No team members found</Text>
+            )}
+          />
+        </View>
+        
+        {invitations.length > 0 && (
+          <View style={styles.section}>
+            <Text variant="titleLarge">Pending Invitations</Text>
+            
+            <FlatList
+              data={invitations}
+              renderItem={renderInvitationItem}
+              keyExtractor={item => item.id}
+              scrollEnabled={false}
+              ListEmptyComponent={() => (
+                <Text style={styles.emptyText}>No pending invitations</Text>
+              )}
+            />
+          </View>
+        )}
+        
+        <View style={styles.rolesInfoSection}>
+          <Text variant="titleLarge">Role Permissions</Text>
+          <Divider style={{ marginVertical: 10 }} />
+          
+          {Object.entries(ROLES).map(([role, details]) => (
+            <Surface key={role} style={styles.roleCard} elevation={1}>
+              <View style={styles.roleHeader}>
+                <Text variant="titleMedium">{details.label}</Text>
+              </View>
+              <Divider />
+              <View style={styles.rolePermissions}>
+                <Text variant="bodyMedium">{details.description}</Text>
+                <View style={styles.permissionList}>
+                  <View style={styles.permissionItem}>
+                    <IconButton
+                      icon={details.canInvite ? "check-circle" : "close-circle"}
+                      size={16}
+                      iconColor={details.canInvite ? "#4CAF50" : "#F44336"}
+                    />
+                    <Text>Invite team members</Text>
+                  </View>
+                  <View style={styles.permissionItem}>
+                    <IconButton
+                      icon={details.canManageRoles ? "check-circle" : "close-circle"}
+                      size={16}
+                      iconColor={details.canManageRoles ? "#4CAF50" : "#F44336"}
+                    />
+                    <Text>Manage member roles</Text>
+                  </View>
+                  <View style={styles.permissionItem}>
+                    <IconButton
+                      icon={details.canDeleteCompany ? "check-circle" : "close-circle"}
+                      size={16}
+                      iconColor={details.canDeleteCompany ? "#4CAF50" : "#F44336"}
+                    />
+                    <Text>Delete company</Text>
+                  </View>
+                </View>
+              </View>
+            </Surface>
+          ))}
+        </View>
+      </ScrollView>
+      
+      {/* Invite Modal */}
+      <Portal>
+        <Modal
+          visible={inviteModalVisible}
+          onDismiss={() => setInviteModalVisible(false)}
+          contentContainerStyle={styles.modalContainer}
+        >
+          <Text variant="titleLarge" style={styles.modalTitle}>Invite Team Member</Text>
+          
+          <TextInput
+            label="Email"
+            value={inviteForm.email}
+            onChangeText={(text) => setInviteForm(prev => ({ ...prev, email: text }))}
+            style={styles.input}
+            mode="outlined"
+            keyboardType="email-address"
+            autoCapitalize="none"
+          />
+          
+          <TextInput
+            label="Name (optional)"
+            value={inviteForm.name}
+            onChangeText={(text) => setInviteForm(prev => ({ ...prev, name: text }))}
+            style={styles.input}
+            mode="outlined"
+          />
+          
+          <Menu
+            visible={roleMenuVisible}
+            onDismiss={() => setRoleMenuVisible(false)}
+            anchor={
+              <Button 
+                onPress={() => setRoleMenuVisible(true)} 
+                mode="outlined"
+                style={styles.roleButton}
+              >
+                Role: {ROLES[inviteForm.role].label}
+              </Button>
+            }
+          >
+            {Object.entries(ROLES).map(([key, value]) => (
+              <Menu.Item
+                key={key}
+                onPress={() => {
+                  setInviteForm(prev => ({ ...prev, role: key as RoleType }));
+                  setRoleMenuVisible(false);
+                }}
+                title={value.label}
+              />
+            ))}
+          </Menu>
+          
+          <View style={styles.modalActions}>
+            <Button 
+              onPress={() => setInviteModalVisible(false)} 
+              style={styles.modalButton}
+            >
+              Cancel
+            </Button>
+            <Button 
+              mode="contained" 
+              onPress={sendInvitation} 
+              loading={loading}
+              disabled={loading}
+              style={[styles.modalButton, { backgroundColor: appColors.primary }]}
+            >
+              Send Invitation
+            </Button>
+          </View>
+        </Modal>
+      </Portal>
+      
+      {/* Role Edit Modal */}
+      <Portal>
+        <Modal
+          visible={roleModalVisible}
+          onDismiss={() => setRoleModalVisible(false)}
+          contentContainerStyle={styles.modalContainer}
+        >
+          <Text variant="titleLarge" style={styles.modalTitle}>
+            Change Role
+          </Text>
+          
+          <Text variant="titleMedium" style={styles.modalSubtitle}>
+            {selectedMember?.user_email}
+          </Text>
+          
+          <Menu
+            visible={roleEditMenuVisible}
+            onDismiss={() => setRoleEditMenuVisible(false)}
+            anchor={
+              <Button 
+                onPress={() => setRoleEditMenuVisible(true)} 
+                mode="outlined"
+                style={styles.roleButton}
+              >
+                Role: {ROLES[selectedNewRole].label}
+              </Button>
+            }
+          >
+            {Object.entries(ROLES).map(([key, value]) => (
+              <Menu.Item
+                key={key}
+                onPress={() => {
+                  setSelectedNewRole(key as RoleType);
+                  setRoleEditMenuVisible(false);
+                }}
+                title={value.label}
+              />
+            ))}
+          </Menu>
+          
+          <View style={styles.modalActions}>
+            <Button 
+              onPress={() => setRoleModalVisible(false)} 
+              style={styles.modalButton}
+            >
+              Cancel
+            </Button>
+            <Button 
+              mode="contained" 
+              onPress={updateMemberRole} 
+              loading={loading}
+              disabled={loading}
+              style={[styles.modalButton, { backgroundColor: appColors.primary }]}
+            >
+              Update Role
+            </Button>
+          </View>
+        </Modal>
+      </Portal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#fff',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+    backgroundColor: '#fff',
+    elevation: 2,
+  },
+  content: {
+    flex: 1,
+    padding: 16,
+  },
+  section: {
+    marginBottom: 24,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  memberCard: {
+    marginBottom: 8,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  memberCardContent: {
+    padding: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  memberInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  memberDetails: {
+    marginLeft: 12,
+  },
+  memberActions: {
+    flexDirection: 'row',
+  },
+  inviteCard: {
+    marginBottom: 8,
+    borderRadius: 8,
+    overflow: 'hidden',
+    backgroundColor: '#F9F9F9',
+  },
+  inviteCardContent: {
+    padding: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  inviteInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  inviteDetails: {
+    marginLeft: 12,
+  },
+  inviteStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  emptyText: {
+    textAlign: 'center',
+    color: '#757575',
+    marginTop: 16,
+    marginBottom: 16,
+  },
+  modalContainer: {
+    backgroundColor: 'white',
+    padding: 20,
+    margin: 20,
+    borderRadius: 8,
+  },
+  modalTitle: {
+    marginBottom: 16,
+    textAlign: 'center',
+  },
+  modalSubtitle: {
+    marginBottom: 16,
+    textAlign: 'center',
+    color: '#757575',
+  },
+  input: {
+    marginBottom: 16,
+  },
+  roleButton: {
+    marginBottom: 24,
+    borderColor: '#8F0B0B',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  modalButton: {
+    flex: 1,
+    margin: 4,
+  },
+  rolesInfoSection: {
+    marginBottom: 24,
+  },
+  roleCard: {
+    marginBottom: 16,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  roleHeader: {
+    padding: 16,
+    backgroundColor: '#F5F5F5',
+  },
+  rolePermissions: {
+    padding: 16,
+  },
+  permissionList: {
+    marginTop: 8,
+  },
+  permissionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  inviteActions: {
+    flexDirection: 'row',
+  },
+}); 

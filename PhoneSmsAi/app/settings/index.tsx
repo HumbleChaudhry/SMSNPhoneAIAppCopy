@@ -60,6 +60,13 @@ export default function CompanySettingsScreen() {
             onPress={() => router.push('/settings/company-info')}
           />
           <List.Item
+            title="Team Members"
+            description="Manage team members and roles"
+            left={props => <List.Icon {...props} icon="account-group" color={appColors.primary} />}
+            right={props => <List.Icon {...props} icon="chevron-right" color={appColors.primary} />}
+            onPress={() => router.push('/settings/team-members')}
+          />
+          <List.Item
             title="AI Knowledge Base"
             description="Train AI with company information"
             left={props => <List.Icon {...props} icon="brain" color={appColors.primary} />}
