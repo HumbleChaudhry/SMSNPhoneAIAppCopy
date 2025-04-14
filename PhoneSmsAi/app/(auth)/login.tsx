@@ -496,27 +496,6 @@ export default function LoginScreen() {
                   </Text>
                 </TouchableOpacity>
               )}
-
-              <View style={styles.dividerContainer}>
-                <Divider style={styles.divider} />
-                <Text style={styles.dividerText}>OR</Text>
-                <Divider style={styles.divider} />
-              </View>
-
-              <Button
-                mode="outlined"
-                onPress={() => {
-                  setGoogleLoading(true);
-                  handleGoogleSignIn();
-                }}
-                loading={googleLoading}
-                disabled={loading || googleLoading}
-                style={styles.googleButton}
-                icon="google"
-                textColor="#333"
-              >
-                Sign in with Google
-              </Button>
             </>
           )}
         </View>

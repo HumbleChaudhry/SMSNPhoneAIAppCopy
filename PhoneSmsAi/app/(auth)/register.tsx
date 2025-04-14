@@ -253,27 +253,6 @@ export default function RegisterScreen() {
           >
             Sign up
           </Button>
-
-          <View style={styles.dividerContainer}>
-            <Divider style={styles.divider} />
-            <Text style={styles.dividerText}>OR</Text>
-            <Divider style={styles.divider} />
-          </View>
-
-          <Button
-            mode="outlined"
-            onPress={() => {
-              setGoogleLoading(true);
-              handleGoogleSignIn();
-            }}
-            loading={googleLoading}
-            disabled={loading || googleLoading}
-            style={styles.googleButton}
-            icon="google"
-            textColor="#333"
-          >
-            Sign up with Google
-          </Button>
         </View>
       </ScrollView>
     </Animated.View>
@@ -340,27 +319,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
     paddingVertical: 2,
-  },
-  dividerContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginVertical: 20,
-  },
-  divider: {
-    flex: 1,
-    height: 1,
-    backgroundColor: '#ddd',
-  },
-  dividerText: {
-    marginHorizontal: 10,
-    color: '#666',
-    fontSize: 14,
-  },
-  googleButton: {
-    borderWidth: 1,
-    borderColor: '#ddd',
-    backgroundColor: '#fff',
-    marginBottom: 16,
   },
   logoContainer: {
     alignItems: 'center',
