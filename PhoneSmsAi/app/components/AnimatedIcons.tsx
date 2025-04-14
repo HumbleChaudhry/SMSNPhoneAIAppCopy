@@ -1,6 +1,14 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
-import { Ionicons, MaterialCommunityIcons, Feather, FontAwesome5 } from '@expo/vector-icons';
+import {
+  Ionicons,
+  MaterialCommunityIcons,
+  Feather,
+  FontAwesome5,
+  AntDesign,
+  SimpleLineIcons,
+  MaterialIcons,
+} from '@expo/vector-icons';
 
 // Football/soccer icon
 export const FootballIcon = () => (
@@ -9,10 +17,10 @@ export const FootballIcon = () => (
   </View>
 );
 
-// Chat bubble with message icon
+// Chat bubble icon
 export const ChatBubbleIcon = () => (
-  <View style={[styles.bubble, { backgroundColor: '#555555' }]}>
-    <Ionicons name="chatbubble-outline" size={22} color="white" />
+  <View style={[styles.bubble, { backgroundColor: '#8F0B0B' }]}>
+    <MaterialCommunityIcons name="message-text" size={22} color="white" />
   </View>
 );
 
@@ -58,6 +66,50 @@ export const MoneyIcon = () => (
   </View>
 );
 
+// New icons for app features
+
+// Client Management Icon
+export const ClientsIcon = () => (
+  <View style={[styles.bubble, { backgroundColor: '#4A90E2' }]}>
+    <MaterialIcons name="people" size={22} color="white" />
+  </View>
+);
+
+// Multiple Companies Icon
+export const CompaniesIcon = () => (
+  <View style={[styles.bubble, { backgroundColor: '#50C878' }]}>
+    <MaterialIcons name="business" size={22} color="white" />
+  </View>
+);
+
+// AI Messaging Icon
+export const AIIcon = () => (
+  <View style={[styles.bubble, { backgroundColor: '#8E44AD' }]}>
+    <MaterialCommunityIcons name="robot" size={22} color="white" />
+  </View>
+);
+
+// Scheduling Icon
+export const ScheduleIcon = () => (
+  <View style={[styles.bubble, { backgroundColor: '#FF7F50' }]}>
+    <MaterialIcons name="event" size={22} color="white" />
+  </View>
+);
+
+// Generators/Automation Icon
+export const AutomationIcon = () => (
+  <View style={[styles.bubble, { backgroundColor: '#34495E' }]}>
+    <MaterialCommunityIcons name="lightning-bolt" size={22} color="white" />
+  </View>
+);
+
+// Notification/Reminder Icon
+export const ReminderIcon = () => (
+  <View style={[styles.bubble, { backgroundColor: '#E74C3C' }]}>
+    <MaterialIcons name="notifications-active" size={22} color="white" />
+  </View>
+);
+
 const styles = StyleSheet.create({
   bubble: {
     width: '100%',
@@ -65,5 +117,5 @@ const styles = StyleSheet.create({
     borderRadius: 100,
     justifyContent: 'center',
     alignItems: 'center',
-  }
-}); 
+  },
+});

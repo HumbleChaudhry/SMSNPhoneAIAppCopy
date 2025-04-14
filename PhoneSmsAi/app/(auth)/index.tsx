@@ -4,105 +4,154 @@ import { Button, Text } from 'react-native-paper';
 import { StatusBar } from 'expo-status-bar';
 import AnimatedOnboardingCarousel from '../components/AnimatedOnboardingCarousel';
 import AuthModal from '../components/AuthModal';
-import { 
-  FootballIcon, 
-  ChatBubbleIcon, 
-  SkullIcon, 
-  GlobeIcon,
-  InfinityIcon,
-  PhoneIcon,
+import {
+  ClientsIcon,
+  CompaniesIcon,
+  AIIcon,
+  ScheduleIcon,
+  AutomationIcon,
+  ReminderIcon,
   MessageIcon,
-  MoneyIcon
+  PhoneIcon,
 } from '../components/AnimatedIcons';
 
 // Define carousel items with background colors and animated icons
 const carouselItems = [
   {
     id: '1',
-    title: 'Welcome to phone service made simple',
-    description: 'Free unlimited calling & texting',
+    title: 'Welcome to ClientComm',
+    description:
+      'Seamlessly manage client communications and grow your business with smart automation',
     backgroundColor: '#000000',
     icons: [
       {
-        icon: <ChatBubbleIcon />,
-        position: { top: 210, left: 70 },
-        size: 50,
-        delay: 300
+        icon: <MessageIcon />,
+        position: { top: 200, left: 80 },
+        size: 60,
+        delay: 300,
       },
       {
-        icon: <SkullIcon />,
-        position: { top: 150, left: 230 },
+        icon: <ClientsIcon />,
+        position: { top: 140, left: 200 },
         size: 50,
-        delay: 600
+        delay: 600,
       },
       {
-        icon: <FootballIcon />,
-        position: { top: 350, left: 280 },
+        icon: <PhoneIcon />,
+        position: { top: 300, left: 250 },
         size: 50,
-        delay: 900
-      }
-    ]
+        delay: 900,
+      },
+    ],
   },
   {
     id: '2',
-    title: 'Pick a free local phone number in the area code of your choice',
-    description: '',
-    backgroundColor: '#FF88E2',
+    title: 'Manage Multiple Companies',
+    description:
+      'Organize your clients by company with separate databases, making it easy to manage multiple businesses all in one place',
+    backgroundColor: '#50C878', // Green
     icons: [
       {
-        icon: <PhoneIcon />,
-        position: { top: 200, left: 120 },
-        size: 60,
-        delay: 500
-      }
-    ]
+        icon: <CompaniesIcon />,
+        position: { top: 130, left: 180 },
+        size: 70,
+        delay: 300,
+      },
+      {
+        icon: <ClientsIcon />,
+        position: { top: 230, left: 100 },
+        size: 50,
+        delay: 600,
+      },
+      {
+        icon: <ClientsIcon />,
+        position: { top: 240, left: 270 },
+        size: 50,
+        delay: 900,
+      },
+    ],
   },
   {
     id: '3',
-    title: 'With free unlimited calling & texting to USA and Canada',
-    description: '',
-    backgroundColor: '#88FF95',
+    title: 'AI-Powered Messaging',
+    description:
+      'Let our AI handle client inquiries, provide information, and even schedule appointments automatically',
+    backgroundColor: '#8E44AD', // Purple
     icons: [
       {
-        icon: <InfinityIcon />,
-        position: { top: 150, left: 130 },
-        size: 60,
-        delay: 300
+        icon: <AIIcon />,
+        position: { top: 150, left: 180 },
+        size: 70,
+        delay: 300,
       },
       {
         icon: <MessageIcon />,
-        position: { top: 250, left: 70 },
+        position: { top: 250, left: 100 },
         size: 50,
-        delay: 600
+        delay: 600,
       },
       {
-        icon: <PhoneIcon />,
-        position: { top: 250, left: 290 },
+        icon: <ScheduleIcon />,
+        position: { top: 250, left: 270 },
         size: 50,
-        delay: 900
-      }
-    ]
+        delay: 900,
+      },
+    ],
   },
   {
     id: '4',
-    title: 'So you can stay in touch anywhere you go without paying a cent',
-    description: '',
-    backgroundColor: '#FFD64D',
+    title: 'Smart Scheduling',
+    description:
+      'Effortlessly manage appointments with AI-assisted scheduling that syncs with your calendar',
+    backgroundColor: '#FF7F50', // Coral
     icons: [
       {
-        icon: <GlobeIcon />,
-        position: { top: 160, left: 180 },
-        size: 60,
-        delay: 400
+        icon: <ScheduleIcon />,
+        position: { top: 150, left: 180 },
+        size: 70,
+        delay: 400,
       },
       {
-        icon: <MoneyIcon />,
-        position: { top: 250, left: 110 },
+        icon: <AIIcon />,
+        position: { top: 260, left: 120 },
         size: 50,
-        delay: 700
-      }
-    ]
-  }
+        delay: 700,
+      },
+      {
+        icon: <ClientsIcon />,
+        position: { top: 240, left: 250 },
+        size: 50,
+        delay: 1000,
+      },
+    ],
+  },
+  {
+    id: '5',
+    title: 'Automated Follow-ups',
+    description:
+      'Create custom message generators for reminders, follow-ups and promotions that keep your clients engaged',
+    backgroundColor: '#34495E', // Dark blue
+    icons: [
+      {
+        icon: <AutomationIcon />,
+        position: { top: 150, left: 180 },
+        size: 70,
+        delay: 300,
+      },
+      {
+        icon: <ReminderIcon />,
+        position: { top: 250, left: 100 },
+        size: 50,
+        delay: 600,
+      },
+      {
+        icon: <MessageIcon />,
+        position: { top: 250, left: 260 },
+        size: 50,
+        delay: 900,
+      },
+    ],
+  },
 ];
 
 export default function WelcomeScreen() {
@@ -124,16 +173,16 @@ export default function WelcomeScreen() {
   };
 
   return (
-    <>
+    <View style={styles.rootContainer}>
       <View style={styles.container}>
         <StatusBar style="light" />
-        
+
         {/* Animated carousel with slides */}
-        <AnimatedOnboardingCarousel 
-          items={carouselItems} 
-          autoSlideInterval={6000} 
+        <AnimatedOnboardingCarousel
+          items={carouselItems}
+          autoSlideInterval={6000}
         />
-        
+
         {/* Bottom buttons */}
         <View style={styles.buttonContainer}>
           <Button
@@ -149,25 +198,31 @@ export default function WelcomeScreen() {
             mode="contained"
             style={styles.loginButton}
             labelStyle={styles.buttonLabel}
-            onPress={handleOpenSignup}
+            onPress={handleOpenLogin}
           >
             Log in
           </Button>
         </View>
       </View>
-      
-      {/* Auth modal for sign-up and login (rendered outside the main view for proper stacking) */}
-      <AuthModal 
-        visible={authModalVisible} 
+
+      {/* Auth modal for sign-up and login */}
+      <AuthModal
+        visible={authModalVisible}
         type={modalType}
         onClose={() => setAuthModalVisible(false)}
         onToggleType={handleToggleAuthType}
       />
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  rootContainer: {
+    flex: 1,
+    backgroundColor: '#000',
+    width: '100%',
+    height: '100%',
+  },
   container: {
     flex: 1,
     backgroundColor: '#000',
@@ -207,5 +262,5 @@ const styles = StyleSheet.create({
   loginLink: {
     fontWeight: 'bold',
     textDecorationLine: 'underline',
-  }
+  },
 });
