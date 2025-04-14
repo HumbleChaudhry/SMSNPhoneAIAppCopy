@@ -39,23 +39,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const router = useRouter();
   const { signInWithOAuth } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [ready, setReady] = useState(false);
   const slideAnimation = useSharedValue(height);
-  const contentOpacity = useSharedValue(1);
-  const contentScale = useSharedValue(1);
+  const contentOpacity = useSharedValue(0);
+  const contentScale = useSharedValue(0.95);
+  const overlayOpacity = useSharedValue(0);
 
   useEffect(() => {
     if (visible) {
+      setReady(true);
+      
+      overlayOpacity.value = withTiming(1, { 
+        duration: 200,
+        easing: Easing.out(Easing.cubic)
+      });
+      
       slideAnimation.value = withTiming(0, {
         duration: 300,
         easing: Easing.out(Easing.cubic)
       });
-      contentOpacity.value = withTiming(1, { duration: 200 });
-      contentScale.value = withTiming(1, { duration: 250 });
+      
+      contentOpacity.value = withTiming(1, { 
+        duration: 250,
+        easing: Easing.out(Easing.ease)
+      });
+      contentScale.value = withTiming(1, {
+        duration: 300,
+        easing: Easing.elastic(1.2)
+      });
     } else {
+      contentOpacity.value = withTiming(0, { duration: 100 });
       slideAnimation.value = withTiming(height, {
         duration: 300,
         easing: Easing.in(Easing.cubic)
       });
+      overlayOpacity.value = withTiming(0, { 
+        duration: 300,
+        easing: Easing.in(Easing.cubic)
+      });
+      
+      setTimeout(() => {
+        setReady(false);
+      }, 300);
     }
   }, [visible]);
 
@@ -77,6 +102,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   }, [type]);
 
+  // Animation styles
   const animatedStyles = useAnimatedStyle(() => {
     return {
       transform: [{ translateY: slideAnimation.value }]
@@ -89,18 +115,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       transform: [{ scale: contentScale.value }]
     };
   });
+  
+  const overlayAnimatedStyles = useAnimatedStyle(() => {
+    return {
+      opacity: overlayOpacity.value,
+      backgroundColor: 'rgba(0, 0, 0, 0.5)'
+    };
+  });
 
   const handleClose = () => {
+    // First fade out the content
+    contentOpacity.value = withTiming(0, { 
+      duration: 150 
+    });
+    
+    // Then slide down the modal
     slideAnimation.value = withTiming(
       height, 
       { 
         duration: 300,
         easing: Easing.in(Easing.cubic)
-      }, 
-      () => {
-        runOnJS(onClose)();
       }
     );
+    
+    // Finally fade out the overlay
+    overlayOpacity.value = withTiming(0, { 
+      duration: 300,
+      easing: Easing.in(Easing.cubic)
+    }, () => {
+      runOnJS(onClose)();
+    });
   };
 
   // Handle Google sign-in 
@@ -235,17 +279,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const toggleAction = type === 'login' ? 'Sign Up' : 'Log In';
   const toggleRoute = type === 'login' ? '/register' : '/login';
 
+  // Only render when ready or visible (prevents flash of white)
+  if (!ready && !visible) {
+    return null;
+  }
+  
   return (
     <Portal>
       <Modal
-        visible={visible}
-        transparent
-        animationType="none"
+        visible={true} // Always visible, we control animation ourselves
+        transparent={true}
+        animationType="none" // Disable built-in animations
         onRequestClose={handleClose}
         statusBarTranslucent={true}
+        hardwareAccelerated={true} // Use hardware acceleration for smoother animations
       >
         <TouchableWithoutFeedback onPress={handleClose}>
-          <View style={styles.overlay}>
+          <Animated.View style={[
+            styles.overlay, 
+            overlayAnimatedStyles
+          ]}>
             <TouchableWithoutFeedback>
               <Animated.View style={[styles.modalContainer, animatedStyles]}>
                 <View style={styles.header}>
@@ -328,7 +381,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </Animated.View>
               </Animated.View>
             </TouchableWithoutFeedback>
-          </View>
+          </Animated.View>
         </TouchableWithoutFeedback>
       </Modal>
     </Portal>
@@ -338,14 +391,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'flex-end',
-    zIndex: 1000,
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
+    zIndex: 1000,
+    // No default background color - we use animated opacity
   },
   modalContainer: {
     backgroundColor: 'white',
@@ -356,7 +409,17 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     minHeight: 400,
     zIndex: 1001,
-    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: {
+      width: 0,
+      height: -2,
+    },
+    shadowOpacity: 0.25,
+    shadowRadius: 3.84,
+    elevation: 5,
+    // Hardware acceleration for Android
+    backfaceVisibility: 'hidden',
+    overflow: 'hidden',
   },
   header: {
     flexDirection: 'row',
