@@ -7,13 +7,11 @@ import { NavigationGuard } from '../src/components/NavigationGuard';
 import { Stack } from 'expo-router';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
 import { Toast } from '../src/components/Toast';
-import { appTheme } from '../src/theme';
+import { theme } from '../src/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StyleSheet } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
-import { TransitionPresets } from '@react-navigation/stack';
 import { Easing } from 'react-native';
-import { theme } from '../src/theme';
 import { Asset } from 'expo-asset';
 import * as Font from 'expo-font';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -30,7 +28,6 @@ async function preloadFonts() {
   await Font.loadAsync(MaterialCommunityIcons.font);
 }
 
-
 export default function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
 
@@ -39,13 +36,10 @@ export default function RootLayout() {
       try {
         // Pre-load fonts and other assets
         await preloadFonts();
-        
-        // Set up the real-time message subscription
-        const unsubscribe = useMessageStore.getState().subscribeToMessages();
-        
-        // Preload all messages in the background
-        preloadMessages().catch(err => console.error('Background message preload error:', err));
-        
+
+        // DO NOT set up message subscription or preload messages here
+        // They will be set up after login and company selection in (app)/_layout.tsx
+
         // You can also preload images here if needed
       } catch (e) {
         console.warn(e);
@@ -77,10 +71,10 @@ export default function RootLayout() {
             <ClientProvider>
               <GestureHandlerRootView style={styles.container}>
                 <NavigationGuard />
-                <Stack 
+                <Stack
                   screenOptions={{
                     headerShown: false,
-                    contentStyle: { backgroundColor: 'white' }
+                    contentStyle: { backgroundColor: 'white' },
                   }}
                 >
                   <Stack.Screen name="index" />

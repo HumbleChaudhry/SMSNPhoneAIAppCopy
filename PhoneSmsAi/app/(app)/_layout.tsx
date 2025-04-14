@@ -14,16 +14,27 @@ import { useUnreadMessageCount } from '../../src/hooks/useUnreadMessageCount';
 export default function AppLayout() {
   const pathname = usePathname();
   const lastClientsRoute = useRef<string>('/clients');
-  const { companyLoading } = useCompanyStore();
+  const { companyLoading, company } = useCompanyStore();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const { clients } = useClientStore();
   const unreadCount = useUnreadMessageCount();
 
-  // Initialize message subscription
+  // Initialize message subscription only when we have a valid company
   useEffect(() => {
+    if (!company || !company.id) return;
+
+    // Initialize message subscription
+    console.log('Setting up message subscription with company:', company.id);
     const unsubscribe = useMessageStore.getState().subscribeToMessages();
+
+    // Also preload messages if we have a company
+    useMessageStore
+      .getState()
+      .fetchMessages()
+      .catch((err) => console.error('Error preloading messages:', err));
+
     return () => unsubscribe();
-  }, []);
+  }, [company?.id]);
 
   // Store the last clients route when navigating
   useEffect(() => {
@@ -48,8 +59,8 @@ export default function AppLayout() {
   }, [companyLoading, fadeAnim]);
 
   // Calculate unread chats count - clients with at least one unread message
-  const unreadChatsCount = clients.filter(client => 
-    client.unread_count && client.unread_count > 0
+  const unreadChatsCount = clients.filter(
+    (client) => client.unread_count && client.unread_count > 0
   ).length;
 
   const handleTabPress = (route: string) => {
@@ -75,7 +86,9 @@ export default function AppLayout() {
             screenOptions={({ route }) => ({
               header: () => <CompanyHeader />,
               tabBarItemStyle:
-                route.name === 'index' || route.name === 'settings' ? { display: 'none', width: 0 } : undefined,
+                route.name === 'index' || route.name === 'settings'
+                  ? { display: 'none', width: 0 }
+                  : undefined,
               tabBarStyle: {
                 backgroundColor: '#FFFFFF',
                 borderTopWidth: 1,
@@ -110,7 +123,11 @@ export default function AppLayout() {
               options={{
                 title: 'Dashboard',
                 tabBarIcon: ({ color, size }) => (
-                  <MaterialCommunityIcons name="view-dashboard" size={28} color={color} />
+                  <MaterialCommunityIcons
+                    name="view-dashboard"
+                    size={28}
+                    color={color}
+                  />
                 ),
               }}
             />
@@ -119,7 +136,11 @@ export default function AppLayout() {
               options={{
                 title: 'Clients',
                 tabBarIcon: ({ color, size }) => (
-                  <MaterialCommunityIcons name="account-group" size={28} color={color} />
+                  <MaterialCommunityIcons
+                    name="account-group"
+                    size={28}
+                    color={color}
+                  />
                 ),
               }}
               listeners={{
@@ -135,12 +156,13 @@ export default function AppLayout() {
                 title: 'Chats',
                 tabBarIcon: ({ color, size }) => (
                   <View>
-                    <MaterialCommunityIcons name="chat" size={28} color={color} />
+                    <MaterialCommunityIcons
+                      name="chat"
+                      size={28}
+                      color={color}
+                    />
                     {unreadChatsCount > 0 && (
-                      <Badge
-                        style={styles.badge}
-                        size={18}
-                      >
+                      <Badge style={styles.badge} size={18}>
                         {unreadChatsCount > 99 ? '99+' : unreadChatsCount}
                       </Badge>
                     )}
@@ -153,7 +175,11 @@ export default function AppLayout() {
               options={{
                 title: 'Generators',
                 tabBarIcon: ({ color, size }) => (
-                  <MaterialCommunityIcons name="robot" size={28} color={color} />
+                  <MaterialCommunityIcons
+                    name="robot"
+                    size={28}
+                    color={color}
+                  />
                 ),
               }}
             />
@@ -180,5 +206,5 @@ const styles = StyleSheet.create({
     top: -6,
     right: -10,
     backgroundColor: '#8F0B0B',
-  }
+  },
 });

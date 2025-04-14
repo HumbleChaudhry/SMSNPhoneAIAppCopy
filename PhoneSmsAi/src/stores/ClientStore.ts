@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { supabase } from '../../lib/supabase';
 import { useEffect } from 'react';
 import { useCompanyStore } from './CompanyStore';
+import * as Linking from 'expo-linking';
 
 export interface ChatTheme {
   headerBackground?: string;
@@ -57,6 +58,26 @@ export const useClientStore = create<ClientStore>((set, get) => ({
       const companyId = useCompanyStore.getState().company?.id;
       
       if (!companyId) {
+        try {
+          // Check current route without using window.location
+          const url = Linking.parseInitialURLAsync 
+            ? await Linking.parseInitialURLAsync() 
+            : { path: '' };
+          
+          const currentPath = url.path || '';
+          
+          // If we're in onboarding, login, or signup screens, don't show an error
+          if (currentPath.includes('onboarding') || 
+              currentPath.includes('login') || 
+              currentPath.includes('sign')) {
+            console.log('No company selected, but we appear to be in auth flow - skipping client fetch');
+            set({ loading: false });
+            return;
+          }
+        } catch (e) {
+          console.log('Error checking route:', e);
+        }
+        
         console.error('No company selected');
         set({ error: 'Please select a company first', loading: false });
         return;

@@ -6,6 +6,7 @@ import { Platform, Vibration } from 'react-native';
 import { useClientStore } from './ClientStore';
 import { useCompanyStore } from './CompanyStore';
 import { PostgrestError } from '@supabase/supabase-js';
+import * as Linking from 'expo-linking';
 
 export interface Message {
   id: string;
@@ -62,6 +63,22 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       // Get current company ID from CompanyStore
       const companyId = useCompanyStore.getState().company?.id;
       if (!companyId) {
+        // Check current route without using window.location
+        const url = Linking.parseInitialURLAsync 
+          ? await Linking.parseInitialURLAsync() 
+          : { path: '' };
+        
+        const currentPath = url.path || '';
+        
+        // If we're in onboarding, login, or signup screens, don't show an error
+        if (currentPath.includes('onboarding') || 
+            currentPath.includes('login') || 
+            currentPath.includes('sign')) {
+          console.log('No company selected, but we appear to be in auth flow - skipping message fetch');
+          set({ loading: false });
+          return false;
+        }
+        
         console.error('No company selected');
         set({ loading: false, error: 'No company selected' });
         return false;
