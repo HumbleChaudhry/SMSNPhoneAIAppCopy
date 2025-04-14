@@ -21,7 +21,7 @@ const carouselItems = [
     id: '1',
     title: 'Welcome to ClientComm',
     description:
-      'Seamlessly manage client communications and grow your business with smart automation',
+      'Seamlessly manage client communications\nand grow your business with\nsmart automation',
     backgroundColor: '#000000',
     icons: [
       {
@@ -48,7 +48,7 @@ const carouselItems = [
     id: '2',
     title: 'Manage Multiple Companies',
     description:
-      'Organize your clients by company with separate databases, making it easy to manage multiple businesses all in one place',
+      'Organize your clients by company with\nseparate databases, making it easy to\nmanage multiple businesses all in one place',
     backgroundColor: '#50C878', // Green
     icons: [
       {
@@ -75,7 +75,7 @@ const carouselItems = [
     id: '3',
     title: 'AI-Powered Messaging',
     description:
-      'Let our AI handle client inquiries, provide information, and even schedule appointments automatically',
+      'Let our AI handle client inquiries,\nprovide information, and even\nschedule appointments automatically',
     backgroundColor: '#8E44AD', // Purple
     icons: [
       {
@@ -102,7 +102,7 @@ const carouselItems = [
     id: '4',
     title: 'Smart Scheduling',
     description:
-      'Effortlessly manage appointments with AI-assisted scheduling that syncs with your calendar',
+      'Effortlessly manage appointments\nwith AI-assisted scheduling that\nsyncs with your calendar',
     backgroundColor: '#FF7F50', // Coral
     icons: [
       {
@@ -129,7 +129,7 @@ const carouselItems = [
     id: '5',
     title: 'Automated Follow-ups',
     description:
-      'Create custom message generators for reminders, follow-ups and promotions that keep your clients engaged',
+      'Create custom message generators\nfor reminders, follow-ups and promotions\nthat keep your clients engaged',
     backgroundColor: '#34495E', // Dark blue
     icons: [
       {

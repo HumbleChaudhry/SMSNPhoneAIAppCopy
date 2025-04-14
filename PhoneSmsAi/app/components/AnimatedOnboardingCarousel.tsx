@@ -181,9 +181,14 @@ const CarouselItem = ({
 
   // Determine if this is a dark background slide to adjust text color
   const isDarkSlide =
-    item.backgroundColor === '#000000' || item.backgroundColor === 'black';
+    item.backgroundColor === '#000000' ||
+    item.backgroundColor === 'black' ||
+    item.backgroundColor === '#8E44AD' || // Purple - slide 3
+    item.backgroundColor === '#34495E'; // Dark blue - slide 5
+
   const textColor = isDarkSlide ? '#FFFFFF' : '#333333';
-  const descriptionColor = isDarkSlide ? '#EEEEEE' : '#666666';
+  const descriptionColor = isDarkSlide ? '#FFFFFF' : '#666666';
+  const logoClientColor = isDarkSlide ? '#FFFFFF' : '#333';
 
   return (
     <View
@@ -196,7 +201,7 @@ const CarouselItem = ({
         {/* ClientComm Logo */}
         <View style={styles.logoContainer}>
           <MessageSquareText color="#8F0B0B" size={36} />
-          <Text style={[styles.logoText, isDarkSlide && { color: '#FFFFFF' }]}>
+          <Text style={[styles.logoText, { color: logoClientColor }]}>
             Client<Text style={styles.commText}>Comm</Text>
           </Text>
         </View>
@@ -490,7 +495,7 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingHorizontal: 30,
     alignItems: 'center',
-    bottom: 280,
+    bottom: 250,
     maxHeight: height * 0.4,
   },
   iconBubble: {
@@ -513,7 +518,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 24,
     width: '100%',
-    paddingHorizontal: 5,
+    paddingHorizontal: 15,
   },
   indicatorContainer: {
     flexDirection: 'row',

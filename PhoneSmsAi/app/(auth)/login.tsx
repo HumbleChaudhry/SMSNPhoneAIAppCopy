@@ -1,19 +1,39 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, Image, Dimensions } from 'react-native';
-import { TextInput, Button, Text, Surface, Divider, ActivityIndicator } from 'react-native-paper';
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Platform,
+  Image,
+  Dimensions,
+} from 'react-native';
+import {
+  TextInput,
+  Button,
+  Text,
+  Surface,
+  Divider,
+  ActivityIndicator,
+} from 'react-native-paper';
 import { Link, useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabase';
-import { MessageSquareText, ChevronLeft, Fingerprint, Key } from 'lucide-react-native';
+import {
+  MessageSquareText,
+  ChevronLeft,
+  Fingerprint,
+  Key,
+} from 'lucide-react-native';
 import * as LocalAuthentication from 'expo-local-authentication';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
-import Animated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withTiming, 
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
   Easing,
-  runOnJS 
+  runOnJS,
 } from 'react-native-reanimated';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -38,31 +58,35 @@ export default function LoginScreen() {
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSession, setTwoFactorSession] = useState<any>(null);
-  
+
   // Animation values
   const slideAnimation = useSharedValue(width); // Start off-screen
-  
+
   // Slide in on component mount
   useEffect(() => {
     slideAnimation.value = withTiming(0, {
       duration: 350,
-      easing: Easing.out(Easing.cubic)
+      easing: Easing.out(Easing.cubic),
     });
   }, []);
-  
+
   const handleGoBack = () => {
     // Slide out animation before navigating back
-    slideAnimation.value = withTiming(width, {
-      duration: 300,
-      easing: Easing.in(Easing.cubic)
-    }, () => {
-      runOnJS(router.back)();
-    });
+    slideAnimation.value = withTiming(
+      width,
+      {
+        duration: 300,
+        easing: Easing.in(Easing.cubic),
+      },
+      () => {
+        runOnJS(router.back)();
+      }
+    );
   };
-  
+
   const animatedStyles = useAnimatedStyle(() => {
     return {
-      transform: [{ translateX: slideAnimation.value }]
+      transform: [{ translateX: slideAnimation.value }],
     };
   });
 
@@ -71,13 +95,13 @@ export default function LoginScreen() {
     const checkBiometrics = async () => {
       const compatible = await LocalAuthentication.hasHardwareAsync();
       const enrolled = await LocalAuthentication.isEnrolledAsync();
-      
+
       if (compatible && enrolled) {
         setBiometricsAvailable(true);
         // Check if user previously enabled biometrics
         const enabled = await SecureStore.getItemAsync(BIOMETRIC_ENABLED_KEY);
         setBiometricsEnabled(enabled === 'true');
-        
+
         // If enabled, attempt to load saved email
         if (enabled === 'true') {
           const savedEmail = await SecureStore.getItemAsync(EMAIL_STORE_KEY);
@@ -87,7 +111,7 @@ export default function LoginScreen() {
         }
       }
     };
-    
+
     checkBiometrics();
   }, []);
 
@@ -96,9 +120,9 @@ export default function LoginScreen() {
     try {
       setGoogleLoading(true);
       setError(null);
-      
+
       const result = await signInWithOAuth('google');
-      
+
       if (result.error) {
         if (result.error.message.includes('provider is not enabled')) {
           throw new Error(
@@ -107,17 +131,17 @@ export default function LoginScreen() {
         }
         throw new Error(result.error.message);
       }
-      
+
       if (!result.url) {
         throw new Error('No authentication URL returned');
       }
-      
+
       // Open authentication URL in browser
       const browserResult = await WebBrowser.openAuthSessionAsync(
-        result.url, 
+        result.url,
         'clientcomm://auth/callback'
       );
-      
+
       if (browserResult.type === 'success') {
         // Success case is handled by auth callback
         console.log('Google sign-in completed successfully');
@@ -127,7 +151,10 @@ export default function LoginScreen() {
         setError('Failed to complete sign-in process');
       }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to sign in with Google';
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : 'Failed to sign in with Google';
       console.error('Google sign-in error:', errorMessage);
       setError(errorMessage);
     } finally {
@@ -142,17 +169,21 @@ export default function LoginScreen() {
         promptMessage: 'Authenticate to login',
         fallbackLabel: 'Use password instead',
       });
-      
+
       if (result.success) {
         // Get stored credentials and sign in
         const savedEmail = await SecureStore.getItemAsync(EMAIL_STORE_KEY);
-        const savedPassword = await SecureStore.getItemAsync(`${EMAIL_STORE_KEY}.password`);
-        
+        const savedPassword = await SecureStore.getItemAsync(
+          `${EMAIL_STORE_KEY}.password`
+        );
+
         if (savedEmail && savedPassword) {
           setEmail(savedEmail);
           await handleSignIn(savedEmail, savedPassword);
         } else {
-          setError('Could not retrieve saved credentials. Please log in manually.');
+          setError(
+            'Could not retrieve saved credentials. Please log in manually.'
+          );
         }
       }
     } catch (err) {
@@ -164,7 +195,7 @@ export default function LoginScreen() {
   // Handle text-based login
   const handleSignIn = async (userEmail = email, userPassword = password) => {
     setError(null);
-    
+
     // Validation
     if (!userEmail.trim() || !userPassword.trim()) {
       setError('Please fill in all fields');
@@ -179,7 +210,7 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       const result = await signIn(userEmail, userPassword);
-      
+
       if (result?.error) {
         switch (result.error.message) {
           case 'Invalid login credentials':
@@ -201,7 +232,10 @@ export default function LoginScreen() {
         // Save credentials if user opts to use biometrics
         if (biometricsEnabled) {
           await SecureStore.setItemAsync(EMAIL_STORE_KEY, userEmail);
-          await SecureStore.setItemAsync(`${EMAIL_STORE_KEY}.password`, userPassword);
+          await SecureStore.setItemAsync(
+            `${EMAIL_STORE_KEY}.password`,
+            userPassword
+          );
         }
       }
     } catch (err: unknown) {
@@ -252,10 +286,13 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: 'clientcomm://reset-password',
-      });
-      
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+        email,
+        {
+          redirectTo: 'clientcomm://reset-password',
+        }
+      );
+
       if (resetError) {
         setError(resetError.message);
       } else {
@@ -279,7 +316,7 @@ export default function LoginScreen() {
       // Enable biometrics
       await SecureStore.setItemAsync(BIOMETRIC_ENABLED_KEY, 'true');
       setBiometricsEnabled(true);
-      
+
       // Only save email for now - password will be saved after successful login
       if (email) {
         await SecureStore.setItemAsync(EMAIL_STORE_KEY, email);
@@ -290,24 +327,27 @@ export default function LoginScreen() {
   // Render two-factor authentication form
   if (twoFactorRequired) {
     return (
-      <ScrollView 
+      <ScrollView
         style={styles.container}
         contentContainerStyle={styles.contentContainer}
       >
         <Surface style={styles.card}>
           <View style={styles.headerContainer}>
-            <TouchableOpacity onPress={() => setTwoFactorRequired(false)} style={styles.backButton}>
+            <TouchableOpacity
+              onPress={() => setTwoFactorRequired(false)}
+              style={styles.backButton}
+            >
               <ChevronLeft size={24} color="#000" />
             </TouchableOpacity>
-            
+
             <Text style={styles.headerTitle}>Two-Factor Authentication</Text>
-            
-            <View style={{ width: 40 }}><Text style={{opacity: 0}}>Spacer</Text></View>
+
+            <View style={{ width: 40 }}>
+              <Text style={{ opacity: 0 }}>Spacer</Text>
+            </View>
           </View>
 
-          {error && (
-            <Text style={styles.error}>{error}</Text>
-          )}
+          {error && <Text style={styles.error}>{error}</Text>}
 
           <Text style={styles.twoFactorText}>
             Enter the 6-digit code sent to your phone
@@ -350,23 +390,21 @@ export default function LoginScreen() {
             Client<Text style={styles.commText}>Comm</Text>
           </Text>
         </View>
-        
+
         <View style={styles.headerContainer}>
           <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
             <ChevronLeft color="#333" size={24} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Log in to ClientComm</Text>
-          <View style={{ width: 32 }} /> {/* Empty space for balance */}
+          <View style={{ width: 32 }}>
+            <Text style={{ opacity: 0 }}>Balance</Text>
+          </View>
         </View>
 
-        {/* Keep the Surface but make it take full width with minimal padding */}
         <View style={styles.formContainer}>
-          {/* Rest of your form content ... */}
-
           {error && <Text style={styles.error}>{error}</Text>}
 
           {twoFactorRequired ? (
-            // Two-factor authentication form
             <>
               <Text style={styles.twoFactorText}>
                 Please enter the verification code sent to your phone.
@@ -392,7 +430,6 @@ export default function LoginScreen() {
               </Button>
             </>
           ) : (
-            // Normal login form
             <>
               <TextInput
                 label="Email"
@@ -411,7 +448,7 @@ export default function LoginScreen() {
               />
 
               <View style={styles.actionsRow}>
-                <TouchableOpacity 
+                <TouchableOpacity
                   onPress={handleForgotPassword}
                   style={styles.forgotButton}
                 >
@@ -419,11 +456,13 @@ export default function LoginScreen() {
                 </TouchableOpacity>
 
                 {biometricsAvailable && (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     onPress={toggleBiometrics}
                     style={styles.biometricsButton}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <View
+                      style={{ flexDirection: 'row', alignItems: 'center' }}
+                    >
                       <Text style={{ color: '#8F0B0B', marginRight: 4 }}>
                         {biometricsEnabled ? 'Disable' : 'Enable'} biometrics
                       </Text>
@@ -446,13 +485,15 @@ export default function LoginScreen() {
               </Button>
 
               {biometricsAvailable && biometricsEnabled && (
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={styles.biometricLoginButton}
                   onPress={handleBiometricAuth}
                   disabled={loading}
                 >
                   <Fingerprint color="#8F0B0B" size={24} />
-                  <Text style={styles.biometricLoginText}>Sign in with biometrics</Text>
+                  <Text style={styles.biometricLoginText}>
+                    Sign in with biometrics
+                  </Text>
                 </TouchableOpacity>
               )}
 

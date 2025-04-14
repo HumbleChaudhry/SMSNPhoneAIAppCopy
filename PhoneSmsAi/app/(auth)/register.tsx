@@ -1,15 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Platform, Dimensions } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Platform,
+  Dimensions,
+} from 'react-native';
 import { TextInput, Button, Text, Surface, Divider } from 'react-native-paper';
 import { Link, useRouter } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
 import { MessageSquareText, ChevronLeft } from 'lucide-react-native';
-import Animated, { 
-  useSharedValue, 
-  useAnimatedStyle, 
-  withTiming, 
+import Animated, {
+  useSharedValue,
+  useAnimatedStyle,
+  withTiming,
   Easing,
-  runOnJS 
+  runOnJS,
 } from 'react-native-reanimated';
 import * as WebBrowser from 'expo-web-browser';
 
@@ -33,28 +40,32 @@ export default function RegisterScreen() {
 
   // Animation values
   const slideAnimation = useSharedValue(width); // Start off-screen
-  
+
   // Slide in on component mount
   useEffect(() => {
     slideAnimation.value = withTiming(0, {
       duration: 350,
-      easing: Easing.out(Easing.cubic)
+      easing: Easing.out(Easing.cubic),
     });
   }, []);
-  
+
   const handleGoBack = () => {
     // Slide out animation before navigating back
-    slideAnimation.value = withTiming(width, {
-      duration: 300,
-      easing: Easing.in(Easing.cubic)
-    }, () => {
-      runOnJS(router.back)();
-    });
+    slideAnimation.value = withTiming(
+      width,
+      {
+        duration: 300,
+        easing: Easing.in(Easing.cubic),
+      },
+      () => {
+        runOnJS(router.back)();
+      }
+    );
   };
-  
+
   const animatedStyles = useAnimatedStyle(() => {
     return {
-      transform: [{ translateX: slideAnimation.value }]
+      transform: [{ translateX: slideAnimation.value }],
     };
   });
 
@@ -63,9 +74,9 @@ export default function RegisterScreen() {
     try {
       setGoogleLoading(true);
       setError(null);
-      
+
       const result = await signInWithOAuth('google');
-      
+
       if (result.error) {
         if (result.error.message.includes('provider is not enabled')) {
           throw new Error(
@@ -74,17 +85,17 @@ export default function RegisterScreen() {
         }
         throw new Error(result.error.message);
       }
-      
+
       if (!result.url) {
         throw new Error('No authentication URL returned');
       }
-      
+
       // Open authentication URL in browser
       const browserResult = await WebBrowser.openAuthSessionAsync(
-        result.url, 
+        result.url,
         'clientcomm://auth/callback'
       );
-      
+
       if (browserResult.type === 'success') {
         // Success case is handled by auth callback
         console.log('Google sign-in completed successfully');
@@ -94,7 +105,10 @@ export default function RegisterScreen() {
         setError('Failed to complete sign-in process');
       }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Failed to sign in with Google';
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : 'Failed to sign in with Google';
       console.error('Google sign-in error:', errorMessage);
       setError(errorMessage);
     } finally {
@@ -104,9 +118,13 @@ export default function RegisterScreen() {
 
   const handleSubmit = async () => {
     setError(null);
-    
+
     // Validation
-    if (!formData.email.trim() || !formData.password.trim() || !formData.confirmPassword.trim()) {
+    if (
+      !formData.email.trim() ||
+      !formData.password.trim() ||
+      !formData.confirmPassword.trim()
+    ) {
       setError('Please fill in all required fields');
       return;
     }
@@ -128,7 +146,10 @@ export default function RegisterScreen() {
 
     setLoading(true);
     try {
-      const { error: signUpError } = await signUp(formData.email, formData.password);
+      const { error: signUpError } = await signUp(
+        formData.email,
+        formData.password
+      );
       if (signUpError) {
         switch (signUpError.message) {
           case 'User already registered':
@@ -160,18 +181,20 @@ export default function RegisterScreen() {
             Client<Text style={styles.commText}>Comm</Text>
           </Text>
         </View>
-        
+
         <View style={styles.headerContainer}>
           <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
             <ChevronLeft color="#333" size={24} />
           </TouchableOpacity>
           <Text style={styles.headerTitle}>Sign up for ClientComm</Text>
-          <View style={{ width: 32 }} /> {/* Empty space for balance */}
+          <View style={{ width: 32 }}>
+            <Text style={{ opacity: 0 }}>Balance</Text>
+          </View>
         </View>
 
         <View style={styles.formContainer}>
           {error && <Text style={styles.error}>{error}</Text>}
-          
+
           <TextInput
             label="Preferred name (optional)"
             value={formData.name}
@@ -192,7 +215,9 @@ export default function RegisterScreen() {
           <TextInput
             label="Password"
             value={formData.password}
-            onChangeText={(text) => setFormData({ ...formData, password: text })}
+            onChangeText={(text) =>
+              setFormData({ ...formData, password: text })
+            }
             secureTextEntry
             style={styles.input}
           />
@@ -200,7 +225,9 @@ export default function RegisterScreen() {
           <TextInput
             label="Confirm Password"
             value={formData.confirmPassword}
-            onChangeText={(text) => setFormData({ ...formData, confirmPassword: text })}
+            onChangeText={(text) =>
+              setFormData({ ...formData, confirmPassword: text })
+            }
             secureTextEntry
             style={styles.input}
           />
@@ -208,10 +235,9 @@ export default function RegisterScreen() {
           <View style={styles.termsContainer}>
             <Text style={styles.termsText}>
               By signing up, you agree to ClientComm's{' '}
-              <Text style={styles.termsLink}>Terms of Use</Text>
-              {' '}and{' '}
-              <Text style={styles.termsLink}>Privacy Policy</Text>. 
-              By providing your email, you consent to receive communications from ClientComm. 
+              <Text style={styles.termsLink}>Terms of Use</Text> and{' '}
+              <Text style={styles.termsLink}>Privacy Policy</Text>. By providing
+              your email, you consent to receive communications from ClientComm.
               You can opt-out anytime.
             </Text>
           </View>
