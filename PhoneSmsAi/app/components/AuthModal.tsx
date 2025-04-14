@@ -105,7 +105,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // Animation styles
   const animatedStyles = useAnimatedStyle(() => {
     return {
-      transform: [{ translateY: slideAnimation.value }]
+      transform: [
+        { translateY: slideAnimation.value }
+      ],
+      opacity: slideAnimation.value === height ? 0 : 1, // Hide completely when fully dismissed
     };
   });
 
@@ -124,27 +127,31 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   });
 
   const handleClose = () => {
-    // First fade out the content
-    contentOpacity.value = withTiming(0, { 
-      duration: 150 
-    });
+    // Sequence the animations properly for closing
     
-    // Then slide down the modal
+    // First immediately start fading out content and background
+    contentOpacity.value = withTiming(0, { duration: 100 });
+    overlayOpacity.value = withTiming(0, { duration: 200 });
+    
+    // Then slide away the modal quickly
     slideAnimation.value = withTiming(
       height, 
       { 
-        duration: 300,
-        easing: Easing.in(Easing.cubic)
+        duration: 200, // Faster animation
+        easing: Easing.out(Easing.cubic) // Use out easing for smoother motion
       }
     );
     
-    // Finally fade out the overlay
-    overlayOpacity.value = withTiming(0, { 
-      duration: 300,
-      easing: Easing.in(Easing.cubic)
-    }, () => {
-      runOnJS(onClose)();
-    });
+    // Call the onClose callback to update parent state
+    // Do this on a slight delay to ensure animations are in progress
+    setTimeout(() => {
+      onClose();
+    }, 50);
+    
+    // Reset ready state to hide the modal completely
+    setTimeout(() => {
+      setReady(false);
+    }, 200); // Same as animation duration
   };
 
   // Handle Google sign-in 
@@ -295,12 +302,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         hardwareAccelerated={true} // Use hardware acceleration for smoother animations
       >
         <TouchableWithoutFeedback onPress={handleClose}>
-          <Animated.View style={[
-            styles.overlay, 
-            overlayAnimatedStyles
-          ]}>
+          <Animated.View 
+            style={[
+              styles.overlay, 
+              overlayAnimatedStyles,
+              { display: (slideAnimation.value === height && !visible) ? 'none' : 'flex' }
+            ]}
+          >
             <TouchableWithoutFeedback>
-              <Animated.View style={[styles.modalContainer, animatedStyles]}>
+              <Animated.View 
+                style={[
+                  styles.modalContainer, 
+                  animatedStyles,
+                ]}
+              >
                 <View style={styles.header}>
                   <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
                     <AntDesign name="close" size={24} color="#333" />
@@ -398,7 +413,6 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 1000,
-    // No default background color - we use animated opacity
   },
   modalContainer: {
     backgroundColor: 'white',
@@ -417,8 +431,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 3.84,
     elevation: 5,
-    // Hardware acceleration for Android
-    backfaceVisibility: 'hidden',
+    // Add transform origin for animation
+    transformOrigin: 'bottom',
+    // Ensure content doesn't overflow during animation
     overflow: 'hidden',
   },
   header: {
