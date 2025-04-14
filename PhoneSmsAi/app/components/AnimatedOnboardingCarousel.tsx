@@ -317,11 +317,12 @@ interface AnimatedOnboardingCarouselProps {
   items: AnimatedCarouselItemType[];
   autoSlideInterval?: number;
   onCompleted?: () => void;
+  onSlideChange?: (index: number) => void;
 }
 
 export const AnimatedOnboardingCarousel: React.FC<
   AnimatedOnboardingCarouselProps
-> = ({ items, autoSlideInterval = 5000, onCompleted }) => {
+> = ({ items, autoSlideInterval = 5000, onCompleted, onSlideChange }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const [previousIndex, setPreviousIndex] = useState(0);
   const flatListRef = useRef<FlatList>(null);
@@ -348,6 +349,9 @@ export const AnimatedOnboardingCarousel: React.FC<
         animated: true,
       });
       setActiveIndex(index);
+
+      // Call the onSlideChange callback
+      onSlideChange?.(index);
 
       // If we've reached the last slide and it hasn't been marked as completed
       if (index === items.length - 1 && !animationCompleted.current) {
@@ -440,6 +444,9 @@ export const AnimatedOnboardingCarousel: React.FC<
             event.nativeEvent.contentOffset.x / width
           );
           setActiveIndex(slideIndex);
+
+          // Call the onSlideChange callback when user manually scrolls
+          onSlideChange?.(slideIndex);
 
           // Reset the auto-slide timer whenever the user manually changes slides
           if (timerRef.current) {

@@ -157,6 +157,7 @@ const carouselItems = [
 export default function WelcomeScreen() {
   const [authModalVisible, setAuthModalVisible] = useState(false);
   const [modalType, setModalType] = useState<'login' | 'signup'>('signup');
+  const [currentSlide, setCurrentSlide] = useState(0);
 
   const handleOpenSignup = () => {
     setModalType('signup');
@@ -172,6 +173,10 @@ export default function WelcomeScreen() {
     setModalType(type);
   };
 
+  const handleSlideChange = (index: number) => {
+    setCurrentSlide(index);
+  };
+
   return (
     <View style={styles.rootContainer}>
       <View style={styles.container}>
@@ -181,14 +186,21 @@ export default function WelcomeScreen() {
         <AnimatedOnboardingCarousel
           items={carouselItems}
           autoSlideInterval={6000}
+          onSlideChange={handleSlideChange}
         />
 
         {/* Bottom buttons */}
         <View style={styles.buttonContainer}>
           <Button
             mode="contained"
-            style={styles.signUpButton}
-            labelStyle={styles.buttonLabel}
+            style={[
+              styles.signUpButton,
+              currentSlide === 0 && styles.signUpButtonFirstSlide,
+            ]}
+            labelStyle={[
+              styles.buttonLabel,
+              currentSlide === 0 && styles.signUpLabelFirstSlide,
+            ]}
             onPress={handleOpenSignup}
           >
             Sign Up
@@ -240,20 +252,20 @@ const styles = StyleSheet.create({
   signUpButton: {
     width: '100%',
     borderRadius: 30,
-    paddingVertical: 8,
+    paddingVertical: 4,
     backgroundColor: '#000',
   },
   loginButton: {
     width: '100%',
     borderRadius: 30,
-    paddingVertical: 8,
+    paddingVertical: 4,
     backgroundColor: '#8F0B0B',
     marginTop: 10,
   },
   buttonLabel: {
     fontSize: 18,
     fontWeight: 'bold',
-    paddingVertical: 4,
+    paddingVertical: 2,
   },
   loginText: {
     marginTop: 20,
@@ -263,5 +275,11 @@ const styles = StyleSheet.create({
   loginLink: {
     fontWeight: 'bold',
     textDecorationLine: 'underline',
+  },
+  signUpButtonFirstSlide: {
+    backgroundColor: '#FFFFFF',
+  },
+  signUpLabelFirstSlide: {
+    color: '#000000',
   },
 });
