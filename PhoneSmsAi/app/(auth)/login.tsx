@@ -96,7 +96,7 @@ export default function LoginScreen() {
         easing: Easing.in(Easing.cubic),
       },
       () => {
-        runOnJS(() => router.replace('/(auth)'))();
+        runOnJS(router.push)('/(auth)');
       }
     );
   };

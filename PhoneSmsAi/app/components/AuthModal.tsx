@@ -39,16 +39,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const router = useRouter();
   const { signInWithOAuth } = useAuth();
   const [loading, setLoading] = useState(false);
-  const [ready, setReady] = useState(false);
+  // Track whether the modal is currently mounted in the DOM
+  const [mounted, setMounted] = useState(false);
+  
+  // Animation values
   const slideAnimation = useSharedValue(height);
   const contentOpacity = useSharedValue(0);
   const contentScale = useSharedValue(0.95);
   const overlayOpacity = useSharedValue(0);
 
+  // Handle initial mounting and unmounting of modal
   useEffect(() => {
-    if (visible) {
-      setReady(true);
-      
+    if (visible && !mounted) {
+      // When opening, first mount the component
+      setMounted(true);
+    }
+    
+    // No else clause - we'll handle unmounting after animations complete
+  }, [visible]);
+
+  // Handle animations when visibility or mounted state changes
+  useEffect(() => {
+    if (visible && mounted) {
+      // Start opening animations once mounted
       overlayOpacity.value = withTiming(1, { 
         duration: 200,
         easing: Easing.out(Easing.cubic)
@@ -63,95 +76,77 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         duration: 250,
         easing: Easing.out(Easing.ease)
       });
+      
       contentScale.value = withTiming(1, {
         duration: 300,
         easing: Easing.elastic(1.2)
       });
-    } else {
-      contentOpacity.value = withTiming(0, { duration: 100 });
-      slideAnimation.value = withTiming(height, {
-        duration: 300,
-        easing: Easing.in(Easing.cubic)
+    } else if (!visible && mounted) {
+      // Start closing animations
+      contentOpacity.value = withTiming(0, { 
+        duration: 150 
       });
+      
       overlayOpacity.value = withTiming(0, { 
-        duration: 300,
+        duration: 200,
         easing: Easing.in(Easing.cubic)
       });
       
-      setTimeout(() => {
-        setReady(false);
-      }, 300);
+      slideAnimation.value = withTiming(height, {
+        duration: 250,
+        easing: Easing.in(Easing.cubic)
+      }, () => {
+        // Only unmount after animations complete
+        // This ensures no animation interruption
+        runOnJS(setMounted)(false);
+      });
     }
-  }, [visible]);
+  }, [visible, mounted]);
 
+  // Handle animation when switching between login and signup
   useEffect(() => {
-    if (visible) {
-      contentOpacity.value = 0;
-      contentScale.value = 0.95;
+    if (mounted) {
+      // Fade out
+      contentOpacity.value = withTiming(0, { 
+        duration: 100
+      });
       
+      contentScale.value = withTiming(0.95, {
+        duration: 100
+      });
+      
+      // Fade in with a slight delay
       setTimeout(() => {
         contentOpacity.value = withTiming(1, { 
-          duration: 250,
-          easing: Easing.out(Easing.ease) 
+          duration: 250
         });
+        
         contentScale.value = withTiming(1, {
           duration: 300,
           easing: Easing.elastic(1.2)
         });
-      }, 50);
+      }, 120);
     }
   }, [type]);
 
   // Animation styles
-  const animatedStyles = useAnimatedStyle(() => {
-    return {
-      transform: [
-        { translateY: slideAnimation.value }
-      ],
-      opacity: slideAnimation.value === height ? 0 : 1, // Hide completely when fully dismissed
-    };
-  });
+  const animatedStyles = useAnimatedStyle(() => ({
+    transform: [{ translateY: slideAnimation.value }]
+  }));
 
-  const contentAnimatedStyles = useAnimatedStyle(() => {
-    return {
-      opacity: contentOpacity.value,
-      transform: [{ scale: contentScale.value }]
-    };
-  });
+  const contentAnimatedStyles = useAnimatedStyle(() => ({
+    opacity: contentOpacity.value,
+    transform: [{ scale: contentScale.value }]
+  }));
   
-  const overlayAnimatedStyles = useAnimatedStyle(() => {
-    return {
-      opacity: overlayOpacity.value,
-      backgroundColor: 'rgba(0, 0, 0, 0.5)'
-    };
-  });
+  const overlayAnimatedStyles = useAnimatedStyle(() => ({
+    opacity: overlayOpacity.value,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)'
+  }));
 
   const handleClose = () => {
-    // Sequence the animations properly for closing
-    
-    // First immediately start fading out content and background
-    contentOpacity.value = withTiming(0, { duration: 100 });
-    overlayOpacity.value = withTiming(0, { duration: 200 });
-    
-    // Then slide away the modal quickly
-    slideAnimation.value = withTiming(
-      height, 
-      { 
-        duration: 200, // Faster animation
-        easing: Easing.out(Easing.cubic) // Use out easing for smoother motion
-      }
-    );
-    
-    // Call the onClose callback to update parent state
-    // Do this on a slight delay to ensure animations are in progress
-    setTimeout(() => {
-      onClose();
-    }, 50);
-    
-    // Reset ready state to hide the modal completely
-    setTimeout(() => {
-      setReady(false);
-    }, 200); // Same as animation duration
+    // Just update parent state, animations are handled by useEffect
+    onClose();
   };
 
   // Handle Google sign-in 
@@ -233,89 +228,51 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   // Modify the email auth handler with a smooth transition animation
-  const handleEmailAuth = async () => {
-    // First slide the modal down with a smooth animation
-    slideAnimation.value = withTiming(height, {
-      duration: 300,
-      easing: Easing.in(Easing.cubic)
-    });
+  const handleEmailAuth = () => {
+    // Close the modal first
+    onClose();
     
-    // After the animation is complete, navigate to the appropriate screen
+    // Navigate after a short delay to allow close animation to start
     setTimeout(() => {
-      onClose(); // Close the modal
-      
-      // Navigation delay for smoother transition
-      setTimeout(() => {
-        if (type === 'login') {
-          router.push('/login');
-        } else {
-          router.push('/register');
-        }
-      }, 50);
-    }, 250);
+      if (type === 'login') {
+        router.push('/login');
+      } else {
+        router.push('/register');
+      }
+    }, 100);
   };
 
   // Update the toggle handler to safely handle the animation
   const handleToggleType = () => {
-    // Directly toggle the type without relying on animation callbacks
-    // which can sometimes cause issues in React Native
-    contentOpacity.value = 0;
-    contentScale.value = 0.95;
-    
-    // Use a simpler timeout approach instead of animation completion callbacks
-    setTimeout(() => {
-      onToggleType(type === 'login' ? 'signup' : 'login');
-      
-      // After a short delay, animate back in
-      setTimeout(() => {
-        contentOpacity.value = withTiming(1, { 
-          duration: 250,
-          easing: Easing.out(Easing.ease) 
-        });
-        contentScale.value = withTiming(1, {
-          duration: 300,
-          easing: Easing.elastic(1.2)
-        });
-      }, 50);
-    }, 150);
+    onToggleType(type === 'login' ? 'signup' : 'login');
   };
 
   const title = type === 'login' ? 'Log in to ClientComm' : 'Sign up for ClientComm';
   const subtitle = type === 'login' ? 'Welcome back' : 'Get your local phone number and free unlimited talk & text';
   const toggleMessage = type === 'login' ? 'Don\'t have an account?' : 'Already have an account?';
   const toggleAction = type === 'login' ? 'Sign Up' : 'Log In';
-  const toggleRoute = type === 'login' ? '/register' : '/login';
 
-  // Only render when ready or visible (prevents flash of white)
-  if (!ready && !visible) {
+  // Don't render anything if not mounted
+  if (!mounted) {
     return null;
   }
   
   return (
     <Portal>
       <Modal
-        visible={true} // Always visible, we control animation ourselves
+        visible={true}
         transparent={true}
-        animationType="none" // Disable built-in animations
+        animationType="none"
         onRequestClose={handleClose}
         statusBarTranslucent={true}
-        hardwareAccelerated={true} // Use hardware acceleration for smoother animations
+        hardwareAccelerated={true}
       >
         <TouchableWithoutFeedback onPress={handleClose}>
           <Animated.View 
-            style={[
-              styles.overlay, 
-              overlayAnimatedStyles,
-              { display: (slideAnimation.value === height && !visible) ? 'none' : 'flex' }
-            ]}
+            style={[styles.overlay, overlayAnimatedStyles]}
           >
             <TouchableWithoutFeedback>
-              <Animated.View 
-                style={[
-                  styles.modalContainer, 
-                  animatedStyles,
-                ]}
-              >
+              <Animated.View style={[styles.modalContainer, animatedStyles]}>
                 <View style={styles.header}>
                   <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
                     <AntDesign name="close" size={24} color="#333" />
@@ -329,7 +286,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   
                   <View style={styles.buttonContainer}>
                     <TouchableOpacity 
-                      key={`google-${type}`}
                       style={[
                         styles.providerButton,
                         loading && styles.providerButtonDisabled
@@ -346,7 +302,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </TouchableOpacity>
 
                     <TouchableOpacity 
-                      key={`facebook-${type}`}
                       style={[
                         styles.providerButton,
                         loading && styles.providerButtonDisabled
@@ -363,7 +318,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </TouchableOpacity>
 
                     <TouchableOpacity 
-                      key={`email-${type}`}
                       style={[
                         styles.providerButton,
                         loading && styles.providerButtonDisabled
@@ -431,9 +385,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 3.84,
     elevation: 5,
-    // Add transform origin for animation
     transformOrigin: 'bottom',
-    // Ensure content doesn't overflow during animation
     overflow: 'hidden',
   },
   header: {
@@ -451,7 +403,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   emptySpace: {
-    width: 30, // Match close button width for centering
+    width: 30,
   },
   subtitle: {
     fontSize: 16,

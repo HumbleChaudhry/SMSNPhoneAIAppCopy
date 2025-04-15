@@ -74,7 +74,7 @@ export default function RegisterScreen() {
         easing: Easing.in(Easing.cubic),
       },
       () => {
-        runOnJS(() => router.replace('/(auth)'))();
+        runOnJS(router.push)('/(auth)');
       }
     );
   };
