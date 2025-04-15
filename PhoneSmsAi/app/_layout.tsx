@@ -18,6 +18,7 @@ import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as SplashScreen from 'expo-splash-screen';
 import { useMessageStore } from '../src/stores/MessageStore';
 import { preloadMessages } from '../lib/messages';
+import { OrientationManager } from '../utils/OrientationManager';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -71,6 +72,7 @@ export default function RootLayout() {
             <ClientProvider>
               <GestureHandlerRootView style={styles.container}>
                 <NavigationGuard />
+                <OrientationManager />
                 <Stack
                   screenOptions={{
                     headerShown: false,

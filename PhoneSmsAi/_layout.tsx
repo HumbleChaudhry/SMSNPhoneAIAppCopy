@@ -17,6 +17,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useMessageStore } from './src/stores/MessageStore';
 import { preloadMessages } from './lib/messages';
 import { useCompanyStore } from './src/stores/CompanyStore';
+import { OrientationManager } from './utils/OrientationManager';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -52,6 +53,7 @@ function AppContent() {
   return (
     <GestureHandlerRootView style={styles.container}>
       <NavigationGuard />
+      <OrientationManager />
       <Stack
         screenOptions={{
           headerShown: false,

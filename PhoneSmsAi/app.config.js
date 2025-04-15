@@ -2,7 +2,7 @@ export default {
   name: "ClientComm",
   slug: "clientcomm",
   version: "1.0.0",
-  orientation: "portrait",
+  orientation: "default",
   icon: "./assets/icon.png",
   userInterfaceStyle: "light",
   splash: {
