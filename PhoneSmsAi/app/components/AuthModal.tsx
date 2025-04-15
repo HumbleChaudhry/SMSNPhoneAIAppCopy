@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { 
   View, 
   StyleSheet, 
@@ -8,20 +8,23 @@ import {
   Platform,
   Dimensions
 } from 'react-native';
-import { Button, Text, Divider, Portal, Provider } from 'react-native-paper';
-import { useRouter, Link } from 'expo-router';
+import { Text, Divider, Portal } from 'react-native-paper';
+import { useRouter } from 'expo-router';
 import Animated, { 
   useSharedValue, 
   useAnimatedStyle, 
   withTiming,
   Easing,
-  runOnJS
+  runOnJS,
+  cancelAnimation,
+  interpolate,
+  Extrapolate
 } from 'react-native-reanimated';
 import { useAuth } from '../../contexts/AuthContext';
-import { AntDesign, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { AntDesign, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 
-const { height } = Dimensions.get('window');
+const { height, width } = Dimensions.get('window');
 
 interface AuthModalProps {
   visible: boolean;
@@ -39,118 +42,162 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const router = useRouter();
   const { signInWithOAuth } = useAuth();
   const [loading, setLoading] = useState(false);
-  // Track whether the modal is currently mounted in the DOM
-  const [mounted, setMounted] = useState(false);
+  const [isRendered, setIsRendered] = useState(false);
+  
+  // We'll use this state to control what content is displayed
+  const [displayedType, setDisplayedType] = useState<'login' | 'signup'>(type);
   
   // Animation values
   const slideAnimation = useSharedValue(height);
-  const contentOpacity = useSharedValue(0);
+  const contentOpacity = useSharedValue(1);
   const contentScale = useSharedValue(0.95);
   const overlayOpacity = useSharedValue(0);
+  
+  // Animation value for toggle transition
+  const toggleAnimation = useSharedValue(0);
+  // Flag to track if we're in transition
+  const [isTransitioning, setIsTransitioning] = useState(false);
 
-  // Handle initial mounting and unmounting of modal
+  // Handle modal visibility
   useEffect(() => {
-    if (visible && !mounted) {
-      // When opening, first mount the component
-      setMounted(true);
-    }
-    
-    // No else clause - we'll handle unmounting after animations complete
-  }, [visible]);
-
-  // Handle animations when visibility or mounted state changes
-  useEffect(() => {
-    if (visible && mounted) {
-      // Start opening animations once mounted
-      overlayOpacity.value = withTiming(1, { 
-        duration: 200,
-        easing: Easing.out(Easing.cubic)
-      });
+    // When opening
+    if (visible) {
+      setIsRendered(true);
+      setDisplayedType(type);
       
-      slideAnimation.value = withTiming(0, {
-        duration: 300,
-        easing: Easing.out(Easing.cubic)
-      });
+      // Cancel any ongoing animations to prevent conflicts
+      cancelAnimation(slideAnimation);
+      cancelAnimation(overlayOpacity);
+      cancelAnimation(contentOpacity);
+      cancelAnimation(contentScale);
       
-      contentOpacity.value = withTiming(1, { 
-        duration: 250,
-        easing: Easing.out(Easing.ease)
+      // Start animations with proper timing and easing
+      requestAnimationFrame(() => {
+        overlayOpacity.value = withTiming(1, { 
+          duration: 200,
+          easing: Easing.out(Easing.cubic)
+        });
+        
+        slideAnimation.value = withTiming(0, {
+          duration: 280, 
+          easing: Easing.out(Easing.cubic)
+        });
+        
+        contentOpacity.value = withTiming(1, { 
+          duration: 250,
+          easing: Easing.out(Easing.cubic)
+        });
+        
+        contentScale.value = withTiming(1, {
+          duration: 280,
+          easing: Easing.out(Easing.cubic)
+        });
       });
+    } 
+    // When closing
+    else if (isRendered) {
+      // Cancel any ongoing animations
+      cancelAnimation(slideAnimation);
+      cancelAnimation(overlayOpacity);
+      cancelAnimation(contentOpacity);
       
-      contentScale.value = withTiming(1, {
-        duration: 300,
-        easing: Easing.elastic(1.2)
-      });
-    } else if (!visible && mounted) {
-      // Start closing animations
+      // Run closing animations
       contentOpacity.value = withTiming(0, { 
-        duration: 150 
+        duration: 100,
+        easing: Easing.in(Easing.cubic)
       });
       
       overlayOpacity.value = withTiming(0, { 
-        duration: 200,
+        duration: 180,
         easing: Easing.in(Easing.cubic)
       });
       
       slideAnimation.value = withTiming(height, {
-        duration: 250,
+        duration: 220,
         easing: Easing.in(Easing.cubic)
       }, () => {
-        // Only unmount after animations complete
-        // This ensures no animation interruption
-        runOnJS(setMounted)(false);
+        // Unmount only when animation completes
+        runOnJS(setIsRendered)(false);
       });
     }
-  }, [visible, mounted]);
+  }, [visible]);
 
-  // Handle animation when switching between login and signup
+  // Track type changes to trigger animations
   useEffect(() => {
-    if (mounted) {
-      // Fade out
-      contentOpacity.value = withTiming(0, { 
-        duration: 100
-      });
+    if (displayedType !== type && isRendered && !isTransitioning) {
+      // Mark that we're in transition
+      setIsTransitioning(true);
       
-      contentScale.value = withTiming(0.95, {
-        duration: 100
-      });
+      // Set direction based on transition type (1 for login->signup, -1 for signup->login)
+      const direction = type === 'login' ? -1 : 1;
       
-      // Fade in with a slight delay
-      setTimeout(() => {
-        contentOpacity.value = withTiming(1, { 
-          duration: 250
-        });
+      // Slide out animation
+      toggleAnimation.value = withTiming(direction, {
+        duration: 200,
+        easing: Easing.inOut(Easing.cubic)
+      }, () => {
+        // After slide out completes, change the displayed content
+        runOnJS(setDisplayedType)(type);
         
-        contentScale.value = withTiming(1, {
-          duration: 300,
-          easing: Easing.elastic(1.2)
+        // Reset the animation position to the opposite side
+        toggleAnimation.value = -direction;
+        
+        // Then slide in from opposite direction
+        toggleAnimation.value = withTiming(0, {
+          duration: 200,
+          easing: Easing.out(Easing.cubic)
+        }, () => {
+          // Mark transition as complete
+          runOnJS(setIsTransitioning)(false);
         });
-      }, 120);
+      });
     }
-  }, [type]);
+  }, [type, displayedType, isRendered, isTransitioning]);
 
-  // Animation styles
+  // Memoized animation styles to prevent unnecessary recalculations
   const animatedStyles = useAnimatedStyle(() => ({
     transform: [{ translateY: slideAnimation.value }]
-  }));
+  }), []);
 
-  const contentAnimatedStyles = useAnimatedStyle(() => ({
-    opacity: contentOpacity.value,
-    transform: [{ scale: contentScale.value }]
-  }));
+  const contentAnimatedStyles = useAnimatedStyle(() => {
+    // Interpolate translateX to create a full slide effect
+    const translateX = interpolate(
+      toggleAnimation.value,
+      [-1, 0, 1],
+      [width * 0.6, 0, -width * 0.6],
+      Extrapolate.CLAMP
+    );
+    
+    // Interpolate opacity to fade content during transition
+    const opacity = interpolate(
+      Math.abs(toggleAnimation.value),
+      [0, 0.6, 1],
+      [1, 0.5, 0],
+      Extrapolate.CLAMP
+    );
+    
+    return {
+      opacity: contentOpacity.value * opacity,
+      transform: [
+        { translateX },
+        { scale: contentScale.value }
+      ]
+    };
+  }, []);
   
   const overlayAnimatedStyles = useAnimatedStyle(() => ({
     opacity: overlayOpacity.value,
     backgroundColor: 'rgba(0, 0, 0, 0.5)'
-  }));
+  }), []);
 
-  const handleClose = () => {
-    // Just update parent state, animations are handled by useEffect
+  // Memoized handlers to prevent unnecessary re-renders
+  const handleClose = useCallback(() => {
     onClose();
-  };
+  }, [onClose]);
 
-  // Handle Google sign-in 
-  const handleGoogleSignIn = async () => {
+  const handleGoogleSignIn = useCallback(async () => {
+    if (loading || isTransitioning) return;
+    
     try {
       setLoading(true);
       
@@ -158,18 +205,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       
       if (result.error) {
         if (result.error.message.includes('provider is not enabled')) {
-          throw new Error(
-            'Google sign-in is not enabled. Please ask your administrator to enable Google authentication in the Supabase dashboard.'
-          );
+          console.error('Google provider not enabled');
+          return;
         }
-        throw new Error(result.error.message);
+        throw result.error;
       }
       
-      if (!result.url) {
-        throw new Error('No authentication URL returned');
-      }
+      if (!result.url) return;
       
-      // For mobile, we need to open the URL in a browser
+      // For mobile, open browser auth session
       if (Platform.OS !== 'web') {
         const browserResult = await WebBrowser.openAuthSessionAsync(
           result.url, 
@@ -177,39 +221,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         );
         
         if (browserResult.type === 'success') {
-          // The user was redirected back to our app
-          // Just wait for the auth state to update
           handleClose();
-        } else if (browserResult.type === 'cancel') {
-          console.log('Sign-in was cancelled');
-        } else {
-          console.log('Failed to complete sign-in process');
         }
       }
-      // For web, the redirect happens automatically
-    } catch (err: unknown) {
+    } catch (err) {
       console.error('Google sign-in error:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [loading, isTransitioning, signInWithOAuth, handleClose]);
 
-  // Handle Facebook sign-in
-  const handleFacebookSignIn = async () => {
+  const handleFacebookSignIn = useCallback(async () => {
+    if (loading || isTransitioning) return;
+    
     try {
       setLoading(true);
       
       const result = await signInWithOAuth('facebook');
       
-      if (result.error) {
-        throw new Error(result.error.message);
-      }
+      if (result.error || !result.url) return;
       
-      if (!result.url) {
-        throw new Error('No authentication URL returned');
-      }
-      
-      // For mobile, we need to open the URL in a browser
+      // For mobile, open browser auth session
       if (Platform.OS !== 'web') {
         const browserResult = await WebBrowser.openAuthSessionAsync(
           result.url, 
@@ -220,40 +252,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           handleClose();
         }
       }
-    } catch (err: unknown) {
+    } catch (err) {
       console.error('Facebook sign-in error:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [loading, isTransitioning, signInWithOAuth, handleClose]);
 
-  // Modify the email auth handler with a smooth transition animation
-  const handleEmailAuth = () => {
-    // Close the modal first
+  const handleEmailAuth = useCallback(() => {
+    if (isTransitioning) return;
+    
     onClose();
     
-    // Navigate after a short delay to allow close animation to start
-    setTimeout(() => {
-      if (type === 'login') {
-        router.push('/login');
-      } else {
-        router.push('/register');
-      }
-    }, 100);
-  };
+    // Navigate after a short delay for animation
+    const route = displayedType === 'login' ? '/login' : '/register';
+    setTimeout(() => router.push(route), 80);
+  }, [router, displayedType, onClose, isTransitioning]);
 
-  // Update the toggle handler to safely handle the animation
-  const handleToggleType = () => {
-    onToggleType(type === 'login' ? 'signup' : 'login');
-  };
+  const handleToggleType = useCallback(() => {
+    if (isTransitioning) return; // Prevent multiple transitions
+    onToggleType(displayedType === 'login' ? 'signup' : 'login');
+  }, [displayedType, onToggleType, isTransitioning]);
 
-  const title = type === 'login' ? 'Log in to ClientComm' : 'Sign up for ClientComm';
-  const subtitle = type === 'login' ? 'Welcome back' : 'Get your local phone number and free unlimited talk & text';
-  const toggleMessage = type === 'login' ? 'Don\'t have an account?' : 'Already have an account?';
-  const toggleAction = type === 'login' ? 'Sign Up' : 'Log In';
+  // Memoize static text values
+  const modalTexts = useMemo(() => ({
+    title: displayedType === 'login' ? 'Log in to ClientComm' : 'Sign up for ClientComm',
+    subtitle: displayedType === 'login' ? 'Welcome back' : 'Get your local phone number and free unlimited talk & text',
+    toggleMessage: displayedType === 'login' ? 'Don\'t have an account?' : 'Already have an account?',
+    toggleAction: displayedType === 'login' ? 'Sign Up' : 'Log In',
+    googleAction: displayedType === 'login' ? 'Continue with Google' : 'Sign Up with Google',
+    facebookAction: displayedType === 'login' ? 'Continue with Facebook' : 'Sign Up with Facebook',
+    emailAction: displayedType === 'login' ? 'Log In with Email' : 'Sign Up with Email'
+  }), [displayedType]);
 
-  // Don't render anything if not mounted
-  if (!mounted) {
+  if (!isRendered) {
     return null;
   }
   
@@ -268,86 +300,81 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         hardwareAccelerated={true}
       >
         <TouchableWithoutFeedback onPress={handleClose}>
-          <Animated.View 
-            style={[styles.overlay, overlayAnimatedStyles]}
-          >
+          <Animated.View style={[styles.overlay, overlayAnimatedStyles]}>
             <TouchableWithoutFeedback>
               <Animated.View style={[styles.modalContainer, animatedStyles]}>
                 <View style={styles.header}>
-                  <TouchableOpacity onPress={handleClose} style={styles.closeButton}>
+                  <TouchableOpacity onPress={handleClose} style={styles.closeButton} activeOpacity={0.7}>
                     <AntDesign name="close" size={24} color="#333" />
                   </TouchableOpacity>
-                  <Text style={styles.headerTitle}>{title}</Text>
+                  <Text style={styles.headerTitle}>{modalTexts.title}</Text>
                   <View style={styles.emptySpace} />
                 </View>
                 
                 <Animated.View style={contentAnimatedStyles}>
-                  <Text style={styles.subtitle}>{subtitle}</Text>
+                  <View style={styles.subtitleContainer}>
+                    <Text style={styles.subtitle}>{modalTexts.subtitle}</Text>
+                  </View>
                   
                   <View style={styles.buttonContainer}>
                     <TouchableOpacity 
-                      style={[
-                        styles.providerButton,
-                        loading && styles.providerButtonDisabled
-                      ]}
+                      style={[styles.providerButton, loading && styles.providerButtonDisabled]}
                       onPress={handleGoogleSignIn}
-                      disabled={loading}
+                      disabled={loading || isTransitioning}
+                      activeOpacity={0.8}
                     >
                       <View style={styles.providerIconContainer}>
                         <AntDesign name="google" size={24} color="#4285F4" />
                       </View>
-                      <Text style={styles.providerButtonText}>
-                        {type === 'login' ? 'Continue with Google' : 'Sign Up with Google'}
-                      </Text>
+                      <Text style={styles.providerButtonText}>{modalTexts.googleAction}</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity 
-                      style={[
-                        styles.providerButton,
-                        loading && styles.providerButtonDisabled
-                      ]}
+                      style={[styles.providerButton, loading && styles.providerButtonDisabled]}
                       onPress={handleFacebookSignIn}
-                      disabled={loading}
+                      disabled={loading || isTransitioning}
+                      activeOpacity={0.8}
                     >
                       <View style={styles.providerIconContainer}>
                         <AntDesign name="facebook-square" size={24} color="#3b5998" />
                       </View>
-                      <Text style={styles.providerButtonText}>
-                        {type === 'login' ? 'Continue with Facebook' : 'Sign Up with Facebook'}
-                      </Text>
+                      <Text style={styles.providerButtonText}>{modalTexts.facebookAction}</Text>
                     </TouchableOpacity>
 
                     <TouchableOpacity 
-                      style={[
-                        styles.providerButton,
-                        loading && styles.providerButtonDisabled
-                      ]}
+                      style={[styles.providerButton, loading && styles.providerButtonDisabled]}
                       onPress={handleEmailAuth}
-                      disabled={loading}
+                      disabled={loading || isTransitioning}
+                      activeOpacity={0.8}
                     >
                       <View style={styles.providerIconContainer}>
                         <MaterialCommunityIcons name="email-outline" size={24} color="#555" />
                       </View>
-                      <Text style={styles.providerButtonText}>
-                        {type === 'login' ? 'Log In with Email' : 'Sign Up with Email'}
-                      </Text>
+                      <Text style={styles.providerButtonText}>{modalTexts.emailAction}</Text>
                     </TouchableOpacity>
                   </View>
 
                   <View style={styles.dividerContainer}>
                     <Divider style={styles.divider} />
-                    <Text style={styles.toggleAccountText}>{toggleMessage}</Text>
-                    <TouchableOpacity onPress={handleToggleType}>
-                      <Text style={styles.toggleLink}>{toggleAction}</Text>
+                    <Text style={styles.toggleAccountText}>{modalTexts.toggleMessage}</Text>
+                    <TouchableOpacity 
+                      onPress={handleToggleType} 
+                      activeOpacity={0.7}
+                      disabled={isTransitioning}
+                    >
+                      <Text style={styles.toggleLink}>{modalTexts.toggleAction}</Text>
                     </TouchableOpacity>
                   </View>
-
+                </Animated.View>
+                
+                {/* Static terms text outside the animated content */}
+                <View style={styles.termsContainer}>
                   <Text style={styles.termsText}>
                     By signing up or continuing, you acknowledge and agree to the{' '}
                     <Text style={styles.termsLink}>Terms of Use</Text>, <Text style={styles.termsLink}>911 Disclosures</Text>{' '}
                     and <Text style={styles.termsLink}>Privacy Policy</Text>.
                   </Text>
-                </Animated.View>
+                </View>
               </Animated.View>
             </TouchableWithoutFeedback>
           </Animated.View>
@@ -375,7 +402,7 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingTop: 15,
     paddingBottom: 40,
-    minHeight: 400,
+    height: 520,
     zIndex: 1001,
     shadowColor: '#000',
     shadowOffset: {
@@ -405,14 +432,18 @@ const styles = StyleSheet.create({
   emptySpace: {
     width: 30,
   },
+  subtitleContainer: {
+    height: 40,
+    marginBottom: 30,
+    justifyContent: 'center',
+  },
   subtitle: {
     fontSize: 16,
     color: '#555',
-    marginBottom: 30,
     textAlign: 'center',
   },
   buttonContainer: {
-    marginBottom: 30,
+    marginBottom: 20,
   },
   providerButton: {
     flexDirection: 'row',
@@ -456,6 +487,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#4285F4',
     fontWeight: '600',
+  },
+  termsContainer: {
+    marginTop: 10,
+    paddingTop: 5,
+    borderTopWidth: 1,
+    borderTopColor: '#f0f0f0',
   },
   termsText: {
     fontSize: 12,
