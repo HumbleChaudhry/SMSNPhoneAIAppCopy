@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AuthProvider } from './contexts/AuthContext';
+import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CompanyProvider } from './contexts/CompanyContext';
 import { ClientProvider } from './contexts/ClientContext';
 import { ThemeProvider, Provider as PaperProvider } from 'react-native-paper';
@@ -9,15 +9,14 @@ import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { Toast } from './src/components/Toast';
 import { theme } from './src/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { StyleSheet } from 'react-native';
-import { useAuth } from './contexts/AuthContext';
-import { Easing } from 'react-native';
+import { StyleSheet, View, ActivityIndicator } from 'react-native';
 import { Asset } from 'expo-asset';
 import * as Font from 'expo-font';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as SplashScreen from 'expo-splash-screen';
 import { useMessageStore } from './src/stores/MessageStore';
 import { preloadMessages } from './lib/messages';
+import { useCompanyStore } from './src/stores/CompanyStore';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -28,6 +27,65 @@ async function preloadFonts() {
   await Font.loadAsync(MaterialCommunityIcons.font);
 }
 
+function AppContent() {
+  const { user, loading: authLoading } = useAuth();
+  const { company, loadCompany, companyLoading } = useCompanyStore();
+  const [didInitialLoad, setDidInitialLoad] = useState(false);
+  
+  // Only load company once when user is authenticated
+  useEffect(() => {
+    if (user && !company && !companyLoading && !didInitialLoad) {
+      setDidInitialLoad(true);
+      loadCompany();
+    }
+  }, [user, company, companyLoading, didInitialLoad]);
+  
+  // Show loading indicator while loading company data
+  if (authLoading || companyLoading) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" color="#8F0B0B" />
+      </View>
+    );
+  }
+  
+  return (
+    <GestureHandlerRootView style={styles.container}>
+      <NavigationGuard />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: 'white' },
+        }}
+      >
+        <Stack.Screen name="index" />
+        <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
+        <Stack.Screen name="(app)" options={{ animation: 'none' }} />
+        <Stack.Screen name="auth/reset-password" options={{ animation: 'slide_from_right' }} />
+        <Stack.Screen
+          name="settings"
+          options={{
+            presentation: 'modal',
+            animation: 'fade',
+            animationDuration: 150,
+            gestureEnabled: true,
+          }}
+        />
+        <Stack.Screen
+          name="messages/[id]"
+          options={{
+            animation: 'slide_from_right',
+            animationDuration: 200,
+            gestureEnabled: true,
+            gestureDirection: 'horizontal',
+          }}
+        />
+      </Stack>
+      <Toast />
+    </GestureHandlerRootView>
+  );
+}
+
 export default function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
 
@@ -36,11 +94,6 @@ export default function RootLayout() {
       try {
         // Pre-load fonts and other assets
         await preloadFonts();
-
-        // DO NOT set up message subscription or preload messages here
-        // They will be set up after login and company selection in (app)/_layout.tsx
-
-        // You can also preload images here if needed
       } catch (e) {
         console.warn(e);
       } finally {
@@ -69,39 +122,7 @@ export default function RootLayout() {
         <PaperProvider theme={theme}>
           <CompanyProvider>
             <ClientProvider>
-              <GestureHandlerRootView style={styles.container}>
-                <NavigationGuard />
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: 'white' },
-                  }}
-                >
-                  <Stack.Screen name="index" />
-                  <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
-                  <Stack.Screen name="(app)" options={{ animation: 'none' }} />
-                  <Stack.Screen name="auth/reset-password" options={{ animation: 'slide_from_right' }} />
-                  <Stack.Screen
-                    name="settings"
-                    options={{
-                      presentation: 'modal',
-                      animation: 'fade',
-                      animationDuration: 150,
-                      gestureEnabled: true,
-                    }}
-                  />
-                  <Stack.Screen
-                    name="messages/[id]"
-                    options={{
-                      animation: 'slide_from_right',
-                      animationDuration: 200,
-                      gestureEnabled: true,
-                      gestureDirection: 'horizontal',
-                    }}
-                  />
-                </Stack>
-                <Toast />
-              </GestureHandlerRootView>
+              <AppContent />
             </ClientProvider>
           </CompanyProvider>
         </PaperProvider>

@@ -1,65 +1,43 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
+import 'react-native-url-polyfill/auto';
 
-// Only import React Native dependencies if we're in React Native
-const isReactNative = typeof navigator !== 'undefined' && navigator.product === 'ReactNative';
+// Create a single supabase client for interacting with your database
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL || '';
+const supabaseAnonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
 
-let storage = undefined;
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+  auth: {
+    storage: AsyncStorage,
+    autoRefreshToken: true,
+    persistSession: true,
+    detectSessionInUrl: false,
+  },
+});
 
-if (isReactNative) {
-  // Dynamically import React Native dependencies
-  require('react-native-url-polyfill/auto');
-  const { Platform } = require('react-native');
-  const SecureStore = require('expo-secure-store');
-
-  storage = Platform.OS === 'web' ? localStorage : {
-    getItem: async (key: string) => {
-      try {
-        return await SecureStore.getItemAsync(key);
-      } catch (error) {
-        console.warn('SecureStore getItem error:', error);
-        return null;
-      }
-    },
-    setItem: async (key: string, value: string) => {
-      try {
-        if (value.length > 2000) {
-          await SecureStore.setItemAsync(key, value.substring(0, 2000));
-        } else {
-          await SecureStore.setItemAsync(key, value);
-        }
-      } catch (error) {
-        console.warn('SecureStore setItem error:', error);
-      }
-    },
-    removeItem: async (key: string) => {
-      try {
-        await SecureStore.deleteItemAsync(key);
-      } catch (error) {
-        console.warn('SecureStore removeItem error:', error);
-      }
-    },
-  };
-}
-
-// Create client with appropriate credentials based on environment
-export const supabase = createClient(
-  isReactNative 
-    ? process.env.EXPO_PUBLIC_SUPABASE_URL!
-    : process.env.SUPABASE_URL!,
-  isReactNative
-    ? process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!
-    : process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  {
-    auth: storage ? {
-      storage,
-      autoRefreshToken: true,
-      persistSession: false,
-      detectSessionInUrl: false,
-    } : undefined
+// Add access to service role client (for admin operations) if needed
+export const getServiceClient = async () => {
+  const { data } = await supabase.functions.invoke('get-service-client');
+  if (!data) {
+    throw new Error('Could not get service client');
   }
-);
+  return createClient(supabaseUrl, data.serviceRoleKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
+};
 
-// NOTE: Make sure to enable Google authentication in the Supabase dashboard:
-// 1. Go to Authentication > Providers
-// 2. Toggle on Google provider
-// 3. Enter your Google OAuth Client ID and Secret
+/**
+ * Utility function to standardize error handling for Supabase operations
+ */
+export const handleSupabaseError = (error: any, operation: string): never => {
+  console.error(`Supabase ${operation} error:`, error);
+  
+  // Add any specific error handling logic here
+  
+  throw new Error(`Error during ${operation}: ${error.message || error}`);
+};
+
+export default supabase;

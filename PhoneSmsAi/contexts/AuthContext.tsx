@@ -4,9 +4,13 @@ import { supabase } from '../lib/supabase';
 import { Session, User, Provider, OAuthResponse } from '@supabase/supabase-js';
 import { ActivityIndicator, View, Platform } from 'react-native';
 import { useCompanyStore } from '../src/stores/CompanyStore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Define OAuthProvider type
 type OAuthProvider = Provider;
+
+// Key for storing active company info
+const ACTIVE_COMPANY_KEY = 'clientcomm.active_company';
 
 interface AuthContextType {
   user: User | null;
@@ -55,12 +59,35 @@ function useProtectedRoute(user: User | null) {
   const segments = useSegments();
   const navigationState = useRootNavigationState();
   const company = useCompanyStore((state) => state.company);
+  const setCompany = useCompanyStore((state) => state.setCompany);
   const lastPathRef = React.useRef('');
   const isNavigatingRef = React.useRef(false);
+  const [isCheckingStorage, setIsCheckingStorage] = useState(true);
+
+  // Load saved company on mount
+  useEffect(() => {
+    const loadCompany = async () => {
+      try {
+        if (user && !company) {
+          const savedCompanyData = await AsyncStorage.getItem(ACTIVE_COMPANY_KEY);
+          if (savedCompanyData) {
+            const savedCompany = JSON.parse(savedCompanyData);
+            setCompany(savedCompany);
+          }
+        }
+      } catch (error) {
+        console.error('Error loading saved company:', error);
+      } finally {
+        setIsCheckingStorage(false);
+      }
+    };
+
+    loadCompany();
+  }, [user, company]);
 
   useEffect(() => {
-    // Wait for navigation to be ready
-    if (!navigationState?.key) return;
+    // Wait for navigation to be ready and storage check to complete
+    if (!navigationState?.key || isCheckingStorage) return;
 
     // Prevent concurrent navigation
     if (isNavigatingRef.current) return;
@@ -77,6 +104,7 @@ function useProtectedRoute(user: User | null) {
         const isAuthPath = currentPath.startsWith('(auth)');
         const isCompanyPath = currentPath.includes('company');
         const isCompanySelect = currentPath === '(auth)/company/select';
+        const isOnboarding = currentPath === '(auth)';
 
         // Determine target path
         let targetPath = currentPath;
@@ -90,11 +118,15 @@ function useProtectedRoute(user: User | null) {
           hasCompany: !!company
         });
 
+        // Main routing logic
         if (!user && !isAuthPath) {
-          targetPath = '/(auth)/login';
+          // No user, redirect to auth flow
+          targetPath = '/(auth)';
         } else if (user && !company && !isCompanyPath) {
+          // User but no company, go to company select
           targetPath = '/(auth)/company/select';
-        } else if (user && company && isAuthPath && !isCompanyPath) {
+        } else if (user && company && (isAuthPath || isOnboarding) && !isCompanyPath) {
+          // User and company, but on auth pages or onboarding - go to app
           targetPath = '/(app)/dashboard';
         }
 
@@ -114,7 +146,7 @@ function useProtectedRoute(user: User | null) {
     };
 
     navigate();
-  }, [navigationState?.key, user?.id, company?.id]);
+  }, [navigationState?.key, user?.id, company?.id, isCheckingStorage]);
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -122,19 +154,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Only fetch session once on mount
+  // Initialize auth state from persistent storage
   useEffect(() => {
     let mounted = true;
 
     const initializeAuth = async () => {
       try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        if (mounted) {
-          setSession(session);
-          setUser(session?.user ?? null);
+        // Get current session from Supabase
+        const { data: { session }, error } = await supabase.auth.getSession();
+        
+        if (error) {
+          console.error('Error getting session:', error.message);
         }
+        
+        if (mounted) {
+          if (session) {
+            console.log('Found existing session');
+            setSession(session);
+            setUser(session.user);
+          } else {
+            console.log('No existing session found');
+            setSession(null);
+            setUser(null);
+          }
+        }
+      } catch (error) {
+        console.error('Session initialization error:', error);
       } finally {
         if (mounted) setLoading(false);
       }
@@ -142,12 +187,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     initializeAuth();
 
+    // Listen for auth changes
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange(async (event, newSession) => {
+      console.log('Auth state changed:', event);
+      
       if (mounted) {
-        setSession(session);
-        setUser(session?.user ?? null);
+        if (newSession) {
+          setSession(newSession);
+          setUser(newSession.user);
+          
+          // Store the company when signing in
+          if (event === 'SIGNED_IN') {
+            const { setCompany } = useCompanyStore.getState();
+            const company = useCompanyStore.getState().company;
+            
+            if (company) {
+              try {
+                await AsyncStorage.setItem(ACTIVE_COMPANY_KEY, JSON.stringify(company));
+              } catch (error) {
+                console.error('Error saving company to storage:', error);
+              }
+            }
+          }
+        } else if (event === 'SIGNED_OUT') {
+          setSession(null);
+          setUser(null);
+          
+          // Clear stored company on sign out
+          try {
+            await AsyncStorage.removeItem(ACTIVE_COMPANY_KEY);
+          } catch (error) {
+            console.error('Error removing company from storage:', error);
+          }
+        }
       }
     });
 
@@ -337,9 +411,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async (): Promise<void> => {
     try {
+      // Store reference to detect if we need to clear local storage
+      const wasSignedIn = !!user;
+      
       // Clear company state from the store first
       const { setCompany } = useCompanyStore.getState();
       await setCompany(null);
+      
+      // Clear saved company from persistent storage
+      if (wasSignedIn) {
+        try {
+          await AsyncStorage.removeItem(ACTIVE_COMPANY_KEY);
+        } catch (error) {
+          console.error('Error removing company from storage:', error);
+        }
+      }
       
       // Sign out from Supabase
       const { error } = await supabase.auth.signOut();
@@ -351,12 +437,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setSession(null);
       
-      // Navigate to auth welcome screen instead of login
+      // Navigate to auth welcome screen
       router.replace('/(auth)');
     } catch (error) {
       console.error('Error signing out:', error);
     }
   };
+
+  // Display loading indicator while initializing
+  if (loading) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+        <ActivityIndicator size="large" color="#8F0B0B" />
+      </View>
+    );
+  }
 
   const value = {
     user,
@@ -371,5 +466,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     verify2FA
   };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      <ProtectedRouteManager>
+        {children}
+      </ProtectedRouteManager>
+    </AuthContext.Provider>
+  );
+}
+
+// Separate component to handle protected routes
+function ProtectedRouteManager({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  useProtectedRoute(user);
+  return <>{children}</>;
 }
