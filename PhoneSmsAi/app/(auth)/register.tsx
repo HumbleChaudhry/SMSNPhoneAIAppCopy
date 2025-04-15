@@ -7,6 +7,9 @@ import {
   Platform,
   Dimensions,
   BackHandler,
+  KeyboardAvoidingView,
+  TouchableWithoutFeedback,
+  Keyboard,
 } from 'react-native';
 import { TextInput, Button, Text, Surface, Divider } from 'react-native-paper';
 import { Link, useRouter } from 'expo-router';
@@ -188,89 +191,103 @@ export default function RegisterScreen() {
     }
   };
 
+  const handleDismissKeyboard = () => {
+    Keyboard.dismiss();
+  };
+
   return (
     <Animated.View style={[styles.container, animatedStyles]}>
-      <ScrollView contentContainerStyle={styles.contentContainer}>
-        <View style={styles.logoContainer}>
-          <MessageSquareText size={48} color="#8F0B0B" />
-          <Text style={styles.logoText}>
-            Client<Text style={styles.commText}>Comm</Text>
-          </Text>
-        </View>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
+        <TouchableWithoutFeedback onPress={handleDismissKeyboard}>
+          <ScrollView 
+            contentContainerStyle={styles.contentContainer}
+            keyboardShouldPersistTaps="handled">
+            
+            <View style={styles.logoContainer}>
+              <MessageSquareText size={48} color="#8F0B0B" />
+              <Text style={styles.logoText}>
+                Client<Text style={styles.commText}>Comm</Text>
+              </Text>
+            </View>
 
-        <View style={styles.headerContainer}>
-          <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
-            <ChevronLeft color="#333" size={24} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Sign up for ClientComm</Text>
-          <View style={{ width: 32 }}>
-            <Text style={{ opacity: 0 }}>Balance</Text>
-          </View>
-        </View>
+            <View style={styles.headerContainer}>
+              <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
+                <ChevronLeft color="#333" size={24} />
+              </TouchableOpacity>
+              <Text style={styles.headerTitle}>Sign up for ClientComm</Text>
+              <View style={{ width: 32 }}>
+                <Text style={{ opacity: 0 }}>Balance</Text>
+              </View>
+            </View>
 
-        <View style={styles.formContainer}>
-          {error && <Text style={styles.error}>{error}</Text>}
+            <View style={styles.formContainer}>
+              {error && <Text style={styles.error}>{error}</Text>}
 
-          <TextInput
-            label="Preferred name (optional)"
-            value={formData.name}
-            onChangeText={(text) => setFormData({ ...formData, name: text })}
-            autoCapitalize="words"
-            style={styles.input}
-          />
+              <TextInput
+                label="Preferred name (optional)"
+                value={formData.name}
+                onChangeText={(text) => setFormData({ ...formData, name: text })}
+                autoCapitalize="words"
+                style={styles.input}
+              />
 
-          <TextInput
-            label="Email"
-            value={formData.email}
-            onChangeText={(text) => setFormData({ ...formData, email: text })}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            style={styles.input}
-          />
+              <TextInput
+                label="Email"
+                value={formData.email}
+                onChangeText={(text) => setFormData({ ...formData, email: text })}
+                autoCapitalize="none"
+                keyboardType="email-address"
+                style={styles.input}
+              />
 
-          <TextInput
-            label="Password"
-            value={formData.password}
-            onChangeText={(text) =>
-              setFormData({ ...formData, password: text })
-            }
-            secureTextEntry
-            style={styles.input}
-          />
+              <TextInput
+                label="Password"
+                value={formData.password}
+                onChangeText={(text) =>
+                  setFormData({ ...formData, password: text })
+                }
+                secureTextEntry
+                style={styles.input}
+              />
 
-          <TextInput
-            label="Confirm Password"
-            value={formData.confirmPassword}
-            onChangeText={(text) =>
-              setFormData({ ...formData, confirmPassword: text })
-            }
-            secureTextEntry
-            style={styles.input}
-          />
+              <TextInput
+                label="Confirm Password"
+                value={formData.confirmPassword}
+                onChangeText={(text) =>
+                  setFormData({ ...formData, confirmPassword: text })
+                }
+                secureTextEntry
+                style={styles.input}
+              />
 
-          <View style={styles.termsContainer}>
-            <Text style={styles.termsText}>
-              By signing up, you agree to ClientComm's{' '}
-              <Text style={styles.termsLink}>Terms of Use</Text> and{' '}
-              <Text style={styles.termsLink}>Privacy Policy</Text>. By providing
-              your email, you consent to receive communications from ClientComm.
-              You can opt-out anytime.
-            </Text>
-          </View>
+              <View style={styles.termsContainer}>
+                <Text style={styles.termsText}>
+                  By signing up, you agree to ClientComm's{' '}
+                  <Text style={styles.termsLink}>Terms of Use</Text> and{' '}
+                  <Text style={styles.termsLink}>Privacy Policy</Text>. By providing
+                  your email, you consent to receive communications from ClientComm.
+                  You can opt-out anytime.
+                </Text>
+              </View>
 
-          <Button
-            mode="contained"
-            onPress={handleSubmit}
-            loading={loading}
-            disabled={loading || googleLoading}
-            style={styles.signUpButton}
-            buttonColor="#8F0B0B"
-            labelStyle={styles.buttonLabel}
-          >
-            Sign up
-          </Button>
-        </View>
-      </ScrollView>
+              <Button
+                mode="contained"
+                onPress={handleSubmit}
+                loading={loading}
+                disabled={loading || googleLoading}
+                style={styles.signUpButton}
+                buttonColor="#8F0B0B"
+                labelStyle={styles.buttonLabel}
+              >
+                Sign up
+              </Button>
+            </View>
+          </ScrollView>
+        </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
     </Animated.View>
   );
 }

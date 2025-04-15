@@ -8,6 +8,9 @@ import {
   Image,
   Dimensions,
   BackHandler,
+  KeyboardAvoidingView,
+  TouchableWithoutFeedback,
+  Keyboard,
 } from 'react-native';
 import {
   TextInput,
@@ -339,6 +342,10 @@ export default function LoginScreen() {
     }
   };
 
+  const handleDismissKeyboard = () => {
+    Keyboard.dismiss();
+  };
+
   // Render two-factor authentication form
   if (twoFactorRequired) {
     return (
@@ -398,123 +405,132 @@ export default function LoginScreen() {
 
   return (
     <Animated.View style={[styles.container, animatedStyles]}>
-      <ScrollView contentContainerStyle={styles.contentContainer}>
-        <View style={styles.logoContainer}>
-          <MessageSquareText size={48} color="#8F0B0B" />
-          <Text style={styles.logoText}>
-            Client<Text style={styles.commText}>Comm</Text>
-          </Text>
-        </View>
-
-        <View style={styles.headerContainer}>
-          <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
-            <ChevronLeft color="#333" size={24} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Log in to ClientComm</Text>
-          <View style={{ width: 32 }}>
-            <Text style={{ opacity: 0 }}>Balance</Text>
-          </View>
-        </View>
-
-        <View style={styles.formContainer}>
-          {error && <Text style={styles.error}>{error}</Text>}
-
-          {twoFactorRequired ? (
-            <>
-              <Text style={styles.twoFactorText}>
-                Please enter the verification code sent to your phone.
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        style={{ flex: 1 }}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
+        <TouchableWithoutFeedback onPress={handleDismissKeyboard}>
+          <ScrollView
+            contentContainerStyle={styles.contentContainer}
+            keyboardShouldPersistTaps="handled">
+            <View style={styles.logoContainer}>
+              <MessageSquareText size={28} color="#333" />
+              <Text style={styles.logoText}>
+                Client<Text style={styles.commText}>Comm</Text>
               </Text>
-              <TextInput
-                label="Verification Code"
-                value={twoFactorCode}
-                onChangeText={setTwoFactorCode}
-                style={styles.input}
-                keyboardType="number-pad"
-                maxLength={6}
-              />
-              <Button
-                mode="contained"
-                onPress={handleTwoFactorVerification}
-                loading={loading}
-                disabled={loading}
-                style={styles.loginButton}
-                buttonColor="#8F0B0B"
-                labelStyle={styles.buttonLabel}
-              >
-                Verify
-              </Button>
-            </>
-          ) : (
-            <>
-              <TextInput
-                label="Email"
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-                style={styles.input}
-              />
-              <TextInput
-                label="Password"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-                style={styles.input}
-              />
+            </View>
 
-              <View style={styles.actionsRow}>
-                <TouchableOpacity
-                  onPress={handleForgotPassword}
-                  style={styles.forgotButton}
-                >
-                  <Text style={{ color: '#8F0B0B' }}>Forgot password?</Text>
-                </TouchableOpacity>
-
-                {biometricsAvailable && (
-                  <TouchableOpacity
-                    onPress={toggleBiometrics}
-                    style={styles.biometricsButton}
-                  >
-                    <View
-                      style={{ flexDirection: 'row', alignItems: 'center' }}
-                    >
-                      <Text style={{ color: '#8F0B0B', marginRight: 4 }}>
-                        {biometricsEnabled ? 'Disable' : 'Enable'} biometrics
-                      </Text>
-                      <Fingerprint color="#8F0B0B" size={20} />
-                    </View>
-                  </TouchableOpacity>
-                )}
+            <View style={styles.headerContainer}>
+              <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
+                <ChevronLeft color="#333" size={24} />
+              </TouchableOpacity>
+              <Text style={styles.headerTitle}>Log in to ClientComm</Text>
+              <View style={{ width: 32 }}>
+                <Text style={{ opacity: 0 }}>Balance</Text>
               </View>
+            </View>
 
-              <Button
-                mode="contained"
-                onPress={() => handleSignIn()}
-                loading={loading}
-                disabled={loading || googleLoading}
-                style={styles.loginButton}
-                buttonColor="#8F0B0B"
-                labelStyle={styles.buttonLabel}
-              >
-                Log in
-              </Button>
+            <View style={styles.formContainer}>
+              {error && <Text style={styles.error}>{error}</Text>}
 
-              {biometricsAvailable && biometricsEnabled && (
-                <TouchableOpacity
-                  style={styles.biometricLoginButton}
-                  onPress={handleBiometricAuth}
-                  disabled={loading}
-                >
-                  <Fingerprint color="#8F0B0B" size={24} />
-                  <Text style={styles.biometricLoginText}>
-                    Sign in with biometrics
+              {twoFactorRequired ? (
+                <>
+                  <Text style={styles.twoFactorText}>
+                    Please enter the verification code sent to your phone.
                   </Text>
-                </TouchableOpacity>
+                  <TextInput
+                    label="Verification Code"
+                    value={twoFactorCode}
+                    onChangeText={setTwoFactorCode}
+                    style={styles.input}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                  />
+                  <Button
+                    mode="contained"
+                    onPress={handleTwoFactorVerification}
+                    loading={loading}
+                    disabled={loading}
+                    style={styles.loginButton}
+                    buttonColor="#8F0B0B"
+                    labelStyle={styles.buttonLabel}
+                  >
+                    Verify
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <TextInput
+                    label="Email"
+                    value={email}
+                    onChangeText={setEmail}
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    style={styles.input}
+                  />
+                  <TextInput
+                    label="Password"
+                    value={password}
+                    onChangeText={setPassword}
+                    secureTextEntry
+                    style={styles.input}
+                  />
+
+                  <View style={styles.actionsRow}>
+                    <TouchableOpacity
+                      onPress={handleForgotPassword}
+                      style={styles.forgotButton}
+                    >
+                      <Text style={{ color: '#8F0B0B' }}>Forgot password?</Text>
+                    </TouchableOpacity>
+
+                    {biometricsAvailable && (
+                      <TouchableOpacity
+                        onPress={toggleBiometrics}
+                        style={styles.biometricsButton}
+                      >
+                        <View
+                          style={{ flexDirection: 'row', alignItems: 'center' }}
+                        >
+                          <Text style={{ color: '#8F0B0B', marginRight: 4 }}>
+                            {biometricsEnabled ? 'Disable' : 'Enable'} biometrics
+                          </Text>
+                          <Fingerprint color="#8F0B0B" size={20} />
+                        </View>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  <Button
+                    mode="contained"
+                    onPress={() => handleSignIn()}
+                    loading={loading}
+                    disabled={loading || googleLoading}
+                    style={styles.loginButton}
+                    buttonColor="#8F0B0B"
+                    labelStyle={styles.buttonLabel}
+                  >
+                    Log in
+                  </Button>
+
+                  {biometricsAvailable && biometricsEnabled && (
+                    <TouchableOpacity
+                      style={styles.biometricLoginButton}
+                      onPress={handleBiometricAuth}
+                      disabled={loading}
+                    >
+                      <Fingerprint color="#8F0B0B" size={24} />
+                      <Text style={styles.biometricLoginText}>
+                        Sign in with biometrics
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </>
               )}
-            </>
-          )}
-        </View>
-      </ScrollView>
+            </View>
+          </ScrollView>
+        </TouchableWithoutFeedback>
+      </KeyboardAvoidingView>
     </Animated.View>
   );
 }
