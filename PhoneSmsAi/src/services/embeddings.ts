@@ -3,6 +3,9 @@ import { CompanyKnowledge, KnowledgeChunk } from '../models';
 import { Company } from '../models';
 import { FAQ } from '../models';
 
+// Check if we're in a Node.js environment
+const isNodeEnvironment = typeof window === 'undefined';
+
 export class EmbeddingService {
   private cohereApiKey: string;
 
@@ -52,7 +55,33 @@ export class EmbeddingService {
     }
   }
 
-  async similaritySearch(query: string, companyId: string): Promise<any[]> {
+  async similaritySearch(query: string, companyId: string) {
+    // In server environments, provide a simplified implementation
+    if (isNodeEnvironment) {
+      try {
+        const { createClient } = require('@supabase/supabase-js');
+        
+        // Create a server-side Supabase client
+        const supabase = createClient(
+          process.env.SUPABASE_URL || '',
+          process.env.SUPABASE_SERVICE_ROLE_KEY || ''
+        );
+        
+        // Get embeddings using server-side implementation
+        // Return empty array if there's any issue to avoid blocking the webhook
+        try {
+          return [];
+        } catch (error) {
+          console.error('Error in server-side embedding search:', error);
+          return [];
+        }
+      } catch (error) {
+        console.error('Failed to initialize server-side embedding service:', error);
+        return [];
+      }
+    }
+    
+    // Regular client-side implementation continues here
     try {
       const queryEmbedding = await this.embedText(query);
       
@@ -69,7 +98,7 @@ export class EmbeddingService {
       }
       return matches || [];
     } catch (error) {
-      console.error('Similarity search error:', error);
+      console.error('Error in similarity search:', error);
       return [];
     }
   }

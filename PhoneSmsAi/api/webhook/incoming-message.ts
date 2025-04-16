@@ -4,10 +4,13 @@ import getRawBody from 'raw-body';
 import querystring from 'querystring';
 import { supabase } from '../../lib/supabase-api';
 import { MessageContext } from '../../src/services/ai/messageTypes';
-import { EmbeddingService } from '../../src/services/embeddings';
-import AISchedulingService from '../../src/services/AISchedulingService';
+// Import EmbeddingService dynamically to prevent loading React Native dependencies
+// import { EmbeddingService } from '../../src/services/embeddings';
 import { createClient } from '@supabase/supabase-js';
 import { CloudAIService } from '../../api/ai/cloudAI';
+
+// Removed AISchedulingService import as it uses React Native dependencies
+// We don't use this service in the webhook handler anyway
 
 // Disable Vercel's automatic body parsing
 export const config = {
@@ -319,6 +322,15 @@ async function generateAIResponseForMessage(
   return await aiService.generateResponse(messageBody, context);
 }
 
+// Create a simplified version of EmbeddingService for server-side use
+class ServerEmbeddingService {
+  async similaritySearch(query: string, companyId: string): Promise<any[]> {
+    console.log('Using server-side embedding service (simplified)');
+    // Return empty results to avoid React Native dependencies
+    return [];
+  }
+}
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   console.log('=== INCOMING MESSAGE WEBHOOK START ===');
   console.log('Request headers:', req.headers);
@@ -326,27 +338,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     // Get and parse the raw body
     const rawBody = await getRawBody(req, { encoding: 'utf8' });
-  console.log('Raw body:', rawBody);
+    console.log('Raw body:', rawBody);
 
-  const parsedBody = querystring.parse(rawBody) as unknown as TwilioWebhookBody;
-  console.log('Parsed body:', parsedBody);
+    const parsedBody = querystring.parse(rawBody) as unknown as TwilioWebhookBody;
+    console.log('Parsed body:', parsedBody);
 
     // Validate Twilio request
-  const twilioSignature = req.headers['x-twilio-signature'] as string;
-  const url = 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
+    const twilioSignature = req.headers['x-twilio-signature'] as string;
+    const url = 'https://phone-sms-ai.vercel.app/api/webhook/incoming-message';
     console.log('Validating Twilio request:', { twilioSignature, url });
 
-  const isValid = twilio.validateRequest(
-      process.env.TWILIO_AUTH_TOKEN!,
-    twilioSignature,
-    url,
-      { ...parsedBody }
-  );
+    const isValid = twilio.validateRequest(
+        process.env.TWILIO_AUTH_TOKEN!,
+      twilioSignature,
+      url,
+        { ...parsedBody }
+    );
 
-  if (!isValid) {
-    console.error('Invalid Twilio signature');
-    return res.status(401).json({ error: 'Invalid signature' });
-  }
+    if (!isValid) {
+      console.error('Invalid Twilio signature');
+      return res.status(401).json({ error: 'Invalid signature' });
+    }
     console.log('✅ Twilio signature validated');
 
     const { From: from, Body: body, MessageSid: messageId } = parsedBody;
@@ -512,17 +524,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Get company data
     console.log('Fetching company data...');
-    const { data: company } = await supabase
+    console.log('Company ID to fetch:', clientData.company_id);
+
+    // Define company variable that will be set by one of the two methods
+    let company: any;
+
+    // First try to find the company using the standard approach
+    const { data: standardCompany, error: companyError } = await supabase
       .from('companies')
       .select('*')
       .eq('id', clientData.company_id)
       .single();
 
-    if (!company) {
-      console.error('Company not found:', clientData.company_id);
-      throw new Error(`Company not found for ID: ${clientData.company_id}`);
+    // If successful, use it
+    if (standardCompany && !companyError) {
+      company = standardCompany;
+      console.log('✅ Found company with standard query:', { id: company.id, name: company.name });
+    } 
+    // If first approach fails, try with the special security definer function
+    else {
+      console.error('Error fetching company with standard query:', companyError);
+      console.log('Trying to fetch company using security definer function...');
+      
+      // Try using the security definer function that bypasses RLS
+      const { data: companyFromFunction, error: functionError } = await supabase
+        .rpc('find_company_by_id', { company_id_param: clientData.company_id })
+        .single();
+        
+      if (functionError || !companyFromFunction) {
+        console.error('Error fetching company with function:', functionError);
+        
+        // Try to list all companies to see if they exist
+        const { data: allCompanies, error: listError } = await supabase
+          .from('companies')
+          .select('id, name')
+          .limit(10);
+        
+        console.log('Available companies:', allCompanies, 'Error listing:', listError);
+        
+        throw new Error(`Company not found for ID: ${clientData.company_id}`);
+      }
+      
+      // Set the company variable using the function result
+      company = companyFromFunction as any;
+      console.log('✅ Found company using security definer function:', { id: company.id, name: company.name });
     }
-    console.log('✅ Found company:', { id: company.id, name: company.name });
+
+    // At this point, company is guaranteed to be set
+    console.log('✅ Using company for context:', { id: company.id, name: company.name });
 
     // Get message history based on phone number and company ID
     let messageHistory: any[] = [];
@@ -570,7 +619,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Create context for AI
     console.log('Creating AI context...');
-    const embeddingService = new EmbeddingService();
+    const embeddingService = new ServerEmbeddingService();
     console.log('Performing similarity search...');
     const relevantKnowledge = await embeddingService.similaritySearch(body, clientData.company_id);
     console.log('Found relevant matches:', relevantKnowledge?.length);
@@ -617,7 +666,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         relevantChunks: relevantKnowledge || []
       },
       timeOfDay: new Date().getHours() < 12 ? 'morning' : 
-                 new Date().getHours() < 17 ? 'afternoon' : 'evening',
+                new Date().getHours() < 17 ? 'afternoon' : 'evening',
       lastMessage: body,
       messageHistory: formattedMessageHistory,
       clientTone,

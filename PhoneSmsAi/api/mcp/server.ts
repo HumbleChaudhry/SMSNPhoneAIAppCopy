@@ -1042,65 +1042,73 @@ Available resources:
 // Helper function to check availability
 async function checkAvailability(params: CheckAvailabilityParams) {
   try {
-    // Validate the input meeting time to avoid invalid date errors
-    let meetingTimeStr = params.meetingTime;
+    // Handle the case where date and time are provided separately
+    let meetingTimeStr: string | undefined = params.meetingTime;
     
-    // Check if the input is a valid date string
-    if (!meetingTimeStr || isNaN(new Date(meetingTimeStr).getTime())) {
+    // If receiving separate date and time parameters, combine them
+    if (!meetingTimeStr && params.date && params.time) {
+      console.log(`Combining date: ${params.date} and time: ${params.time}`);
+      meetingTimeStr = `${params.date}T${params.time}:00`;
+    }
+    
+    // Check if we have a valid meeting time string
+    if (typeof meetingTimeStr !== 'string') {
       console.error('Invalid meeting time provided:', meetingTimeStr);
-      throw new Error('Invalid meeting time format');
+      throw new Error('Invalid meeting time provided');
     }
     
-    // Get company timezone
-    const { data: companyData } = await supabase
-      .from('companies')
-      .select('city, country')
-      .eq('id', params.companyId)
-      .single();
+    // At this point TypeScript knows meetingTimeStr is a string
+    try {
+      const meetingTime = new Date(meetingTimeStr);
+      
+      // Verify it's a valid date
+      if (isNaN(meetingTime.getTime())) {
+        throw new Error('Invalid date format');
+      }
+      
+      // If we get here, we know meetingTime is valid
+      console.log(`Valid meeting time: ${meetingTime.toISOString()}`);
+      
+      // Format ISO string safely - No timezone conversion needed
+      // The AI model is expected to handle the timezone conversion based on company location
+      const meetingDate = new Date(meetingTimeStr);
+      console.log(`Parsed meeting date: ${meetingDate.toISOString()}`);
+      
+      const startTimeISO = meetingDate.toISOString();
+      const endTime = new Date(meetingDate.getTime() + (params.duration || 60) * 60000);
+      const endTimeISO = endTime.toISOString();
 
-    // Use our timezone utility instead of the inline function
-    const timezone = getTimezoneFromLocation(
-      companyData?.city || "", 
-      companyData?.country || ""
-    );
-    
-    // Use our utility function to convert to UTC
-    const utcMeetingTime = convertToUTC(meetingTimeStr, timezone);
-    
-    // Validate that the result is a valid date before using toISOString()
-    if (!utcMeetingTime || isNaN(utcMeetingTime.getTime())) {
-      console.error('Invalid UTC meeting time after conversion:', utcMeetingTime);
-      throw new Error('Invalid meeting time after timezone conversion');
+      console.log(`Checking availability for time range: ${startTimeISO} to ${endTimeISO}`);
+
+      // Check for overlapping meetings
+      const { data: existingMeetings } = await supabase
+        .from('meetings')
+        .select('*')
+        .eq('company_id', params.companyId)
+        .eq('status', 'scheduled')
+        .gte('meeting_time', startTimeISO)
+        .lt('meeting_time', endTimeISO);
+
+      return {
+        available: !existingMeetings?.length,
+        existingMeetings: existingMeetings?.length || 0
+      };
+    } catch (error: any) {
+      console.error('Error checking availability:', error);
+      throw new Error(`Failed to check availability: ${error.message}`);
     }
-    
-    // Format ISO string safely
-    const startTimeISO = utcMeetingTime.toISOString();
-    const endTime = new Date(utcMeetingTime.getTime() + (params.duration || 60) * 60000);
-    const endTimeISO = endTime.toISOString();
-
-    // Check for overlapping meetings
-    const { data: existingMeetings } = await supabase
-      .from('meetings')
-      .select('*')
-      .eq('company_id', params.companyId)
-      .eq('status', 'scheduled')
-      .gte('meeting_time', startTimeISO)
-      .lt('meeting_time', endTimeISO);
-
-    return {
-      available: !existingMeetings?.length,
-      existingMeetings: existingMeetings?.length || 0
-    };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error checking availability:', error);
-    throw new Error('Failed to check availability');
+    throw new Error(`Failed to check availability: ${error.message}`);
   }
 }
 
 // Define parameter schemas as raw objects
 const checkAvailabilitySchema = {
   companyId: z.string().uuid(),
-  meetingTime: z.string(),
+  meetingTime: z.string().optional(),
+  date: z.string().optional(),
+  time: z.string().optional(),
   duration: z.number().optional(),
 };
 
@@ -1118,7 +1126,9 @@ const createMeetingSchema = {
 // Define types based on schemas
 type CheckAvailabilityParams = {
   companyId: string;
-  meetingTime: string;
+  meetingTime?: string;
+  date?: string;
+  time?: string;
   duration?: number;
 };
 

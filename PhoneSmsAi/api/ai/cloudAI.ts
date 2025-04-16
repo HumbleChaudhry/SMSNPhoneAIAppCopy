@@ -984,15 +984,40 @@ ${knowledge.customInstructions || ''}
 
       if (settingsError) {
         console.error('Error fetching company settings:', settingsError);
-    return null;
+        return null;
       }
 
-      // Get the raw company data for business hours
-      const { data: company } = await supabase
+      // Get the raw company data for business hours - first try standard query
+      let company;
+      const { data: standardCompany, error: companyError } = await supabase
         .from('companies')
         .select('*')
         .eq('id', companyId)
         .single();
+
+      // If standard query works, use that data
+      if (standardCompany && !companyError) {
+        company = standardCompany;
+        console.log('✅ Found company with standard query in CloudAI');
+      } 
+      // If standard query fails, try using the security definer function
+      else {
+        console.error('Error fetching company with standard query in CloudAI:', companyError);
+        console.log('Trying security definer function in CloudAI...');
+        
+        // Try using the security definer function that bypasses RLS
+        const { data: companyFromFunction, error: functionError } = await supabase
+          .rpc('find_company_by_id', { company_id_param: companyId })
+          .single();
+        
+        if (functionError || !companyFromFunction) {
+          console.error('Error fetching company with function in CloudAI:', functionError);
+          return null;
+        }
+        
+        company = companyFromFunction;
+        console.log('✅ Found company using security definer function in CloudAI');
+      }
 
       // Fetch available services
       const { data: services } = await supabase

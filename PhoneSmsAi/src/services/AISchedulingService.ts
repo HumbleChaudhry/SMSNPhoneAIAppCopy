@@ -5,6 +5,9 @@ import {
   SchedulingParams
 } from './SchedulingAdapterService';
 
+// Check if we're in a Node.js environment (server-side)
+const isNodeEnvironment = typeof window === 'undefined';
+
 // Types
 interface SchedulingRequest {
   clientId: string;
@@ -35,6 +38,16 @@ interface SchedulingResult {
   message: string;
 }
 
+// Create a mock service for server-side use to avoid React Native dependencies
+const mockService = {
+  canClientScheduleViaAI: async () => false,
+  checkAvailability: async () => ({ available: false, message: 'Not available in server context' }),
+  scheduleMeeting: async () => ({ success: false, message: 'Not available in server context' }),
+  handleSchedulingRequest: async () => 'Scheduling is not available in server context',
+  isSchedulingRequest: () => false
+};
+
+// Create the real service for client-side use
 export class AISchedulingService {
   /**
    * Check if a client is allowed to schedule via AI
@@ -681,4 +694,5 @@ export class AISchedulingService {
   }
 }
 
-export default AISchedulingService; 
+// Export the appropriate service based on environment
+export default isNodeEnvironment ? mockService : AISchedulingService; 
