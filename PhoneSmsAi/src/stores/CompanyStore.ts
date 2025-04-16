@@ -403,24 +403,50 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   },
 
   loadCompany: async () => {
+    set({ companyLoading: true });
     try {
       const storedCompany = await AsyncStorage.getItem('SELECTED_COMPANY');
       if (storedCompany) {
-        const company = JSON.parse(storedCompany);
-        set({ company });
-        
-        // Preload meetings data for the next 3 months
-        const startDate = new Date();
-        const endDate = addMonths(startDate, 3);
-        const { fetchMeetings, subscribeToMeetings } = useMeetingsStore.getState();
-        
-        // Start subscription first
-        subscribeToMeetings(company.id);
-        // Then fetch initial data
-        await fetchMeetings(company.id, startDate, endDate);
+        const parsedCompany = JSON.parse(storedCompany);
+        if (parsedCompany?.id) {
+          console.log('Found stored company:', parsedCompany.name);
+          
+          // Verify the company still exists and is accessible
+          const { data: latestCompany, error } = await supabase
+            .from('companies')
+            .select('*')
+            .eq('id', parsedCompany.id)
+            .single();
+            
+          if (error) {
+            console.error('Error fetching stored company:', error);
+            // Company might have been deleted or user lost access
+            await AsyncStorage.removeItem('SELECTED_COMPANY');
+            set({ company: null, companyLoading: false });
+            return;
+          }
+          
+          // Update with latest company data from the server
+          set({ company: latestCompany });
+          
+          // Also update the stored company with fresh data
+          await AsyncStorage.setItem('SELECTED_COMPANY', JSON.stringify(latestCompany));
+          
+          // Preload meetings data for the next 3 months
+          const startDate = new Date();
+          const endDate = addMonths(startDate, 3);
+          const { fetchMeetings, subscribeToMeetings } = useMeetingsStore.getState();
+          
+          // Start subscription first
+          subscribeToMeetings(latestCompany.id);
+          // Then fetch initial data
+          await fetchMeetings(latestCompany.id, startDate, endDate);
+        }
       }
     } catch (error) {
       console.error('Error loading company:', error);
+    } finally {
+      set({ companyLoading: false });
     }
   },
 })); 

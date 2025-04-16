@@ -23,7 +23,7 @@
     "@types/luxon": "^3.4.2",
     "date-fns": "^4.1.0",
     "expo": "~52.0.42",
-    "expo-auth-session": "^6.0.3",
+    "expo-auth-session": "~6.0.3",
     "expo-av": "~15.0.2",
     "expo-constants": "~17.0.8",
     "expo-linking": "~7.0.2",
@@ -34,7 +34,7 @@
     "expo-secure-store": "^14.0.1",
     "expo-splash-screen": "~0.29.7",
     "expo-status-bar": "~2.0.0",
-    "expo-web-browser": "^14.0.2",
+    "expo-web-browser": "~14.0.2",
     "lucide-react-native": "^0.487.0",
     "luxon": "^3.6.0",
     "next": "^15.1.7",
@@ -57,7 +57,10 @@
     "react-native-zoomable-view": "^0.3.1",
     "twilio": "^5.4.3",
     "zod": "^3.24.2",
-    "zustand": "^4.5.0"
+    "zustand": "^4.5.0",
+    "expo-application": "~6.0.2",
+    "expo-crypto": "~14.0.2",
+    "expo-file-system": "~18.0.12"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",

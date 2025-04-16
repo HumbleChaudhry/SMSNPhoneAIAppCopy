@@ -12,11 +12,14 @@ interface SchedulingProvider {
   provider_type: string;
   is_active: boolean;
   is_default: boolean;
-  config: Record<string, any>;
+  config: {
+    connected?: boolean;
+    providerName?: string;
+    connectionDate?: string;
+    apiKey?: string;
+    apiEndpoint?: string;
+  };
   field_mapping: Record<string, any>;
-  account_connected: boolean;
-  account_email?: string;
-  account_name?: string;
 }
 
 export default function EditProviderScreen() {
@@ -105,12 +108,13 @@ export default function EditProviderScreen() {
           onPress: async () => {
             try {
               setSaving(true);
+              // Make a copy of the config and update the connected status
+              const newConfig = { ...provider?.config, connected: false };
+              
               const { error } = await supabase
                 .from('scheduling_providers')
                 .update({
-                  account_connected: false,
-                  account_email: null,
-                  account_name: null,
+                  config: newConfig,
                   updated_at: new Date().toISOString()
                 })
                 .eq('id', id);
@@ -164,6 +168,14 @@ export default function EditProviderScreen() {
     }
   };
   
+  // Check if provider is connected based on config
+  const isConnected = provider?.config?.connected === true;
+  // Get connection info from config
+  const accountName = provider?.config?.providerName || provider?.name || 'Connected Account';
+  const connectionDate = provider?.config?.connectionDate ? 
+    new Date(provider.config.connectionDate).toLocaleString() : 
+    'Unknown date';
+  
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
@@ -206,10 +218,10 @@ export default function EditProviderScreen() {
             style={styles.accountIcon}
           />
           
-          {provider?.account_connected ? (
+          {isConnected ? (
             <View style={styles.accountInfo}>
-              <Text variant="titleMedium">{provider.account_name || 'Connected Account'}</Text>
-              <Text variant="bodyMedium">{provider.account_email || 'No email provided'}</Text>
+              <Text variant="titleMedium">{accountName}</Text>
+              <Text variant="bodyMedium">Connected on {connectionDate}</Text>
               <Button 
                 mode="outlined" 
                 onPress={handleDisconnect}

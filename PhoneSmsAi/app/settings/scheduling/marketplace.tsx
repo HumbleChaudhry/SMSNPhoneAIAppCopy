@@ -1,292 +1,476 @@
-import React, { useState } from 'react';
-import { View, ScrollView, StyleSheet, Image, TouchableOpacity, Alert, Linking } from 'react-native';
-import { Text, Card, Button, Divider, ActivityIndicator, Chip } from 'react-native-paper';
+import React, { useState, useEffect } from 'react';
+import { View, ScrollView, Image, StyleSheet, Alert, Linking, Platform } from 'react-native';
+import { Text, Card, Button, ActivityIndicator, Divider, List, useTheme } from 'react-native-paper';
 import { router } from 'expo-router';
-import { supabase } from '../../../lib/supabase';
+import { useAuth } from '../../../contexts/AuthContext';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
-import { SchedulingProviderType } from '../../../src/services/SchedulingAdapterService';
+import { supabase } from '../../../lib/supabase';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { initiateOAuth } from '../../../src/utils/oauthUtils';
+import { OAuthProviderType } from '../../../src/services/auth/OAuthTokenManager';
+import SchedulingService, { SchedulingProviderType } from '../../../src/services/scheduling/SchedulingService';
 
-interface MarketplaceProvider {
+interface ProviderInfo {
   id: string;
   name: string;
-  logo: string;
   description: string;
-  type: SchedulingProviderType;
-  popular: boolean;
-  setupUrl?: string;
-  comingSoon?: boolean;
+  icon: keyof typeof MaterialCommunityIcons.glyphMap;
+  providerType: OAuthProviderType;
+  connected: boolean;
+  loading: boolean;
 }
 
-export default function SchedulingMarketplaceScreen() {
+export default function SchedulingMarketplace() {
+  const theme = useTheme();
+  const { user } = useAuth();
   const { company } = useCompanyStore();
-  const [connecting, setConnecting] = useState<string | null>(null);
-  
-  // List of available providers in the marketplace
-  const availableProviders: MarketplaceProvider[] = [
-    {
-      id: 'google',
-      name: 'Google Calendar',
-      logo: 'https://upload.wikimedia.org/wikipedia/commons/a/a5/Google_Calendar_icon_%282020%29.svg',
-      description: 'Connect your Google Calendar to schedule appointments and manage your availability.',
-      type: SchedulingProviderType.GOOGLE_CALENDAR,
-      popular: true,
-      setupUrl: 'https://accounts.google.com/o/oauth2/auth?client_id=YOUR_CLIENT_ID&redirect_uri=YOUR_REDIRECT_URI&scope=https://www.googleapis.com/auth/calendar&response_type=code',
-    },
-    {
-      id: 'microsoft',
-      name: 'Microsoft Outlook',
-      logo: 'https://upload.wikimedia.org/wikipedia/commons/d/df/Microsoft_Office_Outlook_%282018%E2%80%93present%29.svg',
-      description: 'Sync with your Outlook calendar to manage appointments seamlessly.',
-      type: SchedulingProviderType.MICROSOFT_OUTLOOK,
-      popular: true,
-      setupUrl: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=YOUR_CLIENT_ID&redirect_uri=YOUR_REDIRECT_URI&response_type=code&scope=Calendars.ReadWrite',
-    },
-    {
-      id: 'calendly',
-      name: 'Calendly',
-      logo: 'https://cdn.jsdelivr.net/gh/simple-icons/simple-icons/icons/calendly.svg',
-      description: 'Use your existing Calendly account to handle scheduling and availability.',
-      type: SchedulingProviderType.CALENDLY,
-      popular: true,
-      setupUrl: 'https://auth.calendly.com/oauth/authorize?client_id=YOUR_CLIENT_ID&redirect_uri=YOUR_REDIRECT_URI&response_type=code&scope=default',
-    },
-    {
-      id: 'acuity',
-      name: 'Acuity Scheduling',
-      logo: 'https://play-lh.googleusercontent.com/CmRR4EJEtx0Y50rRKBGQ9Cy_qrrrHU7HmaqLQnVjv3HVQDPiyEfK2Kg65bQCgQIKMA',
-      description: 'Integrate with Acuity Scheduling for powerful appointment management.',
-      type: SchedulingProviderType.ACUITY,
-      popular: false,
-      comingSoon: true
-    },
-    {
-      id: 'squareup',
-      name: 'Square Appointments',
-      logo: 'https://play-lh.googleusercontent.com/NeYpBYh-K-vINM_xZ6XzLYzWG3qYrGV-W6S6R7bjymvRRU-Zn7biA7U5mTGcDBGxkQ',
-      description: 'Manage appointments and accept payments with Square.',
-      type: SchedulingProviderType.INTERNAL,
-      popular: false,
-      setupUrl: 'https://connect.squareup.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&scope=APPOINTMENTS_WRITE+APPOINTMENTS_READ&response_type=code',
-    },
-    {
-      id: 'setmore',
-      name: 'Setmore',
-      logo: 'https://play-lh.googleusercontent.com/v9FlyhYJN4h_jMUWQwR8_RZ7vZ2_DKZWm6YnBHvwifI3wmXYTZm9AUQjowBnYDnKxe7J',
-      description: 'Automate appointments with Setmore online scheduling.',
-      type: SchedulingProviderType.INTERNAL,
-      popular: false,
-      setupUrl: 'https://my.setmore.com/oauth2/authorize?client_id=YOUR_CLIENT_ID&redirect_uri=YOUR_REDIRECT_URI&response_type=code',
-    },
-    {
-      id: 'squire',
-      name: 'Squire',
-      logo: 'https://play-lh.googleusercontent.com/aTOlWXBcVMwLKxJUODRgSJgubBY8T3kFPXLPnYBEJIU9Vn5qY0BqFYI5Qk2YeJgpwbs=w480-h960-rw',
-      description: 'Book appointments with the leading business management platform.',
-      type: SchedulingProviderType.INTERNAL,
-      popular: false,
-      comingSoon: true,
+  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (company?.id) {
+      loadProviders();
     }
-  ];
-  
-  const handleConnect = async (provider: MarketplaceProvider) => {
-    if (provider.comingSoon) {
-      Alert.alert(
-        'Coming Soon',
-        `Integration with ${provider.name} is coming soon! Stay tuned for updates.`,
-        [{ text: 'OK' }]
-      );
-      return;
-    }
-    
-    setConnecting(provider.id);
-    
+  }, [company?.id]);
+
+  const loadProviders = async () => {
     try {
-      // For OAuth providers, this would redirect to their auth flow
-      if (provider.setupUrl) {
-        // In a real app, we should save the provider info in state or DB before redirecting
-        // so we can complete the OAuth flow when the user returns
-        await supabase
-          .from('scheduling_oauth_requests')
-          .insert({
-            company_id: company?.id,
-            provider_type: provider.type,
-            created_at: new Date().toISOString(),
-          });
-        
-        // Open the OAuth URL in a browser
-        Linking.openURL(provider.setupUrl);
-        setConnecting(null);
-        return;
-      }
+      setLoading(true);
       
-      // We shouldn't reach here with the updated UI, but just in case
-      Alert.alert('Error', 'No setup URL provided for this provider');
-      setConnecting(null);
+      // Get existing providers from database
+      const schedulingService = new SchedulingService(company!.id);
+      const existingProviders = await schedulingService.getProviders();
+      
+      // Define available providers
+      const availableProviders: ProviderInfo[] = [
+        {
+          id: 'google_calendar',
+          name: 'Google Calendar',
+          description: 'Connect your Google Calendar to sync events and availability.',
+          icon: 'google',
+          providerType: OAuthProviderType.GOOGLE_CALENDAR,
+          connected: false,
+          loading: false
+        },
+        {
+          id: 'setmore',
+          name: 'Setmore',
+          description: 'Connect your Setmore scheduling account.',
+          icon: 'calendar-clock',
+          providerType: OAuthProviderType.SETMORE,
+          connected: false,
+          loading: false
+        },
+        {
+          id: 'squire',
+          name: 'Squire',
+          description: 'Connect your Squire appointment system.',
+          icon: 'calendar-account',
+          providerType: OAuthProviderType.SQUIRE,
+          connected: false,
+          loading: false
+        },
+        // Coming soon providers
+        {
+          id: 'outlook',
+          name: 'Microsoft Outlook (Coming Soon)',
+          description: 'Connect your Outlook or Microsoft 365 calendar for scheduling.',
+          icon: 'microsoft',
+          providerType: OAuthProviderType.OUTLOOK,
+          connected: false,
+          loading: false
+        },
+        {
+          id: 'calendly',
+          name: 'Calendly (Coming Soon)',
+          description: 'Integrate with your existing Calendly account for bookings.',
+          icon: 'calendar-check',
+          providerType: OAuthProviderType.CALENDLY,
+          connected: false,
+          loading: false
+        },
+        {
+          id: 'square',
+          name: 'Square Appointments (Coming Soon)',
+          description: 'Sync with your Square appointment calendar.',
+          icon: 'square',
+          providerType: OAuthProviderType.SQUARE,
+          connected: false,
+          loading: false
+        }
+      ];
+      
+      // Update connection status based on existing providers
+      availableProviders.forEach(provider => {
+        const existingProvider = existingProviders.find(p => 
+          p.provider_type === `${provider.id}` && p.is_active
+        );
+        
+        if (existingProvider) {
+          provider.connected = existingProvider.config?.connected || false;
+        }
+      });
+      
+      setProviders(availableProviders);
     } catch (error) {
-      console.error('Error in handleConnect:', error);
-      Alert.alert('Error', 'An error occurred while connecting to the provider');
-      setConnecting(null);
+      console.error('Error loading providers:', error);
+      Alert.alert('Error', 'Failed to load scheduling providers');
+    } finally {
+      setLoading(false);
     }
   };
-  
-  return (
-    <ScrollView style={styles.container}>
-      <Card style={styles.headerCard}>
-        <Card.Content>
-          <Text variant="headlineMedium">Scheduling Marketplace</Text>
-          <Text variant="bodyMedium" style={styles.subtitle}>
-            Connect your favorite scheduling tools with just a few clicks
-          </Text>
-        </Card.Content>
-      </Card>
+
+  const handleConnect = async (provider: ProviderInfo) => {
+    try {
+      // Set loading state for this provider
+      setProviders(prevProviders => 
+        prevProviders.map(p => 
+          p.id === provider.id ? { ...p, loading: true } : p
+        )
+      );
       
-      <View style={styles.filtersContainer}>
-        <Chip 
-          selected 
-          mode="outlined" 
-          style={styles.filterChip}
-          icon="check"
-        >
-          All
-        </Chip>
-        <Chip mode="outlined" style={styles.filterChip} icon="fire">
-          Popular
-        </Chip>
-        <Chip mode="outlined" style={styles.filterChip} icon="calendar">
-          Calendars
-        </Chip>
-      </View>
+      console.log(`Connecting to ${provider.name}...`);
       
-      <View style={styles.providersContainer}>
-        <Text variant="titleMedium" style={styles.sectionTitle}>
-          Available Providers
-        </Text>
+      // For Android, always use direct mode for Google Calendar 
+      const useDirectMode = Platform.OS === 'android' && provider.providerType === OAuthProviderType.GOOGLE_CALENDAR;
+      
+      // Initiate OAuth flow with appropriate mode
+      const result = await initiateOAuth(provider.providerType, company!.id, useDirectMode);
+      
+      if (result.success) {
+        // Update provider status
+        setProviders(prevProviders => 
+          prevProviders.map(p => 
+            p.id === provider.id ? { ...p, connected: true, loading: false } : p
+          )
+        );
         
-        {availableProviders.map(provider => (
-          <Card key={provider.id} style={[styles.providerCard, provider.comingSoon && styles.comingSoonCard]}>
-            <View style={styles.providerHeader}>
-              <Image 
-                source={{ uri: provider.logo }} 
-                style={styles.providerLogo} 
-                resizeMode="contain"
-              />
-              <View style={styles.providerInfo}>
-                <Text variant="titleMedium">{provider.name}</Text>
-                {provider.popular && <Chip compact style={styles.popularChip}>Popular</Chip>}
-                {provider.comingSoon && <Chip compact style={styles.comingSoonChip}>Coming Soon</Chip>}
-              </View>
-            </View>
-            <Card.Content>
-              <Text variant="bodyMedium">{provider.description}</Text>
-            </Card.Content>
-            <Card.Actions style={styles.cardActions}>
-              <Button
-                mode={provider.comingSoon ? "outlined" : "contained"}
-                onPress={() => handleConnect(provider)}
-                loading={connecting === provider.id}
-                disabled={connecting !== null || provider.comingSoon}
-                icon={provider.comingSoon ? "clock-outline" : "login"}
-                style={styles.connectButton}
-              >
-                {provider.comingSoon ? "Notify Me" : "Connect Account"}
-              </Button>
-            </Card.Actions>
-          </Card>
-        ))}
-      </View>
+        Alert.alert(
+          'Connection Successful',
+          `${provider.name} connected successfully.`
+        );
+      } else {
+        // Only show alternative option for non-Android or non-Google Calendar
+        if (!useDirectMode && (result.error?.includes('Access blocked') || result.error?.includes('invalid_request'))) {
+          Alert.alert(
+            'Connection Failed',
+            `The first attempt to connect failed. Would you like to try an alternative connection method?`,
+            [
+              {
+                text: 'Cancel',
+                style: 'cancel',
+                onPress: () => {
+                  // Reset loading state
+                  setProviders(prevProviders => 
+                    prevProviders.map(p => 
+                      p.id === provider.id ? { ...p, loading: false } : p
+                    )
+                  );
+                }
+              },
+              {
+                text: 'Try Direct Mode',
+                onPress: async () => {
+                  try {
+                    // Try again with direct mode (no proxy)
+                    const directResult = await initiateOAuth(provider.providerType, company!.id, true);
+                    
+                    if (directResult.success) {
+                      // Update provider status
+                      setProviders(prevProviders => 
+                        prevProviders.map(p => 
+                          p.id === provider.id ? { ...p, connected: true, loading: false } : p
+                        )
+                      );
+                      
+                      Alert.alert(
+                        'Connection Successful',
+                        `${provider.name} connected successfully using direct mode.`
+                      );
+                    } else {
+                      throw new Error(directResult.error || 'Direct connection failed');
+                    }
+                  } catch (directError) {
+                    console.error(`Error connecting directly to ${provider.name}:`, directError);
+                    
+                    Alert.alert(
+                      'Connection Failed',
+                      directError instanceof Error ? directError.message : `Could not connect to ${provider.name} using direct mode.`
+                    );
+                    
+                    // Reset loading state
+                    setProviders(prevProviders => 
+                      prevProviders.map(p => 
+                        p.id === provider.id ? { ...p, loading: false } : p
+                      )
+                    );
+                  }
+                }
+              }
+            ]
+          );
+        } else {
+          throw new Error(result.error || 'Connection failed');
+        }
+      }
+    } catch (error) {
+      console.error(`Error connecting to ${provider.name}:`, error);
       
-      <View style={styles.bottomActions}>
-        <Button
-          mode="outlined"
-          onPress={() => router.push('/settings/scheduling')}
-          style={styles.backButton}
-        >
-          Back to Providers
-        </Button>
+      Alert.alert(
+        'Connection Failed',
+        error instanceof Error ? error.message : `Could not connect to ${provider.name}`
+      );
+      
+      // Reset loading state
+      setProviders(prevProviders => 
+        prevProviders.map(p => 
+          p.id === provider.id ? { ...p, loading: false } : p
+        )
+      );
+    }
+  };
+
+  const handleDisconnect = async (provider: ProviderInfo) => {
+    try {
+      // Confirm disconnect
+      Alert.alert(
+        'Disconnect Provider',
+        `Are you sure you want to disconnect ${provider.name}?`,
+        [
+          {
+            text: 'Cancel',
+            style: 'cancel'
+          },
+          {
+            text: 'Disconnect',
+            style: 'destructive',
+            onPress: async () => {
+              // Set loading state
+              setProviders(prevProviders => 
+                prevProviders.map(p => 
+                  p.id === provider.id ? { ...p, loading: true } : p
+                )
+              );
+              
+              // Disconnect provider
+              const schedulingService = new SchedulingService(company!.id);
+              const success = await schedulingService.disconnectProvider(provider.providerType);
+              
+              if (success) {
+                // Update provider status
+                setProviders(prevProviders => 
+                  prevProviders.map(p => 
+                    p.id === provider.id ? { ...p, connected: false, loading: false } : p
+                  )
+                );
+                
+                Alert.alert(
+                  'Success', 
+                  `${provider.name} disconnected successfully.`
+                );
+              } else {
+                throw new Error('Disconnection failed');
+              }
+            }
+          }
+        ]
+      );
+    } catch (error) {
+      console.error(`Error disconnecting ${provider.name}:`, error);
+      Alert.alert(
+        'Disconnection Failed', 
+        `Could not disconnect ${provider.name}. Please try again.`
+      );
+      
+      // Reset loading state
+      setProviders(prevProviders => 
+        prevProviders.map(p => 
+          p.id === provider.id ? { ...p, loading: false } : p
+        )
+      );
+    }
+  };
+
+  useEffect(() => {
+    // Initialize toast
+    return () => {
+      // Clean up toast if needed
+    };
+  }, []);
+
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <Text style={{ marginTop: 20 }}>Loading scheduling providers...</Text>
       </View>
-    </ScrollView>
+    );
+  }
+
+  return (
+    <>
+      <ScrollView style={styles.container}>
+        <View style={styles.header}>
+          <Text variant="headlineMedium">Scheduling Providers</Text>
+          <Text variant="bodyMedium" style={styles.subtitle}>
+            Connect your existing scheduling tools to integrate with your SMS AI system.
+          </Text>
+        </View>
+
+        <View style={styles.providersContainer}>
+          {providers.map((provider) => (
+            <Card key={provider.id} style={styles.providerCard}>
+              <Card.Content style={styles.providerContent}>
+                <View style={styles.providerHeader}>
+                  <MaterialCommunityIcons
+                    name={provider.icon}
+                    size={32}
+                    color={theme.colors.primary}
+                  />
+                  <View style={styles.providerInfo}>
+                    <Text variant="titleLarge">{provider.name}</Text>
+                    <Text variant="bodyMedium">{provider.description}</Text>
+                  </View>
+                </View>
+              </Card.Content>
+              <Card.Actions style={styles.cardActions}>
+                {provider.loading ? (
+                  <ActivityIndicator size="small" color={theme.colors.primary} />
+                ) : provider.connected ? (
+                  <>
+                    <Button 
+                      mode="outlined" 
+                      onPress={() => handleDisconnect(provider)}
+                      style={styles.disconnectButton}
+                    >
+                      Disconnect
+                    </Button>
+                    <Button 
+                      mode="contained" 
+                      onPress={() => router.push(`/settings/scheduling/${provider.id}`)}
+                    >
+                      Configure
+                    </Button>
+                  </>
+                ) : (
+                  <Button 
+                    mode="contained" 
+                    onPress={() => handleConnect(provider)}
+                  >
+                    Connect
+                  </Button>
+                )}
+              </Card.Actions>
+            </Card>
+          ))}
+        </View>
+
+        <Divider style={styles.divider} />
+
+        <View style={styles.section}>
+          <Text variant="titleLarge" style={styles.sectionTitle}>
+            Internal Scheduling
+          </Text>
+          <Text variant="bodyMedium" style={styles.sectionDescription}>
+            Use our built-in scheduling system to manage appointments directly.
+          </Text>
+          <Button 
+            mode="contained" 
+            onPress={() => router.push('/settings/scheduling')}
+            style={styles.internalButton}
+          >
+            Configure Internal Scheduling
+          </Button>
+        </View>
+
+        <View style={styles.helpSection}>
+          <Text variant="titleMedium">Need Help?</Text>
+          <Text variant="bodyMedium" style={styles.helpText}>
+            Learn how to set up and configure each scheduling provider for optimal integration.
+          </Text>
+          <Button 
+            mode="text" 
+            onPress={() => Linking.openURL('https://docs.clientcomm.com/scheduling')}
+          >
+            View Documentation
+          </Button>
+        </View>
+      </ScrollView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
+    backgroundColor: '#fff',
+    padding: 16,
   },
-  headerCard: {
-    margin: 16,
-    marginBottom: 8,
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  header: {
+    marginBottom: 24,
   },
   subtitle: {
     marginTop: 8,
     opacity: 0.7,
   },
-  filtersContainer: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    flexWrap: 'wrap',
-  },
-  filterChip: {
-    marginRight: 8,
-    marginBottom: 8,
-  },
   providersContainer: {
-    padding: 16,
-  },
-  sectionTitle: {
-    marginBottom: 16,
-    fontWeight: 'bold',
+    marginBottom: 24,
   },
   providerCard: {
     marginBottom: 16,
-    borderRadius: 8,
-    overflow: 'hidden',
+    elevation: 2,
   },
-  comingSoonCard: {
-    opacity: 0.8,
+  providerContent: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 8,
   },
   providerHeader: {
     flexDirection: 'row',
-    padding: 16,
     alignItems: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#f0f0f0',
-  },
-  providerLogo: {
-    width: 48,
-    height: 48,
-    marginRight: 16,
-    borderRadius: 8,
-    backgroundColor: '#f9f9f9',
   },
   providerInfo: {
+    marginLeft: 16,
     flex: 1,
-  },
-  popularChip: {
-    marginTop: 4,
-    backgroundColor: '#e3f2fd',
-    alignSelf: 'flex-start',
-  },
-  comingSoonChip: {
-    marginTop: 4,
-    backgroundColor: '#fff3e0',
-    alignSelf: 'flex-start',
   },
   cardActions: {
     justifyContent: 'flex-end',
     paddingHorizontal: 16,
     paddingBottom: 16,
   },
-  connectButton: {
-    minWidth: 120,
+  disconnectButton: {
+    marginRight: 8,
   },
-  bottomActions: {
-    padding: 16,
-    paddingTop: 0,
+  divider: {
+    marginVertical: 24,
+  },
+  section: {
     marginBottom: 24,
   },
-  backButton: {
-    marginTop: 8,
+  sectionTitle: {
+    marginBottom: 8,
+  },
+  sectionDescription: {
+    marginBottom: 16,
+    opacity: 0.7,
+  },
+  internalButton: {
+    alignSelf: 'flex-start',
+  },
+  helpSection: {
+    backgroundColor: '#f5f5f5',
+    padding: 16,
+    borderRadius: 8,
+    marginBottom: 24,
+  },
+  helpText: {
+    marginVertical: 8,
+    opacity: 0.7,
   },
 }); 
