@@ -8,19 +8,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   );
 
   if (!process.env.TWILIO_ACCOUNT_SID) {
-    throw new Error('TWILIO_ACCOUNT_SID is not set');
+    return res.status(500).json({ error: 'TWILIO_ACCOUNT_SID is not set' });
   }
 
   try {
     const account = await client.api.accounts(process.env.TWILIO_ACCOUNT_SID!).fetch();
     const usage = await client.usage.records.today.list();
     
-    res.json({
+    return res.status(200).json({
       status: account.status,
       type: account.type,
       usageToday: usage,
     });
   } catch (error) {
-    res.status(500).json({ error: String(error) });
+    return res.status(500).json({ error: String(error) });
   }
 } 

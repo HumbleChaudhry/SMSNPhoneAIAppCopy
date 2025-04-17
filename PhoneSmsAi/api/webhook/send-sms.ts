@@ -2,14 +2,16 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 import { supabase } from '../../lib/supabase-api';
 
-// Server-side function to handle SMS sending
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  // Parse the request body
+  const body = req.body;
+  
   // Simple API key check
-  const { apiKey } = req.body;
+  const { apiKey } = body;
   const validApiKey = process.env.SMS_API_KEY || 'default-key';
   
   if (apiKey !== validApiKey && process.env.NODE_ENV === 'production') {
@@ -17,16 +19,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const { to, from, body, clientId, companyId } = req.body;
+    const { to, from, body: messageBody, clientId, companyId } = body;
     
-    if (!to || !body) {
+    if (!to || !messageBody) {
       return res.status(400).json({ error: 'Missing required parameters' });
     }
 
     // Use the from number provided or fall back to the default
     const fromNumber = from || process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER;
 
-    // Initialize the Twilio client on the server side
+    // Initialize the Twilio client
     const twilioClient = twilio(
       process.env.TWILIO_ACCOUNT_SID,
       process.env.TWILIO_AUTH_TOKEN
@@ -34,7 +36,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Send the message via Twilio
     const twilioResponse = await twilioClient.messages.create({
-      body,
+      body: messageBody,
       from: fromNumber,
       to
     });
@@ -46,7 +48,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       await supabase
         .from('messages')
         .insert({
-          body,
+          body: messageBody,
           from_number: fromNumber,
           to_number: to,
           direction: 'outbound',
@@ -63,7 +65,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       success: true, 
       sid: twilioResponse.sid,
       status: twilioResponse.status,
-      body: twilioResponse.body // Include the actual message sent (with Twilio trial prefix)
+      body: twilioResponse.body
     });
   } catch (error: any) {
     console.error('SMS Sending Error:', error);

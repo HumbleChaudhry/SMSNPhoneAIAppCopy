@@ -13,7 +13,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const { body, client_id } = req.body;
+    const reqBody = req.body;
+    const { body, client_id } = reqBody;
     console.log('Received request:', { body, client_id });
 
     // Validate required fields
@@ -102,9 +103,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .insert({
         body: body,
         client_id: clientData.id,
-        company_id: clientData.company_id,  // Required field
-        direction: 'outbound',              // Required field
-        status: 'pending',                  // Has default but let's be explicit
+        company_id: clientData.company_id,
+        direction: 'outbound',
+        status: 'pending',
         from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
         to_number: clientData.phone,
         created_at: new Date().toISOString()
@@ -132,7 +133,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (updateError) throw updateError;
 
-    res.status(200).json({
+    return res.status(200).json({
       ...message,
       twilio_sid: twilioMessage.sid,
       status: 'sent'
@@ -141,6 +142,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Fix TypeScript error by properly typing the error
     const err = error as Error;
     console.error('Error sending message:', err);
-    res.status(500).json({ error: err.message || 'Failed to send message' });
+    return res.status(500).json({ error: err.message || 'Failed to send message' });
   }
 } 
