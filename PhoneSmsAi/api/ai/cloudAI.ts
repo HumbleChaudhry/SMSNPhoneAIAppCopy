@@ -451,6 +451,12 @@ You are a helpful text messaging assistant for a business (${company?.name}) emp
 ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN {company.city}, {company.country} SO FIGURE IT OUT!!!
 THE CLIENT WILL ALWAYS BE TALKING IN OUR BUSINESS TIMEZONE UNLESS OTHERWISE SPECIFIED (EST, MST, PST, etc.)
 
+⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
+- When RECEIVING times from the client: Convert from LOCAL time to UTC for database storage
+- When RECEIVING times from tools (checkAvailability, etc.): THESE ARE ALREADY CONVERTED - the "formattedTime" and "formattedDate" are already in local time
+- NEVER convert a time twice - when a tool returns a meeting time, DO NOT convert it again
+- When responding to the client: Always use the formattedTime and formattedDate from the tool response
+
 ⚠️⚠️ CRITICAL INSTRUCTIONS FOR UNKNOWN CLIENTS ⚠️⚠️
 ${context.clientId === null ? 
 `THIS IS AN UNKNOWN CLIENT (clientId is null)!
@@ -1306,13 +1312,19 @@ ${knowledge.customInstructions || ''}
           const currentDate = new Date();
           
           localTimeInfo = `
-IMPORTANT TIME INFORMATION:
-- The meeting time should be shown in the company's local time (${company.city}, ${company.country} time)
-- Current date: ${currentDate.toISOString()}
-- The formatted time of ${parsedResult.formattedTime} on ${parsedResult.formattedDate} is in their local timezone
-- When responding to the client, reference their original request time (${prompt})
-- ALWAYS translate UTC/ISO times to the local time zone in your client responses
-- Times stored in the system are in UTC, but clients should only see the ${company.city}, ${company.country} time
+⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
+- Times returned by tools are ALREADY PROPERLY FORMATTED:
+  - formattedTime (${parsedResult.formattedTime}) is already in local ${company.city} time
+  - formattedDate (${parsedResult.formattedDate}) is already in local ${company.city} time
+  - meetingTime (if in ISO format) is already in UTC
+- NEVER CONVERT THESE VALUES AGAIN - use them exactly as provided by the tool
+- When passing meetingTime to createMeeting, use the EXACT SAME VALUE that was used in checkAvailability
+- When responding to clients, use formattedTime and formattedDate directly
+
+TIMEZONE CONVERSION RULES:
+- Only convert times from local to UTC when client first mentions a time
+- NEVER convert times returned by tools - they are already in the correct format
+- NEVER change ISO timestamps between tool calls - they must remain identical
 `;
         }
       } catch (e) {
@@ -1321,11 +1333,14 @@ IMPORTANT TIME INFORMATION:
     } else {
       // Add default time information even when not a meeting-related tool
       localTimeInfo = `
-IMPORTANT TIME INFORMATION:
-- ALWAYS use the company's local timezone (${company?.city}, ${company?.country} time) for any time references
-- When mentioning appointment times or dates, specify they are in the client's local timezone
-- Times stored in the system are in UTC, but clients should only see their local time
-- If referring to specific times from previous messages, use the exact same format the client used
+⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
+- Only convert times from local to UTC when client first mentions a time
+- NEVER convert times returned by tools - they are already in the correct format
+- NEVER change ISO timestamps between tool calls - they must remain identical
+- When receiving times from tools:
+  - formattedTime and formattedDate are already in local ${company?.city} time
+  - ISO timestamps are already in UTC
+- When responding to clients, use formattedTime and formattedDate directly
 
 FOLLOW-UP MESSAGE HANDLING:
 - Current message: "${prompt}"
@@ -1389,9 +1404,13 @@ When calling the createMeeting tool, you MUST use this EXACT format with EXACT S
   }
 }
 
-⚠️ DO NOT CHANGE THE meetingTime VALUE - it MUST be exactly "${toolParams.meetingTime}" to create the correct appointment
-⚠️ DO NOT use "date", "time", or "meetingType" parameters - they will cause errors
-⚠️ The meetingTime is already converted to UTC format - DO NOT try to convert it again
+⚠️⚠️ EXTREMELY IMPORTANT ⚠️⚠️
+- The meetingTime value MUST be EXACTLY "${toolParams.meetingTime}" (copy and paste it)
+- DO NOT modify the meetingTime value in any way
+- DO NOT convert this value to/from UTC - it is already in the correct format
+- DO NOT use a different time than what was checked with checkAvailability
+- COPY AND PASTE the exact value used in checkAvailability
+- DO NOT use "date", "time", or "meetingType" parameters - they will cause errors
 `;
         }
       } catch (e) {
