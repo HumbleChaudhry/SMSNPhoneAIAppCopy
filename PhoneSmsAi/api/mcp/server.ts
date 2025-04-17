@@ -271,6 +271,7 @@ const toolHandlers = {
           status: 'scheduled',
           notes: params.notes,
           created_by: 'ai',
+          created_at: new Date().toISOString(), // Use UTC time directly
         })
         .select()
         .single();
