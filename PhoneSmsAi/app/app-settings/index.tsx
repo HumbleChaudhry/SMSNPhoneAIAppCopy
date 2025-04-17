@@ -34,7 +34,7 @@ export default function AppSettingsScreen() {
             label={user?.email?.charAt(0).toUpperCase() || "U"} 
             style={styles.avatar}
             color="#FFFFFF"
-            backgroundColor="#8F0B0B"
+            theme={{ colors: { primary: '#8F0B0B' } }}
           />
           <View style={styles.userInfo}>
             <Text variant="titleLarge" style={styles.userName}>{user?.email?.split('@')[0] || "User"}</Text>
@@ -53,6 +53,7 @@ export default function AppSettingsScreen() {
               left={props => <List.Icon {...props} icon="account" color="#8F0B0B" />}
               right={props => <List.Icon {...props} icon="chevron-right" />}
               style={styles.listItem}
+              onPress={() => router.push('/app-settings/profile')}
             />
             <List.Item
               title="Notifications"

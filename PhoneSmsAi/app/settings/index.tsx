@@ -135,6 +135,7 @@ export default function CompanySettingsScreen() {
             description="Manage your notifications"
             left={props => <List.Icon {...props} icon="bell" color={appColors.primary} />}
             right={props => <List.Icon {...props} icon="chevron-right" color={appColors.primary} />}
+            onPress={() => router.push('/settings/notification-settings')}
           />
         </List.Section>
 
@@ -142,12 +143,6 @@ export default function CompanySettingsScreen() {
 
         <List.Section>
           <List.Subheader>Account</List.Subheader>
-          <List.Item
-            title="Profile Settings"
-            description={user?.email}
-            left={props => <List.Icon {...props} icon="account" color={appColors.primary} />}
-            right={props => <List.Icon {...props} icon="chevron-right" color={appColors.primary} />}
-          />
           <List.Item
             title="Subscription"
             description="Manage your subscription"

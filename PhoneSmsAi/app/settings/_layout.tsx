@@ -10,6 +10,7 @@ export default function SettingsLayout() {
       <Stack.Screen name="business-hours" />
       <Stack.Screen name="service-areas" />
       <Stack.Screen name="twilio-test" />
+      <Stack.Screen name="notification-settings" />
       <Stack.Screen name="scheduling/index" />
       <Stack.Screen name="scheduling/[id]" />
       <Stack.Screen name="scheduling/new" />
