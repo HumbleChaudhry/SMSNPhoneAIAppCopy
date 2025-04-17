@@ -12,31 +12,6 @@ import {
   purchaseSubscription,
   restorePurchases as restorePurchasesUtil
 } from '../../utils/revenuecat';
-import { ThemeProvider, useTheme } from '../../contexts/ThemeContext';
-
-// Fallback component that provides a ThemeProvider if not already in context
-function SubscriptionScreenWithTheme() {
-  // Try to use the existing theme context
-  let themeContext;
-  try {
-    themeContext = useTheme();
-  } catch (error) {
-    // Theme context not available, we'll handle it with our wrapper
-    themeContext = null;
-  }
-
-  // If ThemeContext is available, use it directly
-  if (themeContext) {
-    return <SubscriptionScreen />;
-  }
-
-  // Otherwise, wrap with the ThemeProvider
-  return (
-    <ThemeProvider>
-      <SubscriptionScreen />
-    </ThemeProvider>
-  );
-}
 
 // Define subscription plan types
 interface Plan {
@@ -60,10 +35,9 @@ interface Subscription {
   expiration_date: string;
 }
 
-function SubscriptionScreen() {
+export default function SubscriptionScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { theme } = useTheme();
   const [loading, setLoading] = useState(true);
   const [processingPayment, setProcessingPayment] = useState(false);
   const [subscription, setSubscription] = useState<Subscription | null>(null);
@@ -639,7 +613,4 @@ const styles = StyleSheet.create({
     fontSize: 12,
     textAlign: 'center',
   },
-});
-
-// Export the wrapped component
-export default SubscriptionScreenWithTheme; 
+}); 

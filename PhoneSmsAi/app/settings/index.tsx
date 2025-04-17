@@ -139,18 +139,6 @@ export default function CompanySettingsScreen() {
           />
         </List.Section>
 
-        <Divider />
-
-        <List.Section>
-          <List.Subheader>Account</List.Subheader>
-          <List.Item
-            title="Subscription"
-            description="Manage your subscription"
-            left={props => <List.Icon {...props} icon="credit-card" color={appColors.primary} />}
-            right={props => <List.Icon {...props} icon="chevron-right" color={appColors.primary} />}
-          />
-        </List.Section>
-
         <View style={styles.buttonContainer}>
           <Button 
             mode="outlined" 

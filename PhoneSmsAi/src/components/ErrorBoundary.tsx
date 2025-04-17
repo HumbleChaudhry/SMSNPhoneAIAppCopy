@@ -34,6 +34,8 @@ export class ErrorBoundary extends React.Component<Props, State> {
             mode="contained"
             onPress={() => this.setState({ hasError: false })}
             style={styles.button}
+            buttonColor="#8F0B0B"
+            textColor="white"
           >
             Try Again
           </Button>
@@ -55,6 +57,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     marginBottom: 8,
+    color: "#8F0B0B",
   },
   message: {
     marginBottom: 16,

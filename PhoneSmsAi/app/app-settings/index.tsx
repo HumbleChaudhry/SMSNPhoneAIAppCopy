@@ -1,12 +1,49 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, ScrollView, StyleSheet } from 'react-native';
 import { Text, List, Switch, Button, Divider, Surface, Avatar } from 'react-native-paper';
 import { useAuth } from '../../contexts/AuthContext';
 import { useRouter } from 'expo-router';
+import { useTheme } from '../../contexts/ThemeContext';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const NOTIFICATIONS_ENABLED_KEY = 'notifications_enabled';
 
 export default function AppSettingsScreen() {
     const { signOut, user } = useAuth();
     const router = useRouter();
+    const { isDarkMode } = useTheme();
+    const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+    
+    // Load notification preference
+    useEffect(() => {
+      const loadNotificationPreference = async () => {
+        try {
+          const savedValue = await AsyncStorage.getItem(NOTIFICATIONS_ENABLED_KEY);
+          if (savedValue !== null) {
+            setNotificationsEnabled(savedValue === 'true');
+          }
+        } catch (error) {
+          console.error('Failed to load notification preference:', error);
+        }
+      };
+      
+      loadNotificationPreference();
+    }, []);
+    
+    // Handle notification toggle
+    const handleNotificationsToggle = async (value: boolean) => {
+      setNotificationsEnabled(value);
+      try {
+        await AsyncStorage.setItem(NOTIFICATIONS_ENABLED_KEY, value.toString());
+      } catch (error) {
+        console.error('Failed to save notification preference:', error);
+      }
+      
+      // Navigate to notification settings if enabling
+      if (value) {
+        router.push('/app-settings/notifications');
+      }
+    };
     
     const handleBack = () => {
       router.back();
@@ -56,11 +93,20 @@ export default function AppSettingsScreen() {
               onPress={() => router.push('/app-settings/profile')}
             />
             <List.Item
+              title="Subscription"
+              description="Manage your Pro subscription"
+              left={props => <List.Icon {...props} icon="credit-card" color="#8F0B0B" />}
+              right={props => <List.Icon {...props} icon="chevron-right" />}
+              style={styles.listItem}
+              onPress={() => router.push('/app-settings/subscription')}
+            />
+            <List.Item
               title="Notifications"
               description="Configure alert preferences"
               left={props => <List.Icon {...props} icon="bell" color="#8F0B0B" />}
-              right={props => <Switch color="#8F0B0B" value={true} />}
+              right={() => <Switch color="#8F0B0B" value={notificationsEnabled} onValueChange={handleNotificationsToggle} />}
               style={styles.listItem}
+              onPress={() => router.push('/app-settings/notifications')}
             />
             <List.Item
               title="Privacy & Security"
@@ -68,6 +114,7 @@ export default function AppSettingsScreen() {
               left={props => <List.Icon {...props} icon="shield-account" color="#8F0B0B" />}
               right={props => <List.Icon {...props} icon="chevron-right" />}
               style={styles.listItem}
+              onPress={() => router.push('/app-settings/privacy')}
             />
           </List.Section>
           
@@ -79,6 +126,7 @@ export default function AppSettingsScreen() {
               left={props => <List.Icon {...props} icon="theme-light-dark" color="#8F0B0B" />}
               right={props => <List.Icon {...props} icon="chevron-right" />}
               style={styles.listItem}
+              onPress={() => router.push('/app-settings/theme')}
             />
           </List.Section>
           
@@ -90,6 +138,7 @@ export default function AppSettingsScreen() {
               left={props => <List.Icon {...props} icon="help-circle" color="#8F0B0B" />}
               right={props => <List.Icon {...props} icon="chevron-right" />}
               style={styles.listItem}
+              onPress={() => router.push('/app-settings/help')}
             />
             <List.Item
               title="About"
@@ -97,6 +146,7 @@ export default function AppSettingsScreen() {
               left={props => <List.Icon {...props} icon="information" color="#8F0B0B" />}
               right={props => <List.Icon {...props} icon="chevron-right" />}
               style={styles.listItem}
+              onPress={() => router.push('/app-settings/about')}
             />
           </List.Section>
           

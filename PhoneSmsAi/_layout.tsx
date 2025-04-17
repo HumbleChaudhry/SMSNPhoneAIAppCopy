@@ -2,14 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CompanyProvider } from './contexts/CompanyContext';
 import { ClientProvider } from './contexts/ClientContext';
-import { ThemeProvider, Provider as PaperProvider } from 'react-native-paper';
+import { ThemeProvider as PaperThemeProvider, Provider as PaperProvider } from 'react-native-paper';
 import { NavigationGuard } from './src/components/NavigationGuard';
 import { Stack } from 'expo-router';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { Toast } from './src/components/Toast';
 import { theme } from './src/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { StyleSheet, View, ActivityIndicator } from 'react-native';
+import { StyleSheet, View, ActivityIndicator, useColorScheme } from 'react-native';
 import { Asset } from 'expo-asset';
 import * as Font from 'expo-font';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -18,6 +18,7 @@ import { useMessageStore } from './src/stores/MessageStore';
 import { preloadMessages } from './lib/messages';
 import { useCompanyStore } from './src/stores/CompanyStore';
 import { OrientationManager } from './utils/OrientationManager';
+import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -32,6 +33,19 @@ function AppContent() {
   const { user, loading: authLoading } = useAuth();
   const { company, loadCompany, companyLoading } = useCompanyStore();
   const [didInitialLoad, setDidInitialLoad] = useState(false);
+  const { isDarkMode } = useTheme();
+  
+  // Create a theme based on dark mode setting
+  const appTheme = {
+    ...theme,
+    dark: isDarkMode,
+    colors: {
+      ...theme.colors,
+      background: isDarkMode ? '#121212' : '#FFFFFF',
+      surface: isDarkMode ? '#1E1E1E' : '#FFFFFF',
+      text: isDarkMode ? '#FFFFFF' : '#000000',
+    }
+  };
   
   // Only load company once when user is authenticated
   useEffect(() => {
@@ -51,40 +65,45 @@ function AppContent() {
   }
   
   return (
-    <GestureHandlerRootView style={styles.container}>
-      <NavigationGuard />
-      <OrientationManager />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: 'white' },
-        }}
-      >
-        <Stack.Screen name="index" />
-        <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
-        <Stack.Screen name="(app)" options={{ animation: 'none' }} />
-        <Stack.Screen name="auth/reset-password" options={{ animation: 'slide_from_right' }} />
-        <Stack.Screen
-          name="settings"
-          options={{
-            presentation: 'modal',
-            animation: 'fade',
-            animationDuration: 150,
-            gestureEnabled: true,
-          }}
-        />
-        <Stack.Screen
-          name="messages/[id]"
-          options={{
-            animation: 'slide_from_right',
-            animationDuration: 200,
-            gestureEnabled: true,
-            gestureDirection: 'horizontal',
-          }}
-        />
-      </Stack>
-      <Toast />
-    </GestureHandlerRootView>
+    <PaperThemeProvider theme={appTheme}>
+      <PaperProvider theme={appTheme}>
+        <GestureHandlerRootView style={styles.container}>
+          <NavigationGuard />
+          <OrientationManager />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: isDarkMode ? '#121212' : 'white' },
+            }}
+          >
+            <Stack.Screen name="index" />
+            <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
+            <Stack.Screen name="(app)" options={{ animation: 'none' }} />
+            <Stack.Screen name="app-settings" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen name="auth/reset-password" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen
+              name="settings"
+              options={{
+                presentation: 'modal',
+                animation: 'fade',
+                animationDuration: 150,
+                gestureEnabled: true,
+              }}
+            />
+            <Stack.Screen
+              name="messages/[id]"
+              options={{
+                animation: 'slide_from_right',
+                animationDuration: 200,
+                gestureEnabled: true,
+                gestureDirection: 'horizontal',
+              }}
+            />
+          </Stack>
+          <Toast />
+        </GestureHandlerRootView>
+      </PaperProvider>
+    </PaperThemeProvider>
   );
 }
 
@@ -121,13 +140,13 @@ export default function RootLayout() {
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <PaperProvider theme={theme}>
+        <ThemeProvider>
           <CompanyProvider>
             <ClientProvider>
               <AppContent />
             </ClientProvider>
           </CompanyProvider>
-        </PaperProvider>
+        </ThemeProvider>
       </AuthProvider>
     </ErrorBoundary>
   );
