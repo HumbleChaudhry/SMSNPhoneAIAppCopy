@@ -274,7 +274,7 @@ async function generateAIResponseForMessage(
   fromNumber: string,
   clientData: any,
   company: any,
-  messageHistory: any[],
+  messageHistory: { body: string; direction: 'inbound' | 'outbound'; timestamp: string }[],
   toNumber: string
 ) {
   console.log('Building context for AI response...');
@@ -526,92 +526,79 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log('Fetching company data...');
     console.log('Company ID to fetch:', clientData.company_id);
 
-    // Define company variable that will be set by one of the two methods
+    // Use the security definer function to get company data, bypassing RLS
     let company: any;
-
-    // First try to find the company using the standard approach
-    const { data: standardCompany, error: companyError } = await supabase
-      .from('companies')
-      .select('*')
-      .eq('id', clientData.company_id)
+    const { data: companyFromFunction, error: functionError } = await supabase
+      .rpc('find_company_by_id', { company_id_param: clientData.company_id })
       .single();
-
-    // If successful, use it
-    if (standardCompany && !companyError) {
-      company = standardCompany;
-      console.log('✅ Found company with standard query:', { id: company.id, name: company.name });
-    } 
-    // If first approach fails, try with the special security definer function
-    else {
-      console.error('Error fetching company with standard query:', companyError);
-      console.log('Trying to fetch company using security definer function...');
       
-      // Try using the security definer function that bypasses RLS
-      const { data: companyFromFunction, error: functionError } = await supabase
-        .rpc('find_company_by_id', { company_id_param: clientData.company_id })
-        .single();
-        
-      if (functionError || !companyFromFunction) {
-        console.error('Error fetching company with function:', functionError);
-        
-        // Try to list all companies to see if they exist
-        const { data: allCompanies, error: listError } = await supabase
-          .from('companies')
-          .select('id, name')
-          .limit(10);
-        
-        console.log('Available companies:', allCompanies, 'Error listing:', listError);
-        
-        throw new Error(`Company not found for ID: ${clientData.company_id}`);
-      }
+    if (functionError || !companyFromFunction) {
+      console.error('Error fetching company with function:', functionError);
       
-      // Set the company variable using the function result
-      company = companyFromFunction as any;
-      console.log('✅ Found company using security definer function:', { id: company.id, name: company.name });
+      // Try to list all companies to see if they exist
+      const { data: allCompanies, error: listError } = await supabase
+        .from('companies')
+        .select('id, name')
+        .limit(10);
+      
+      console.log('Available companies:', allCompanies, 'Error listing:', listError);
+      
+      throw new Error(`Company not found for ID: ${clientData.company_id}`);
     }
+    
+    // Set the company variable using the function result
+    company = companyFromFunction as any;
+    console.log('✅ Found company using security definer function:', { id: company.id, name: company.name });
 
     // At this point, company is guaranteed to be set
     console.log('✅ Using company for context:', { id: company.id, name: company.name });
 
     // Get message history based on phone number and company ID
-    let messageHistory: any[] = [];
+    let messageHistory: { body: string; direction: 'inbound' | 'outbound'; timestamp: string }[] = [];
     console.log('Fetching message history by phone number and company ID...');
     
-    // Always get message history by phone number with two separate queries
-    // Get messages where this number is the sender
+    // Get messages between the phone number and company, regardless of client
+    // Get messages where this number is the sender (to any company number)
     const { data: inboundMessages } = await supabase
       .from('messages')
       .select('body, direction, created_at')
       .eq('company_id', clientData.company_id)
       .eq('from_number', fromNumber)
-      .order('created_at', { ascending: true })
-      .limit(100);
+      .order('created_at', { ascending: false });
 
-    // Get messages where this number is the recipient
+    // Get messages where this number is the recipient (from any company number)
     const { data: outboundMessages } = await supabase
       .from('messages')
       .select('body, direction, created_at')
       .eq('company_id', clientData.company_id)
       .eq('to_number', fromNumber)
-      .order('created_at', { ascending: true })
-      .limit(100);
+      .order('created_at', { ascending: false });
 
     // Combine and sort messages
     const allMessages = [...(inboundMessages || []), ...(outboundMessages || [])];
     const history = allMessages.sort((a, b) => 
-      new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
+
+    // Debug to check if created_at is present in the messages from database
+    console.log('Sample inbound message from DB:', JSON.stringify(inboundMessages?.[0] || {}));
+    console.log('Sample outbound message from DB:', JSON.stringify(outboundMessages?.[0] || {}));
+    console.log('Sample message after sort:', JSON.stringify(history[0] || {}));
 
     console.log(`Found ${history.length} messages in history for phone ${fromNumber} (${inboundMessages?.length || 0} inbound, ${outboundMessages?.length || 0} outbound)`);
 
-    messageHistory = history || [];
+    messageHistory = history.map(m => ({
+      body: m.body || '',
+      direction: m.direction as 'inbound' | 'outbound',
+      timestamp: m.created_at
+    }));
     
     // If no history found, at least include the current message
     if (!messageHistory.length) {
       messageHistory = [{
         body,
         direction: 'inbound',
-        created_at: new Date().toISOString()
+        timestamp: new Date().toISOString()
       }];
     }
     
@@ -624,15 +611,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const relevantKnowledge = await embeddingService.similaritySearch(body, clientData.company_id);
     console.log('Found relevant matches:', relevantKnowledge?.length);
 
-    const formattedMessageHistory = messageHistory
-      ?.map(m => ({
-        body: m.body || '',
-        direction: m.direction as 'inbound' | 'outbound',
-        timestamp: new Date(m.created_at).toISOString()
-      })) || [];
+    const formattedMessageHistory = messageHistory.map(m => ({
+      body: m.body || '',
+      direction: m.direction as 'inbound' | 'outbound',
+      timestamp: m.timestamp
+    }));
 
+    // Debug to verify first message has timestamp
+    console.log('First message with timestamp:', 
+      formattedMessageHistory.length > 0 
+        ? JSON.stringify({body: formattedMessageHistory[0].body.substring(0, 30) + '...', timestamp: formattedMessageHistory[0].timestamp}) 
+        : 'No messages');
+    
     const clientMessages = messageHistory
-      ?.map(m => m.body)
+      .map(m => m.body)
       .filter((msg): msg is string => !!msg)
       .join(' ')
       || '';
@@ -683,7 +675,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       fromNumber,
       clientData,
       company,
-      messageHistory,
+      formattedMessageHistory,
       parsedBody.To
     );
 
@@ -730,7 +722,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           .from('messages')
           .insert({
             body: aiResponse.response,
-            client_id: null, // Use null for unknown numbers
+            client_id: clientData.id && !clientData.id.startsWith('unknown-') ? clientData.id : null,
             company_id: clientData.company_id,
             direction: 'outbound',
             message_id: twilioResponse.sid,
@@ -738,7 +730,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             to_number: fromNumber,
             from_number: parsedBody.To,
             is_ai_response: true,
-            needs_human: aiResponse.intent === 'needs_human', // Already correct but ensure it is
+            needs_human: aiResponse.intent === 'needs_human',
           });
 
         if (outgoingError) {

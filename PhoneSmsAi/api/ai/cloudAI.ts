@@ -313,27 +313,41 @@ export class CloudAIService {
 
       // Add timestamps to the message history for better time reference tracking
       const messageHistory = context.messageHistory || [];
+      
+      // Debug the incoming message history
+      if (messageHistory.length > 0) {
+        console.log('First message timestamp:', messageHistory[0].timestamp);
+      }
+      
       const cleanHistory = messageHistory
         .filter(msg => msg && typeof msg.body === 'string' && msg.body.trim().length > 0)
         .map((msg, index) => ({
           direction: msg.direction,
           body: msg.body.replace(/<[^>]+>|```[\s\S]*?```/g, '').trim(),
-          timestamp: msg.timestamp || new Date(Date.now() - (messageHistory.length - index) * 60000).toISOString(),
-          index: messageHistory.length - index // Add a sequence number (newest = highest number)
+          timestamp: msg.timestamp, // Use the timestamp directly from the message
+          index: index // Add a sequence number (newest messages first, index 0 is newest)
         }));
         
-      console.log('Clean history (showing last 5 for logging):', JSON.stringify(cleanHistory.slice(-5)));
+      console.log('Clean history (showing first 5 messages):', JSON.stringify(cleanHistory.slice(0, 5).map(m => ({
+        direction: m.direction,
+        body: m.body,
+        timestamp: m.timestamp,
+        index: m.index
+      }))));
       console.log(`Total conversation history: ${cleanHistory.length} messages`);
 
-      // Get company data
-      const { data: company, error: companyError } = await supabase
-        .from('companies')
-        .select('*')
-        .eq('id', context.companyId)
+      // Get company data using security definer function that bypasses RLS
+      let company: any = null;
+      const { data: companyFromFunction, error: functionError } = await supabase
+        .rpc('find_company_by_id', { company_id_param: context.companyId })
         .single();
-      
-      if (companyError) {
-        console.error('Error fetching company data:', companyError);
+        
+      if (functionError || !companyFromFunction) {
+        console.error('Error fetching company with function:', functionError);
+        console.log('Failed to find company with ID:', context.companyId);
+      } else {
+        company = companyFromFunction as any;
+        console.log('✅ Found company using security definer function:', { id: company.id, name: company.name });
       }
       
       console.log('Company data:', JSON.stringify(company || {}));
@@ -400,47 +414,42 @@ export class CloudAIService {
         console.error('Error fetching client meetings:', meetingsError);
       }
 
-      // Find car wash meeting type if it exists
-      const carWashType = meetingTypes.find((t: any) => 
-        t.name?.toLowerCase().includes('wash') || 
-        t.name?.toLowerCase() === 'car wash'
-      );
+      // Log available meeting types for debugging
+      console.log('Available meeting types:', meetingTypes.map((mt: any) => ({
+        id: mt.id,
+        name: mt.name,
+        company_id: mt.company_id
+      })));
+
+      // Dynamic meeting type selection - prefer default if available
+      let meetingTypeId = '';
       
-      // Use the car wash type ID from your screenshot
-      let defaultMeetingTypeId = "";
-      // Explicitly search through meeting types
-      for (const mt of meetingTypes) {
-        if (mt.id === 'e1f65429-28a2-4921-b08c-000fef67bd14') {
-          defaultMeetingTypeId = mt.id;
-          console.log('Found car wash meeting type by ID:', mt.id, mt.name);
-          break;
-        } else if (mt.name?.toLowerCase() === 'car wash') {
-          defaultMeetingTypeId = mt.id;
-          console.log('Found car wash meeting type by name:', mt.id, mt.name);
-          break;
-        } else if (mt.company_id === context.companyId && defaultMeetingTypeId === "") {
-          // If no car wash found yet, take the first meeting type for this company
-          defaultMeetingTypeId = mt.id;
-        }
+      // First try to find any meeting type marked as default
+      const defaultType = meetingTypes.find((type: any) => type.is_default === true);
+      if (defaultType) {
+        meetingTypeId = defaultType.id;
+        console.log('Selected default meeting type:', defaultType.name);
+      } 
+      // If no default is set, use the first meeting type
+      else if (meetingTypes.length > 0) {
+        meetingTypeId = meetingTypes[0].id;
+        console.log('No default meeting type found, using first available:', meetingTypes[0].name);
+      } else {
+        console.log('No meeting types available');
       }
-
-      if (defaultMeetingTypeId === "" && meetingTypes.length > 0) {
-        defaultMeetingTypeId = meetingTypes[0]?.id || "";
-        console.log('Using first available meeting type as fallback:', defaultMeetingTypeId);
-      }
-
-      // Use the most appropriate meeting type ID
-      const meetingTypeId = carWashType?.id || defaultMeetingTypeId;
       
       console.log('Selected meeting type:', { 
         id: meetingTypeId, 
-        name: carWashType?.name || meetingTypes.find((m: any) => m.id === defaultMeetingTypeId)?.name || 'Default',
+        name: meetingTypes.find((m: any) => m.id === meetingTypeId)?.name || 'No meeting type selected',
         availableTypes: meetingTypes.map((t: any) => ({ id: t.id, name: t.name }))
       });
 
       const quickPrompt = `
 ${this.buildSystemPrompt(company)}
 You are a helpful text messaging assistant for a business (${company?.name}) employee managing appointments and inquiries.   
+
+ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN {company.city}, {company.country} SO FIGURE IT OUT!!!
+THE CLIENT WILL ALWAYS BE TALKING IN OUR BUSINESS TIMEZONE UNLESS OTHERWISE SPECIFIED (EST, MST, PST, etc.)
 
 ⚠️⚠️ CRITICAL INSTRUCTIONS FOR UNKNOWN CLIENTS ⚠️⚠️
 ${context.clientId === null ? 
@@ -506,7 +515,29 @@ CONTEXT:
 - Business hours: ${company?.business_hours || JSON.stringify({})}
 - Company info: ${company?.knowledge?.about || ''}
 - Recent conversation:
-${cleanHistory.map(m => `${m.direction === 'inbound' ? 'Client' : 'You'}: ${m.body}`).join('\n')}
+${cleanHistory.map(m => {
+  // Format timestamp to be human readable
+  const timestamp = m.timestamp ? new Date(m.timestamp) : new Date();
+  // Create a simple relative time indicator (how many minutes ago)
+  const now = new Date();
+  const messageTime = new Date(timestamp);
+  const minutesAgo = Math.floor((now.getTime() - messageTime.getTime()) / (1000 * 60));
+  
+  let timeDisplay;
+  if (minutesAgo < 1) {
+    timeDisplay = 'just now';
+  } else if (minutesAgo < 60) {
+    timeDisplay = `${minutesAgo} min ago`;
+  } else if (minutesAgo < 1440) {
+    const hoursAgo = Math.floor(minutesAgo / 60);
+    timeDisplay = `${hoursAgo} hr ago`;
+  } else {
+    const daysAgo = Math.floor(minutesAgo / 1440);
+    timeDisplay = `${daysAgo} days ago`;
+  }
+  
+  return `[${timeDisplay}] ${m.direction === 'inbound' ? 'Client' : 'You'}: ${m.body}`;
+}).join('\n')}
 
 IMPORTANT - Message Analysis:
 1. CAREFULLY distinguish between three types of messages:
@@ -517,17 +548,19 @@ IMPORTANT - Message Analysis:
    - Rescheduling requests: "Change my appointment" "Reschedule to X time" "Move my booking to X" "Update my time"
    *Obviously all of these are just examples and the way the client will say it to you will be different, so make sure to be flexible and understand the context of the conversation.*
 2. Check if requested service is offered:
-   - Available services: ${company?.knowledge?.services?.join(', ')}
-   - If a client requests a service not listed above, suggest an available service instead
+   - Available meeting types: ${meetingTypes.map((mt: any) => mt.name).join(', ')}
+   - If a client requests a service not listed above, suggest available meeting types instead
 
 3. For availability questions:
    - Use checkAvailability tool to check if the time is available
    - Respond with whether the time is available
 
 4. For booking requests or booking confirmations:
+   - Use checkAvailability tool to check if the time is available
    - Use createMeeting to book the appointment
    - ALWAYS book when client confirms they want the time slot
-   - ALWAYS use the exact meetingTypeId provided (${meetingTypeId})
+   - Use the appropriate meetingTypeId (${meetingTypeId}) based on what service the client requested
+   - If client doesn't specify a service type, ask them which service they want
    - NEVER leave meetingTypeId empty
    
 5. For cancellation requests:
@@ -573,7 +606,7 @@ When dealing with unknown clients (clientId is null):
 1. FIRST search the conversation history for their name - they may have mentioned it like "my name is X", "I'm X", etc.
 2. If you find a name in history, use createClient IMMEDIATELY without asking for name again
 3. If you can't find a name, only THEN ask "May I have your name please?" in a casual way
-4. Use Jeff Winger as name ONLY if they said that's their name - don't assume it
+4. Don't assume names, look through the conversation history for a name they provided
 5. DO NOT tell them "I don't have your information" or expose system limitations
 6. After successful client creation, IMMEDIATELY proceed with other requested actions
 
@@ -608,7 +641,7 @@ Parameters:
 - meetingTime (ISO date string in UTC, required): When client mentions times (like "2pm today"), convert from ${company?.city} time to UTC based on the company's location. Make sure to account for Daylight Saving Time (DST) if applicable in that location.
 - duration (number in minutes, optional): Default to 60
 
-2. createMeeting - Book a new appointment directly
+2. createMeeting - Book a new appointment directly - YOU ARE NOT ALLOWED TO USE THIS BEFORE CHECKING AVAILABILITY
 Parameters:
 - companyId (string, required): "${context.companyId}"
 - clientId (string, required): "${context.clientId}" - MUST be created first if null
@@ -1278,11 +1311,30 @@ IMPORTANT TIME INFORMATION:
 - Current date: ${currentDate.toISOString()}
 - The formatted time of ${parsedResult.formattedTime} on ${parsedResult.formattedDate} is in their local timezone
 - When responding to the client, reference their original request time (${prompt})
+- ALWAYS translate UTC/ISO times to the local time zone in your client responses
+- Times stored in the system are in UTC, but clients should only see the ${company.city}, ${company.country} time
 `;
         }
       } catch (e) {
         console.error('Error parsing tool result for time info:', e);
       }
+    } else {
+      // Add default time information even when not a meeting-related tool
+      localTimeInfo = `
+IMPORTANT TIME INFORMATION:
+- ALWAYS use the company's local timezone (${company?.city}, ${company?.country} time) for any time references
+- When mentioning appointment times or dates, specify they are in the client's local timezone
+- Times stored in the system are in UTC, but clients should only see their local time
+- If referring to specific times from previous messages, use the exact same format the client used
+
+FOLLOW-UP MESSAGE HANDLING:
+- Current message: "${prompt}"
+- If this is a follow-up message like "Did you get that?" or "Hello?", check previous messages for context
+- ALWAYS check at least 3-5 previous messages for specific appointment requests
+- When client says "Did you get that?", they're expecting action on their previous request
+- Execute previously requested appointments immediately rather than asking for information again
+- Messages like "Did you get that?" are your cue to ACT, not to ask for more details
+`;
     }
 
     // Add special instructions for unknown clients
@@ -1297,6 +1349,56 @@ IMPORTANT TIME INFORMATION:
 
 ` : '';
 
+    // Add specific parameter format instructions based on the next likely tool
+    let nextToolFormatInstructions = '';
+    
+    // If current tool is checkAvailability, next might be createMeeting
+    if (toolName === 'checkAvailability' && !isError) {
+      try {
+        const result = JSON.parse(toolResult?.content?.[0]?.text || '{}');
+        if (result.available) {
+          // Use meeting types from the database
+          // IMPORTANT: No hardcoded meeting type detection - rely on data from the database
+          const meetingTypes = result.meetingTypes || [];
+          let meetingTypeId = '';
+          let meetingTitle = '';
+          
+          // Use suggested type if available
+          if (result.suggestedType) {
+            meetingTypeId = result.suggestedType.id;
+            meetingTitle = result.suggestedType.name;
+          }
+          // Fallback to first meeting type if no suggestion
+          else if (meetingTypes.length > 0) {
+            meetingTypeId = meetingTypes[0].id;
+            meetingTitle = meetingTypes[0].name;
+          }
+
+          nextToolFormatInstructions = `
+⚠️ CRITICAL PARAMETER FORMAT FOR CREATING MEETING ⚠️
+When calling the createMeeting tool, you MUST use this EXACT format with EXACT SAME TIME from checkAvailability:
+{
+  "tool": "createMeeting",
+  "parameters": {
+    "companyId": "${toolParams.companyId}", 
+    "clientId": "${toolParams.clientId}",
+    "meetingTypeId": "${meetingTypeId}",
+    "meetingTime": "${toolParams.meetingTime}", 
+    "title": "${meetingTitle}",
+    "duration": 60
+  }
+}
+
+⚠️ DO NOT CHANGE THE meetingTime VALUE - it MUST be exactly "${toolParams.meetingTime}" to create the correct appointment
+⚠️ DO NOT use "date", "time", or "meetingType" parameters - they will cause errors
+⚠️ The meetingTime is already converted to UTC format - DO NOT try to convert it again
+`;
+        }
+      } catch (e) {
+        console.error('Error creating next tool instructions:', e);
+      }
+    }
+
     return `
 Previous tool execution: ${toolName}
 Tool parameters: ${JSON.stringify(toolParams, null, 2)}
@@ -1304,6 +1406,8 @@ Tool result: ${JSON.stringify(toolResult, null, 2)}
 Tool success: ${!isError}
 
 ${unknownClientInfo}
+
+${nextToolFormatInstructions}
 
 COMPLETE CONVERSATION HISTORY (most recent last):
 ${fullMessageHistory}
@@ -1339,6 +1443,12 @@ CRITICAL INSTRUCTIONS:
 24. For createClient results, NEVER tell the client "I've created a profile for you"
 25. For meeting times, ALWAYS use the specific date and time the client requested
 26. If showing appointment times, use the format the client used in their request
+27. When the client asks for a specific service (like "cleaning" or "car wash"), use THAT EXACT SERVICE TYPE in your meeting booking
+28. For follow-up messages like "Did you get that?" or "Hello?", ALWAYS look at previous messages to understand what the client is referring to
+29. If a client asks "Did you get that?", treat it as a follow-up to their most recent request and ACT on it directly without asking for more information
+30. When a client has already specified a time and service in a previous message, use THAT information without asking again
+31. CONTEXT IS CRITICAL - always check what was requested in previous messages before responding
+32. If the client previously asked for a specific appointment (e.g., "book me for cleaning tomorrow at 4pm"), execute that request when they follow up
 
 For client messages:
 - Respond directly to their question or request 
@@ -1350,6 +1460,20 @@ For client messages:
 
 BOOKING SEQUENCE - FOLLOW THIS ORDER:
 1. createClient (if needed) → 2. checkAvailability → 3. createMeeting
+
+CONVERSATION CONTEXT AWARENESS:
+- The client's message history contains ALL previous requests and context
+- When clients send follow-up messages like "Did you get that?", they're checking on their PREVIOUS request
+- NEVER ask for information already provided in previous messages
+- If client says "book cleaning tomorrow at 4pm" then later asks "did you get that?", book the cleaning at 4pm
+- Follow-up messages like "Hello?" or "Did you get that?" are PROMPTS to take action on previous requests
+- Recent explicit requests for appointments should be executed immediately when follow-ups occur
+- Treat vague follow-ups as confirmation to proceed with the most recent specific request
+
+CRITICAL PARAMETER FORMATS:
+- createMeeting requires: companyId, clientId, meetingTypeId, meetingTime (ISO string), title, duration
+- checkAvailability requires: companyId, meetingTime (ISO string), duration
+- DO NOT use "date"/"time" parameters instead of "meetingTime" - this will cause errors
 
 Ensure your response is a SINGLE, valid JSON object like:
 { "tool": "toolName", "parameters": { ... } }
@@ -1539,6 +1663,63 @@ OR
       loopCount++;
       console.log(`Tool chain loop #${loopCount}: Executing ${currentResponse.tool}`);
 
+      // Skip createClient if the client already exists
+      if (currentResponse.tool === 'createClient' && context.clientId !== null) {
+        console.log('⚠️ Attempting to create a client that already exists. Skipping createClient tool...');
+        
+        // Get the name of the last tool executed (likely checkAvailability)
+        const lastToolName = loopCount > 1 ? 'checkAvailability' : 'none';
+        
+        // Create a direct backend-to-AI instruction using the most recent successful tool result
+        const directInstruction = `SYSTEM INSTRUCTION FROM BACKEND:
+This is the backend system talking directly to you, not the client.
+
+We just tried to run createClient but the client already exists (ID: ${context.clientId}).
+This step is being skipped because the client is already in our database.
+
+The last successful tool we ran was: ${lastToolName}
+With result: ${JSON.stringify(lastToolResult?.content?.[0]?.text || '{}')}
+
+Please continue with a direct action based on the client's request.
+You MUST NOT attempt to create the client again.
+You should proceed with booking the appointment or responding directly to the client request.
+`;
+        
+        try {
+          // Generate corrected action with direct instructions
+          const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+          const correctionResult = await model.generateContent([
+            { text: directInstruction }
+          ]);
+          
+          const correctionResponse = await correctionResult.response;
+          const correctionText = correctionResponse.text();
+          
+          if (correctionText) {
+            try {
+              const parsedCorrection = JSON.parse(
+                correctionText
+                  .replace(/```json\s*|\s*```/g, '')
+                  .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+                  .trim()
+              );
+              
+              // Use whatever the AI suggests next
+              currentResponse = parsedCorrection;
+              continue; // Skip to next iteration with the AI's suggestion
+            } catch (e) {
+              console.error('Error parsing correction JSON:', e);
+              // If parsing failed, just continue with the next loop
+              continue;
+            }
+          }
+        } catch (e) {
+          console.error('Error generating correction:', e);
+          // Let the system try the next tool in sequence
+          continue;
+        }
+      }
+
       // ----- ENFORCE PROPER TOOL SEQUENCE -----
       
       // 1. Check if we need to create client first
@@ -1718,7 +1899,7 @@ OR
           }
         }
         
-        // Validate meeting type ID
+        // Validate meeting type ID and ensure all required parameters are present
         if (!currentResponse.parameters.meetingTypeId || 
             currentResponse.parameters.meetingTypeId === 'appropriate-id-from-meeting-types-list') {
           console.warn('Invalid meeting type ID in createMeeting parameters');
@@ -1727,6 +1908,27 @@ OR
           if (toolState.lastMeetingTypes && toolState.lastMeetingTypes.length > 0) {
             console.log('Using first available meeting type from previous lookup:', toolState.lastMeetingTypes[0]);
             currentResponse.parameters.meetingTypeId = toolState.lastMeetingTypes[0].id;
+          }
+        }
+        
+        // Check that meetingTime is in ISO format
+        if (!currentResponse.parameters.meetingTime || 
+            typeof currentResponse.parameters.meetingTime !== 'string' || 
+            !currentResponse.parameters.meetingTime.match(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/)) {
+          console.warn('Invalid or missing meetingTime in ISO format');
+          
+          // Check if we have date/time parameters instead
+          if (currentResponse.parameters.date && currentResponse.parameters.time) {
+            try {
+              // Try to convert date/time to ISO format
+              const date = new Date(`${currentResponse.parameters.date} ${currentResponse.parameters.time}`);
+              if (!isNaN(date.getTime())) {
+                currentResponse.parameters.meetingTime = date.toISOString();
+                console.log('Converted date/time to ISO format:', currentResponse.parameters.meetingTime);
+              }
+            } catch (e) {
+              console.error('Error converting date/time to ISO format:', e);
+            }
           }
         }
       }
@@ -1759,12 +1961,39 @@ OR
         // Execute the tool
         toolResult = await handler(currentResponse.parameters, {});
         console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
+        
+        // Store the current tool name for reference in case of tool sequence problems
+        const currentToolName = currentResponse.tool;
+        
+        // Save the tool result for future reference
         lastToolResult = toolResult;
         isLastToolError = toolResult.isError || false;
         
         // Update tool state tracking based on tool execution
         if (currentResponse.tool === 'checkAvailability') {
           toolState.hasCheckedAvailability = true;
+          
+          // Parse the result to capture meeting types for future use
+          try {
+            if (toolResult && toolResult.content && toolResult.content[0] && toolResult.content[0].text) {
+              const parsedResult = JSON.parse(toolResult.content[0].text);
+              if (parsedResult.meetingTypes && Array.isArray(parsedResult.meetingTypes)) {
+                toolState.lastMeetingTypes = parsedResult.meetingTypes;
+              }
+              // Also store suggested type
+              if (parsedResult.suggestedType) {
+                // Add to beginning of array if not already there
+                const exists = toolState.lastMeetingTypes?.some(t => t.id === parsedResult.suggestedType.id);
+                if (!exists && toolState.lastMeetingTypes) {
+                  toolState.lastMeetingTypes.unshift(parsedResult.suggestedType);
+                } else if (!toolState.lastMeetingTypes) {
+                  toolState.lastMeetingTypes = [parsedResult.suggestedType];
+                }
+              }
+            }
+          } catch (e) {
+            console.error('Error parsing checkAvailability result for meeting types:', e);
+          }
         } else if (currentResponse.tool === 'getMeetingTypes') {
           toolState.hasCheckedMeetingTypes = true;
           try {
@@ -1814,14 +2043,34 @@ OR
         toolResult,
         currentResponse.tool,
         currentResponse.parameters,
-        toolResult.isError || false,
+        toolResult?.isError || false,
         prompt,
         messageHistory,
         company
       );
       
+      // Determine if we need to add special instructions for sequence issues
+      let finalFeedbackPrompt = toolFeedbackPrompt;
+      
+      // Add special instructions when tool is checkAvailability to prevent going to createClient
+      if (currentResponse.tool === 'checkAvailability' && context.clientId !== null) {
+        finalFeedbackPrompt = `SYSTEM DIRECT INSTRUCTION:
+This is the backend system talking directly to you, not the client.
+
+We just ran the ${currentResponse.tool} tool and here is the result:
+${JSON.stringify(toolResult?.content?.[0]?.text || '{}')}
+
+The client already exists in our system with ID: ${context.clientId}
+Please DO NOT attempt to create the client - this is not needed.
+
+Instead, decide between:
+1. Creating a meeting (using createMeeting) if availability was confirmed
+2. Responding directly to the client about availability
+`;
+      }
+      
       // Add explicit instructions to evaluate whether to continue or respond
-      const enhancedFeedbackPrompt = `${toolFeedbackPrompt}
+      finalFeedbackPrompt = `${finalFeedbackPrompt}
 
 ${context.clientId === null ? "⚠️⚠️ CLIENT DOES NOT EXIST YET - YOU MUST CREATE THE CLIENT FIRST ⚠️⚠️\n" : ""}
 
@@ -1830,6 +2079,12 @@ ${context.clientId === null ? "0. BEFORE ANYTHING ELSE: Have you created the cli
 1. BEFORE CONTINUING: Did the client already mention a specific day and time for an appointment?
    - If so, use EXACTLY that day and time, not the current time
    - The conversation history is ordered with MOST RECENT messages LAST
+   
+1a. CONTEXT CHECK: Is the current message a follow-up like "Did you get that?" or "Hello?"
+   - If YES, look at the client's PREVIOUS message for specific requests
+   - Messages like "Did you get that?" mean ACT NOW on their previous request
+   - NEVER ask for information again that was provided in an earlier message
+   - Example: If client previously said "book cleaning at 4pm" and now asks "did you get that?", book the cleaning at 4pm
 
 2. Is there any other tool that needs to be executed before responding to the client? Consider:
    - Does the client request need additional actions?
@@ -1852,16 +2107,29 @@ IMPORTANT REMINDERS:
 - 2 PM means 2 PM, not any other time
 - Check the ENTIRE message history for time/date references
 - NEVER run createMeeting without checking availability first
-${context.clientId === null ? "- FOR UNKNOWN CLIENTS: You MUST create the client record before ANY other action\n- If client ID is missing, createClient MUST be your next tool call" : ""}
+${context.clientId === null ? 
+"- FOR UNKNOWN CLIENTS: You MUST create the client record before ANY other action\n- If client ID is missing, createClient MUST be your next tool call" : 
+"- NEVER use createClient tool since this client is already known"}
+
+TIME CONVERSION INSTRUCTIONS:
+- ALWAYS use the company's local timezone (${company?.city}, ${company?.country} time) for all time references
+- Meeting times stored in the system are in UTC, but clients should ONLY see their local time
+- When responding to the client about times, specify they are in the local timezone
+- Always convert ISO/UTC times to the client's local time before responding
 
 ANALYZE THE ENTIRE CONVERSATION HISTORY AND TOOL RESULTS CAREFULLY.
+
+EXACT PARAMETER FORMAT FOR TOOLS:
+- checkAvailability: { "companyId": "uuid", "meetingTime": "ISO-format-date" }
+- createMeeting: { "companyId": "uuid", "clientId": "uuid", "meetingTypeId": "uuid", "meetingTime": "ISO-format-date", "title": "string" }
+- DO NOT use "date"/"time" instead of "meetingTime" - this will break!
 `;
-      
+    
       try {
         // Get feedback from the AI
         const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
         const toolFeedbackResult = await model.generateContent([
-          { text: enhancedFeedbackPrompt }
+          { text: finalFeedbackPrompt }
         ]);
         
         const toolFeedbackResponse = await toolFeedbackResult.response;
@@ -1965,9 +2233,44 @@ Respond with ONLY a JSON object: { "message": "Your response to client" }
     }
     
     // Final fallback response if all else fails
+    try {
+      // Make one final attempt to generate a response with the AI model
+      const emergencyPrompt = `
+The user sent this message: "${prompt}"
+
+Based on the conversation history and this message, generate a helpful response.
+Keep it under 160 characters and make it conversational.
+Don't mention any technical details or backend operations.
+
+IMPORTANT TIME INFORMATION:
+- ALWAYS use the company's local timezone (${company?.city}, ${company?.country} time) for any time references
+- When mentioning appointment times or dates, specify they are in the client's local timezone
+- If referring to specific times from previous messages, use the exact same format the client used
+
+ONLY provide a plain text response without any JSON formatting.
+`;
+
+      const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+      const emergencyResult = await model.generateContent([{ text: emergencyPrompt }]);
+      const emergencyResponse = await emergencyResult.response;
+      const emergencyText = emergencyResponse.text();
+      
+      if (emergencyText && emergencyText.trim()) {
+        return {
+          response: this.filterTechnicalTerms(emergencyText.trim(), false),
+          intent: 'auto',
+          messageType: 'normal',
+          newTone: company?.tone || 'casual'
+        };
+      }
+    } catch (error) {
+      console.error('Emergency response generation failed:', error);
+    }
+    
+    // If even the emergency generation fails, use a simple acknowledgment
     return {
-      response: "I've processed your request. Is there anything else you'd like help with?",
-      intent: 'scheduling',
+      response: "Got your message. I'll help with that shortly.",
+      intent: 'auto',
       messageType: 'normal',
       newTone: company?.tone || 'casual'
     };

@@ -527,8 +527,8 @@ export class AISchedulingService {
         meetingTypeId: closestType.id,
         startTime: chosenSlot.startTime,
         duration: closestType.duration,
-        title: meetingTitle,
-        description: request.purpose,
+          title: meetingTitle,
+          description: request.purpose,
         isVirtual: request.isVirtual !== undefined ? request.isVirtual : true,
         location: request.isVirtual === false ? 'On-site' : undefined
       });

@@ -103,6 +103,24 @@ const toolHandlers = {
 
   createMeeting: async (params: CreateMeetingParams, extra: any) => {
     try {
+      // Ensure meetingTime is provided
+      if (!params.meetingTime) {
+        console.error('Invalid meeting time provided:', params.meetingTime);
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "Sorry, I couldn't book your appointment. Please provide a valid date and time."
+            })
+          }],
+          isError: true
+        };
+      }
+
+      // TypeScript should now understand meetingTime is defined
+      const meetingTime = params.meetingTime;
+      
       // Validate meeting type ID
       if (!params.meetingTypeId || params.meetingTypeId === 'appropriate-id-from-meeting-types-list') {
         console.error('Invalid meeting type ID provided:', params.meetingTypeId);
@@ -158,14 +176,25 @@ const toolHandlers = {
         }
       }
 
-      // First check availability directly
-      const availability = await checkAvailability({
-        companyId: params.companyId,
-        meetingTime: params.meetingTime,
-        duration: params.duration,
-      });
+      // Check if the slot is available using a direct database query
+      // instead of calling the checkAvailability function which could fail
+      const availabilityMeetingDate = new Date(meetingTime);
+      const startTimeISO = availabilityMeetingDate.toISOString();
+      const endTime = new Date(availabilityMeetingDate.getTime() + (params.duration || 60) * 60000);
+      const endTimeISO = endTime.toISOString();
 
-      if (!availability.available) {
+      console.log(`Checking availability for time range: ${startTimeISO} to ${endTimeISO}`);
+
+      // Check for overlapping meetings
+      const { data: existingMeetings } = await supabase
+        .from('meetings')
+        .select('*')
+        .eq('company_id', params.companyId)
+        .eq('status', 'scheduled')
+        .gte('meeting_time', startTimeISO)
+        .lt('meeting_time', endTimeISO);
+
+      if (existingMeetings && existingMeetings.length > 0) {
         return {
           content: [{
             type: "text" as const,
