@@ -1,25 +1,36 @@
 import React, { useState, useEffect } from 'react';
 import { View, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { Text, Button, IconButton } from 'react-native-paper';
-import { useLocalSearchParams, router } from 'expo-router';
-import { useClientStore } from '../../../../src/stores/ClientStore';
+import { useClientStore } from '../../../src/stores/ClientStore';
 import ColorPicker from '../components/ColorPicker';
 import { ChatTheme } from '../types';
 
-export default function ThemeScreen() {
-  const { id } = useLocalSearchParams();
+interface ThemeScreenProps {
+  clientId: string;
+  initialTheme: ChatTheme;
+  onBack: () => void;
+  onThemeUpdated: (theme: ChatTheme) => void;
+}
+
+const ThemeScreen: React.FC<ThemeScreenProps> = ({ 
+  clientId, 
+  initialTheme, 
+  onBack,
+  onThemeUpdated
+}) => {
   const { clients, updateClient } = useClientStore();
-  const client = clients.find(c => c.id === id);
+  const client = clients.find(c => c.id === clientId);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [selectedColorType, setSelectedColorType] = useState<keyof ChatTheme | null>(null);
   
+  // Ensure default values for all theme properties
   const [theme, setTheme] = useState<ChatTheme>({
-    headerBackground: client?.chat_theme?.headerBackground || '#007AFF',
-    bubbleOutgoing: client?.chat_theme?.bubbleOutgoing || '#007AFF',
-    textOutgoing: client?.chat_theme?.textOutgoing || '#FFFFFF',
-    bubbleIncoming: client?.chat_theme?.bubbleIncoming || '#E9E9EB',
-    textIncoming: client?.chat_theme?.textIncoming || '#000000',
-    background: client?.chat_theme?.background || '#FFFFFF',
+    headerBackground: initialTheme.headerBackground || '#007AFF',
+    bubbleOutgoing: initialTheme.bubbleOutgoing || '#007AFF',
+    textOutgoing: initialTheme.textOutgoing || '#FFFFFF',
+    bubbleIncoming: initialTheme.bubbleIncoming || '#E9E9EB',
+    textIncoming: initialTheme.textIncoming || '#000000',
+    background: initialTheme.background || '#FFFFFF',
   });
 
   const openColorPicker = (colorType: keyof ChatTheme) => {
@@ -38,10 +49,10 @@ export default function ThemeScreen() {
 
   const saveTheme = async () => {
     try {
-      await updateClient(id, {
+      await updateClient(clientId, {
         chat_theme: theme
       });
-      router.back();
+      onThemeUpdated(theme);
     } catch (error) {
       console.error('Failed to save theme:', error);
     }
@@ -53,27 +64,28 @@ export default function ThemeScreen() {
       <View style={styles.header}>
         <IconButton 
           icon="arrow-left" 
-          onPress={() => router.back()} 
+          onPress={onBack}
+          iconColor="#fff"
         />
         <Text style={styles.title}>Chat Theme</Text>
       </View>
 
       {/* Preview Section */}
-      <View style={[styles.previewSection, { backgroundColor: theme.background }]}>
-        <View style={[styles.previewHeader, { backgroundColor: theme.headerBackground }]}>
+      <View style={[styles.previewSection, { backgroundColor: theme.background || '#FFFFFF' }]}>
+        <View style={[styles.previewHeader, { backgroundColor: theme.headerBackground || '#007AFF' }]}>
           <Text style={styles.previewHeaderText}>Preview</Text>
         </View>
         
         {/* Message Preview */}
         <View style={styles.messagesPreview}>
-          <View style={[styles.messageBubble, styles.incomingBubble, { backgroundColor: theme.bubbleIncoming }]}>
-            <Text style={[styles.messageText, { color: theme.textIncoming }]}>
+          <View style={[styles.messageBubble, styles.incomingBubble, { backgroundColor: theme.bubbleIncoming || '#E9E9EB' }]}>
+            <Text style={[styles.messageText, { color: theme.textIncoming || '#000000' }]}>
               Hey, how are you?
             </Text>
           </View>
           
-          <View style={[styles.messageBubble, styles.outgoingBubble, { backgroundColor: theme.bubbleOutgoing }]}>
-            <Text style={[styles.messageText, { color: theme.textOutgoing }]}>
+          <View style={[styles.messageBubble, styles.outgoingBubble, { backgroundColor: theme.bubbleOutgoing || '#007AFF' }]}>
+            <Text style={[styles.messageText, { color: theme.textOutgoing || '#FFFFFF' }]}>
               I'm doing great, thanks!
             </Text>
           </View>
@@ -84,32 +96,32 @@ export default function ThemeScreen() {
       <View style={styles.colorOptions}>
         <ColorOption
           label="Header Color"
-          color={theme.headerBackground}
+          color={theme.headerBackground || '#007AFF'}
           onPress={() => openColorPicker('headerBackground')}
         />
         <ColorOption
           label="Outgoing Bubble"
-          color={theme.bubbleOutgoing}
+          color={theme.bubbleOutgoing || '#007AFF'}
           onPress={() => openColorPicker('bubbleOutgoing')}
         />
         <ColorOption
           label="Outgoing Text"
-          color={theme.textOutgoing}
+          color={theme.textOutgoing || '#FFFFFF'}
           onPress={() => openColorPicker('textOutgoing')}
         />
         <ColorOption
           label="Incoming Bubble"
-          color={theme.bubbleIncoming}
+          color={theme.bubbleIncoming || '#E9E9EB'}
           onPress={() => openColorPicker('bubbleIncoming')}
         />
         <ColorOption
           label="Incoming Text"
-          color={theme.textIncoming}
+          color={theme.textIncoming || '#000000'}
           onPress={() => openColorPicker('textIncoming')}
         />
         <ColorOption
           label="Background"
-          color={theme.background}
+          color={theme.background || '#FFFFFF'}
           onPress={() => openColorPicker('background')}
         />
       </View>
@@ -129,7 +141,7 @@ export default function ThemeScreen() {
           handleColorChange(color);
           setShowColorPicker(false);
         }}
-        initialColor={selectedColorType ? theme[selectedColorType] : '#000000'}
+        initialColor={selectedColorType ? (theme[selectedColorType] || '#000000') : '#000000'}
       />
     </ScrollView>
   );
@@ -229,4 +241,6 @@ const styles = StyleSheet.create({
   saveButton: {
     margin: 16,
   },
-}); 
+});
+
+export default ThemeScreen; 

@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
-import { View, TouchableOpacity, Image, StyleSheet, ScrollView } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, TouchableOpacity, StyleSheet, ScrollView, Keyboard } from 'react-native';
 import { Modal, Portal, Text, IconButton, Avatar, Button, Switch, Divider } from 'react-native-paper';
 import { router } from 'expo-router';
 import { ChatTheme, Client } from '../../types';
 import NotificationsModal from './NotificationsModal';
 import { supabase } from '../../../../lib/supabase';
+import ThemeScreen from '../../theme/ThemeView';
 
 interface ProfileModalProps {
   visible: boolean;
@@ -26,15 +27,23 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   const isMuted = client?.preferences?.muted || false;
   const [showNotifications, setShowNotifications] = useState(false);
   const [showMoreOptions, setShowMoreOptions] = useState(false);
+  const [showTheme, setShowTheme] = useState(false);
   const [notificationPreferences, setNotificationPreferences] = useState({
     muteMessages: isMuted,
     muteCalls: false,
     hidePreview: false,
   });
-  const [aiAutoResponseEnabled, setAiAutoResponseEnabled] = React.useState(
+  const [aiAutoResponseEnabled, setAiAutoResponseEnabled] = useState(
     // Default to true if not set
     client?.preferences?.aiAutoResponseEnabled !== false
   );
+
+  // Dismiss keyboard when modal becomes visible
+  useEffect(() => {
+    if (visible) {
+      Keyboard.dismiss();
+    }
+  }, [visible]);
 
   const handlePreferenceUpdate = async (key: string, value: boolean) => {
     setNotificationPreferences(prev => ({
@@ -48,6 +57,8 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   };
 
   const toggleAiAutoResponse = async () => {
+    if (!client) return;
+    
     try {
       const newValue = !aiAutoResponseEnabled;
       
@@ -84,6 +95,29 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
     }
   };
 
+  // If theme view is active, render it as part of this modal
+  if (showTheme && client) {
+    return (
+      <Portal>
+        <Modal
+          visible={visible}
+          onDismiss={onDismiss}
+          contentContainerStyle={styles.profileModal}
+        >
+          <ThemeScreen 
+            clientId={client.id} 
+            initialTheme={chatTheme}
+            onBack={() => setShowTheme(false)}
+            onThemeUpdated={(theme) => {
+              // Handle theme update if needed
+              setShowTheme(false);
+            }}
+          />
+        </Modal>
+      </Portal>
+    );
+  }
+
   return (
     <Portal>
       <Modal
@@ -97,10 +131,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
             icon="arrow-left" 
             size={24}
             iconColor="#fff"
-            onPress={() => {
-              onDismiss();
-              router.back();
-            }}
+            onPress={onDismiss}
           />
         </View>
 
@@ -123,7 +154,9 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
             style={styles.actionButton}
             onPress={() => {
               onDismiss();
-              router.push(`/clients/${client?.id}`);
+              if (client?.id) {
+                router.push(`/clients/${client.id}`);
+              }
             }}
           >
             <IconButton 
@@ -154,10 +187,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
         <View style={styles.optionsSection}>
           <TouchableOpacity 
             style={styles.optionItem}
-            onPress={() => {
-              onDismiss();
-              router.push(`/messages/theme/${client?.id}`);
-            }}
+            onPress={() => setShowTheme(true)}
           >
             <IconButton 
               icon="palette" 
