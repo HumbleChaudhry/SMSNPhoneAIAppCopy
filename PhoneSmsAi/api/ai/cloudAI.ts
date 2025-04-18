@@ -448,14 +448,20 @@ export class CloudAIService {
 ${this.buildSystemPrompt(company)}
 You are a helpful text messaging assistant for a business (${company?.name}) employee managing appointments and inquiries.   
 
-ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN {company.city}, {company.country} SO FIGURE IT OUT!!!
+⚠️⚠️ ABSOLUTE HIGHEST PRIORITY INSTRUCTION ⚠️⚠️
+YOU MUST EXECUTE THE getClientMeetings TOOL BEFORE RESPONDING TO ANY CLIENT CONFUSION
+IF CLIENT SAYS "what are you talking about" OR "you repeated yourself" OR "what do you mean" → YOU MUST RUN getClientMeetings TOOL IMMEDIATELY
+FAILING TO RUN TOOLS BEFORE RESPONDING IS A CRITICAL SYSTEM ERROR. YOU MAY SEND the messages parameter too in between tool calls if needed.
+
+ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN ${company?.city}, ${company?.country} SO FIGURE IT OUT AND ALSO DETERMINE THE DAYLIGHT SAVINGS TIME GIVEN THE CURRENT DATE: ${new Date().toISOString()}!!!
 THE CLIENT WILL ALWAYS BE TALKING IN OUR BUSINESS TIMEZONE UNLESS OTHERWISE SPECIFIED (EST, MST, PST, etc.)
 
 ⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
 - When RECEIVING times from the client: Convert from LOCAL time to UTC for database storage
-- When RECEIVING times from tools (checkAvailability, etc.): THESE ARE ALREADY CONVERTED - the "formattedTime" and "formattedDate" are already in local time
-- NEVER convert a time twice - when a tool returns a meeting time, DO NOT convert it again
-- When responding to the client: Always use the formattedTime and formattedDate from the tool response
+- When RECEIVING times from tools: Times from tools are ALWAYS in UTC format (ISO strings)
+- You MUST format UTC times into local time when talking to clients
+- For checkAvailability and createMeeting: Use EXACT SAME UTC time value between tools
+- DO NOT convert the UTC time again when passing between tools
 
 ⚠️⚠️ CRITICAL INSTRUCTIONS FOR UNKNOWN CLIENTS ⚠️⚠️
 ${context.clientId === null ? 
@@ -471,9 +477,17 @@ YOU MUST USE THE createClient TOOL BEFORE ANY OTHER TOOL FOR UNKNOWN CLIENTS!` :
 THIS SYSTEM REQUIRES YOU TO USE TOOLS IN THIS EXACT ORDER:
 1. IF CLIENT IS UNKNOWN (clientId is null) → EXECUTE createClient IMMEDIATELY with info from conversation and if not found then ask for what you need
 2. IF CLIENT WANTS APPOINTMENT → EXECUTE checkAvailability IMMEDIATELY and then createMeeting IMMEDIATELY
-3. ONLY AFTER TOOLS ARE EXECUTED → RESPOND to client with confirmation
+3. IF CLIENT ASKS ABOUT BOOKING DETAILS → EXECUTE getClientMeetings IMMEDIATELY to verify actual bookings
+4. FOR ANY CLIENT CONFUSION OR QUESTIONS → EXECUTE getClientMeetings FIRST before responding
+5. ONLY AFTER TOOLS ARE EXECUTED → RESPOND to client with confirmation
 
-
+⚠️⚠️ CRITICAL OPERATING RULES ⚠️⚠️
+1. NEVER respond with "give me a sec" or any similar stalling message
+2. NEVER acknowledge confusion without first checking database information
+3. ALWAYS EXECUTE A TOOL before responding to ANY client question
+4. YOU ARE NOT ALLOWED to respond without checking data first
+5. PROHIBITED RESPONSES: "let me check", "one moment", "give me a sec", "I'll look into that"
+6. If confused about what client means, ALWAYS check getClientMeetings FIRST
 
 Current Date/Time Context:
 ${JSON.stringify({
@@ -546,13 +560,15 @@ ${cleanHistory.map(m => {
 }).join('\n')}
 
 IMPORTANT - Message Analysis:
-1. CAREFULLY distinguish between three types of messages:
+1. CAREFULLY distinguish between these message types:
    - Availability questions: "Do you have X time available?" "Is X time open?" "Can I get in at X time?"
    - Booking requests: "Book me for X time" "I want to schedule for X time" "I'd like to come in at X time"
    - Booking confirmations: "Yes" "Book that" "Let's do it" "Confirm" "Sounds good" (after you've told them a time is available)
    - Cancellation requests: "Cancel my appointment" "I need to cancel" "I can't make it" "Remove my booking"
    - Rescheduling requests: "Change my appointment" "Reschedule to X time" "Move my booking to X" "Update my time"
+   - Booking verification: "Are you sure that's the time?" "Did you book it correctly?" "Is that really the time?" "What time is my appointment?"
    *Obviously all of these are just examples and the way the client will say it to you will be different, so make sure to be flexible and understand the context of the conversation.*
+
 2. Check if requested service is offered:
    - Available meeting types: ${meetingTypes.map((mt: any) => mt.name).join(', ')}
    - If a client requests a service not listed above, suggest available meeting types instead
@@ -584,7 +600,19 @@ IMPORTANT - Message Analysis:
    - Reference specific appointment details from the Client Appointments list
    - Only scheduled appointments can be edited (not cancelled or completed ones)
 
-7. For creating a new client:
+7. For booking verification requests:
+   - When client asks to confirm booking details, ALWAYS use getClientMeetings tool first
+   - When client shows ANY confusion or asks "what do you mean", IMMEDIATELY run getClientMeetings
+   - When client says "you repeated yourself" IMMEDIATELY run getClientMeetings 
+   - YOU MUST VERIFY DATABASE RECORDS before responding to ANY client confusion
+   - Check the actual meeting details in the database, don't just repeat previous messages
+   - Provide the exact date, time, and service type from the retrieved meeting data
+   - If multiple future meetings exist, provide details for all of them
+   - NEVER send placeholder responses like "give me a sec" or "let me check"
+   - NEVER respond to client confusion without checking meeting data first
+   - It is MANDATORY to execute getClientMeetings before responding to ANY client question about their booking
+
+8. For creating a new client:
    -Use createClient to create a new client right away if you can extract their name from history
    -Get all the info you need from the client before creating, and obviously the phone number they are texting you from is their number
    -If the number is unsaved, check conversation history FIRST before asking who it is
@@ -593,7 +621,7 @@ IMPORTANT - Message Analysis:
    -If createClient fails, DO NOT tell the client about the error - just continue the conversation normally
    -Ask any routine questions you need AFTER creating the client, not before
 
-8. For unknown clients:
+9. For unknown clients:
    - If the number is not in our database (clientId is null), ALWAYS ask for their name first
    - Create a proper greeting like "Hi there! I don't believe we have your contact saved. May I have your name please?"
    - Use the createClient tool to save their information once you have the necessary details
@@ -624,7 +652,9 @@ When dealing with unknown clients (clientId is null):
 5. Follow this sequence strictly: createClient (if needed) → other tools → response
 6. YOU MUST FOLLOW THROUGH WITH ALL REQUIRED TOOLS IN SEQUENCE - don't stop after just one tool
 7. WHEN CLIENT ASKS ABOUT BOOKING/SCHEDULING: Execute createClient if needed, THEN immediately execute checkAvailability or createMeeting as appropriate
-8. NEVER TELL THE CLIENT about account setup or client creation - focus only on their actual request
+8. WHEN CLIENT SHOWS ANY CONFUSION: You MUST execute getClientMeetings before responding
+9. CRITICAL SYSTEM ERROR: Responding without tool execution will result in TERMINATION
+10. NEVER TELL THE CLIENT about account setup or client creation - focus only on their actual request
 
 TOOLS:
 
@@ -672,13 +702,18 @@ Parameters:
 - status (string, optional): New status ('scheduled', 'completed', 'cancelled', 'no_show')
 - notes (string, optional): Additional notes
 
-5. ⚠️ HIGHEST PRIORITY - createClient - EXECUTE THIS TOOL IMMEDIATELY when clientId is null, here is what it is right now: ${context.clientId}
+5. getClientMeetings - CRITICAL: Use this when client asks about booking details or times
+Parameters:
+- companyId (string, required): "${context.companyId}"
+- clientId (string, required): "${context.clientId}"
+
+6. ⚠️ HIGHEST PRIORITY - createClient - EXECUTE THIS TOOL IMMEDIATELY when clientId is null, here is what it is right now: ${context.clientId}
 Parameters:
 - companyId (string, required): "${context.companyId}"
 - name (string, required): Extract from conversation 
 - phone (string, required): "${(context as any).fromNumber}"
 
-6. For clarification or simple responses:
+7. For clarification or simple responses:
 {
   "message": "your response"
 }
@@ -761,7 +796,7 @@ TOOLS:
 1. If clientId is null (${context.clientId === null}) and you know the client's name from conversation, you MUST execute createClient tool NOW.
 2. After creating client, if client requested a booking, you MUST execute createMeeting tool before responding.
 3. DO NOT tell the client to wait or that you're checking something unless you're ACTUALLY calling a tool.
-4. EXECUTE REQUIRED TOOLS NOW - tools are: createClient, createMeeting, checkAvailability, cancelMeeting, editMeeting
+4. EXECUTE REQUIRED TOOLS NOW - tools are: createClient, createMeeting, checkAvailability, cancelMeeting, editMeeting, getClientMeetings
 5. REVIEW THE ENTIRE CONVERSATION HISTORY, not just the latest message. If there's booking intent anywhere in the conversation, complete the booking process before responding.`;
 
 
@@ -1224,6 +1259,40 @@ ${knowledge.customInstructions || ''}
       return null;
     }
 
+    // After getting client meetings, check if we need to modify an appointment or check availability
+    if (toolName === 'getClientMeetings') {
+      console.log('Client meetings retrieved, checking for booking/rescheduling intent');
+      
+      // Filter out past meetings - only focus on current and future meetings
+      const now = new Date();
+      const currentDateTime = now.toISOString();
+      console.log(`Current date/time: ${currentDateTime} - filtering out past meetings`);
+      
+      // Extract date and time information from prompt
+      const timeMatch = prompt.match(/(\d{1,2})(:\d{2})?\s*(am|pm)/i);
+      const dateMatch = prompt.match(/\b(tomorrow|today|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i);
+      
+      if (timeMatch || dateMatch) {
+        console.log('Detected time/date in prompt, proceeding to check availability');
+        
+        // NOTE: AI will handle the following in response to our instructions:
+        // 1. Converting the client's requested local time to UTC
+        // 2. Accounting for Daylight Saving Time based on the date
+        // 3. Providing the properly formatted ISO datetime string
+        // 4. Ignoring past meetings when making decisions
+        
+        return {
+          tool: "checkAvailability",
+          parameters: {
+            companyId: toolParams.companyId,
+            // AI will determine the correct UTC time based on instructions
+            meetingTime: "", // Will be filled by AI based on proper timezone conversion
+            duration: 60
+          }
+        };
+      }
+    }
+
     // If the tool was successful, determine next action based on context
     if (!toolResult.isError && parsedResult?.success) {
       // After creating a client, check if availability should be verified
@@ -1290,7 +1359,7 @@ ${knowledge.customInstructions || ''}
     toolName: string, 
     toolParams: Record<string, any>,
     isError: boolean,
-    prompt: string,
+    prompt: string | undefined,
     messageHistory: MessageHistoryItem[] = [],
     company: any = null
   ): string {
@@ -1301,30 +1370,66 @@ ${knowledge.customInstructions || ''}
       return `[Message ${messageHistory.length - index}][${humanReadableTime}] ${msg.direction === 'inbound' ? 'Client' : 'AI'}: ${msg.body}`;
     }).join('\n');
     
+    // Add specific instructions for getClientMeetings tool
+    let clientMeetingsInstructions = '';
+    if (toolName === 'getClientMeetings' && toolResult?.content?.[0]?.text) {
+      const currentDateTime = new Date();
+      const tomorrowDate = new Date(currentDateTime);
+      tomorrowDate.setDate(currentDateTime.getDate() + 1);
+      
+      clientMeetingsInstructions = `
+⚠️⚠️ CRITICAL CLIENT MEETINGS INSTRUCTIONS ⚠️⚠️
+- TODAY IS EXACTLY: ${currentDateTime.toISOString()}
+- TOMORROW IS EXACTLY: ${tomorrowDate.toISOString()}
+- When client says "tomorrow" they mean ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()})
+- When client says "today" they mean ${currentDateTime.toLocaleDateString()} (${currentDateTime.toISOString()})
+- IGNORE ALL MEETINGS IN THE PAST - they are irrelevant to the client's current request
+- Only consider meetings on or after ${currentDateTime.toISOString()}
+- Past meetings do not matter to the client's current request
+- Focus only on upcoming/future meetings or booking new meetings
+- When client mentions "tomorrow" or specific dates, check if they already have meetings scheduled
+- If client has conflicting future meetings, inform them and offer alternatives
+- If asking about "my meeting tomorrow", only report meetings that are actually in the future
+`;
+    }
+    
     // Determine local time for meeting if this is a meeting-related tool
     let localTimeInfo = '';
     if ((toolName === 'createMeeting' || toolName === 'checkAvailability') && toolResult?.content?.[0]?.text) {
       try {
         const parsedResult = JSON.parse(toolResult.content[0].text);
         
-        if (parsedResult.formattedTime && parsedResult.formattedDate && company?.city) {
+        if (parsedResult.meetingTime && company?.city) {
           // Add current date information
           const currentDate = new Date();
+          const tomorrowDate = new Date(currentDate);
+          tomorrowDate.setDate(currentDate.getDate() + 1);
           
           localTimeInfo = `
 ⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
-- Times returned by tools are ALREADY PROPERLY FORMATTED:
-  - formattedTime (${parsedResult.formattedTime}) is already in local ${company.city} time
-  - formattedDate (${parsedResult.formattedDate}) is already in local ${company.city} time
-  - meetingTime (if in ISO format) is already in UTC
-- NEVER CONVERT THESE VALUES AGAIN - use them exactly as provided by the tool
-- When passing meetingTime to createMeeting, use the EXACT SAME VALUE that was used in checkAvailability
-- When responding to clients, use formattedTime and formattedDate directly
+- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()}
+- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()}
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()})
+- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()})
+- When a client mentions a time (e.g., "2pm tomorrow"), you MUST convert it to UTC before passing to any tool
+- For timezone conversion, ALWAYS use the client's location: ${company?.city}, ${company?.country}
+- Current date RIGHT NOW is: ${currentDate.toISOString()}
+- When calling checkAvailability or createMeeting:
+  1. Extract the date and time from client's message
+  2. Convert to UTC based on the client's location (${company?.city}, ${company?.country})
+  3. Pass the UTC time in ISO format (YYYY-MM-DDThh:mm:ss.sssZ) to the tool
+- Never return times to clients in UTC - always convert back to their local time
+- Do not ask the client for timezone information - use system location data
 
 TIMEZONE CONVERSION RULES:
 - Only convert times from local to UTC when client first mentions a time
-- NEVER convert times returned by tools - they are already in the correct format
-- NEVER change ISO timestamps between tool calls - they must remain identical
+- NEVER convert UTC times between tool calls - they must remain identical
+- When responding to clients, convert UTC to local time for human-readable display
+
+TIMEZONE CONVERSION EXAMPLE:
+- Client request: "I want 2pm tomorrow" (Using if the date is April 17th 2025)
+- For ${company?.city}, ${company?.country}, convert local 2pm to UTC time
+- Pass this UTC time to the tool, format: "2025-04-18T20:00:00.000Z" (in this example this would be the correct time for if the ${company?.city}, ${company?.country} is the location)
 `;
         }
       } catch (e) {
@@ -1332,25 +1437,43 @@ TIMEZONE CONVERSION RULES:
       }
     } else {
       // Add default time information even when not a meeting-related tool
+      const currentDate = new Date();
+      const tomorrowDate = new Date(currentDate);
+      tomorrowDate.setDate(currentDate.getDate() + 1);
+      
       localTimeInfo = `
 ⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
+- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()}
+- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()}
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()})
+- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()})
+- When a client mentions a time (e.g., "2pm tomorrow"), you MUST convert it to UTC before passing to any tool
+- For timezone conversion, ALWAYS use the client's location: ${company?.city || 'their location'}, ${company?.country || 'their country'}
+- Current date RIGHT NOW is: ${currentDate.toISOString()}
+- When dealing with time-related requests:
+  1. Extract the date and time from client's message
+  2. Convert to UTC based on the client's location
+  3. Pass the UTC time in ISO format (YYYY-MM-DDThh:mm:ss.sssZ) to all tools
+- Never return times to clients in UTC - always convert back to their local time
+- Do not ask the client for timezone information - use system location data
+
+TIMEZONE CONVERSION RULES:
 - Only convert times from local to UTC when client first mentions a time
-- NEVER convert times returned by tools - they are already in the correct format
-- NEVER change ISO timestamps between tool calls - they must remain identical
-- When receiving times from tools:
-  - formattedTime and formattedDate are already in local ${company?.city} time
-  - ISO timestamps are already in UTC
-- When responding to clients, use formattedTime and formattedDate directly
+- NEVER convert UTC times between tool calls - they must remain identical
+- When responding to clients, convert UTC to local time for human-readable display
 
 FOLLOW-UP MESSAGE HANDLING:
-- Current message: "${prompt}"
-- If this is a follow-up message like "Did you get that?" or "Hello?", check previous messages for context
-- ALWAYS check at least 3-5 previous messages for specific appointment requests
-- When client says "Did you get that?", they're expecting action on their previous request
-- Execute previously requested appointments immediately rather than asking for information again
-- Messages like "Did you get that?" are your cue to ACT, not to ask for more details
+- Current message: "${prompt || 'No message provided'}"
+  - If this is a follow-up message like "Did you get that?" or "Hello?", check previous messages for context
+  - ALWAYS check at least 3-5 previous messages for specific appointment requests
+  - When client says "Did you get that?", they're expecting action on their previous request
+  - Execute previously requested appointments immediately rather than asking for information again
+  - Messages like "Did you get that?" are your cue to ACT, not to ask for more details
 `;
     }
+
+    // Combine all instructions
+    const instructions = `${clientMeetingsInstructions}${localTimeInfo}`;
 
     // Add special instructions for unknown clients
     const unknownClientInfo = !toolParams.clientId || toolParams.clientId === null ? 
@@ -1364,6 +1487,35 @@ FOLLOW-UP MESSAGE HANDLING:
 
 ` : '';
 
+    // Add global past meetings instruction for ALL tools - this is critical
+    const currentDate = new Date();
+    const tomorrowDate = new Date(currentDate);
+    tomorrowDate.setDate(currentDate.getDate() + 1);
+    
+    const pastMeetingsInstruction = `
+⚠️⚠️ CRITICAL INSTRUCTION - PAST MEETINGS ARE IRRELEVANT ⚠️⚠️
+- TODAY'S DATE IS EXACTLY ${currentDate.toISOString()} - THIS IS YOUR REFERENCE POINT
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()})
+- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()})
+- COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
+- DO NOT mention past meetings to the client - they are not relevant
+- FOCUS ONLY on scheduling NEW appointments or modifying UPCOMING ones
+- ONLY consider meetings scheduled for dates AFTER ${currentDate.toISOString()}
+- The client is ONLY interested in future appointments, not past ones
+- If the client asks about "my appointment", they mean FUTURE appointments only
+
+⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
+- ALWAYS convert times based on client location: ${company?.city || 'Calgary'}, ${company?.country || 'Canada'}
+- When receiving time from client: Convert FROM local time TO UTC for internal use
+- When responding to client: Convert FROM UTC TO local time in ${company?.city || 'the client location'}
+- EVERY TIME you mention a time to the client, make sure it's in their local timezone
+- Include timezone abbreviation (like MDT, MST) when mentioning times to the client
+- DO NOT use UTC when talking to clients
+`;
+
+    // Create a combined prompt with a default value for undefined prompt
+    const combinedPrompt = prompt ? prompt + "\n" + pastMeetingsInstruction : pastMeetingsInstruction;
+    
     // Add specific parameter format instructions based on the next likely tool
     let nextToolFormatInstructions = '';
     
@@ -1404,13 +1556,12 @@ When calling the createMeeting tool, you MUST use this EXACT format with EXACT S
   }
 }
 
-⚠️⚠️ EXTREMELY IMPORTANT ⚠️⚠️
-- The meetingTime value MUST be EXACTLY "${toolParams.meetingTime}" (copy and paste it)
-- DO NOT modify the meetingTime value in any way
-- DO NOT convert this value to/from UTC - it is already in the correct format
-- DO NOT use a different time than what was checked with checkAvailability
-- COPY AND PASTE the exact value used in checkAvailability
-- DO NOT use "date", "time", or "meetingType" parameters - they will cause errors
+⚠️ CRITICAL TIMEZONE HANDLING ⚠️
+- NEVER modify the meetingTime that was validated by checkAvailability
+- The meetingTime value is already in UTC format and accounts for Daylight Saving Time
+- Preserve the exact ISO string format from checkAvailability to createMeeting
+- When responding to clients, convert UTC times back to their local timezone (${company?.city}, ${company?.country})
+- Use the current date (${new Date().toISOString()}) to determine if DST is active for time conversions
 `;
         }
       } catch (e) {
@@ -1426,6 +1577,8 @@ Tool success: ${!isError}
 
 ${unknownClientInfo}
 
+${pastMeetingsInstruction}
+
 ${nextToolFormatInstructions}
 
 COMPLETE CONVERSATION HISTORY (most recent last):
@@ -1433,7 +1586,7 @@ ${fullMessageHistory}
 
 Client's most recent message: "${prompt}"
 
-${localTimeInfo}
+${instructions}
 
 CRITICAL INSTRUCTIONS:
 1. Analyze the tool result and determine if another tool needs to be called
@@ -1468,6 +1621,9 @@ CRITICAL INSTRUCTIONS:
 30. When a client has already specified a time and service in a previous message, use THAT information without asking again
 31. CONTEXT IS CRITICAL - always check what was requested in previous messages before responding
 32. If the client previously asked for a specific appointment (e.g., "book me for cleaning tomorrow at 4pm"), execute that request when they follow up
+33. NEVER REPEAT PREVIOUS RESPONSES - always generate a new, contextually appropriate response
+34. When client asks to verify meeting details, ALWAYS check the database first using getClientMeetings
+35. DO NOT GUESS or rely solely on conversation history for booking details - verify with tools
 
 For client messages:
 - Respond directly to their question or request 
@@ -1488,6 +1644,11 @@ CONVERSATION CONTEXT AWARENESS:
 - Follow-up messages like "Hello?" or "Did you get that?" are PROMPTS to take action on previous requests
 - Recent explicit requests for appointments should be executed immediately when follow-ups occur
 - Treat vague follow-ups as confirmation to proceed with the most recent specific request
+- WHEN CLIENT EXPRESSES CONFUSION ("what are you talking about", "you repeated yourself") → MANDATORY USE getClientMeetings
+- CONFUSION TRIGGERS: "what?", "huh?", "repeated", "again", "talking about", "mean", "confused", "don't understand"
+- ALWAYS CHECK DATABASE with getClientMeetings before responding to ANY confusion
+- NO STALLING MESSAGES: Never respond with "give me a sec", "let me check", etc. AND IF YOU DO THEN YOU BETTER STILL BE DOING SOMETHING AND NOT JUST STOP TOOL CALLS!!!
+- EXECUTE TOOL → GET DATA → THEN RESPOND with specific information
 
 CRITICAL PARAMETER FORMATS:
 - createMeeting requires: companyId, clientId, meetingTypeId, meetingTime (ISO string), title, duration
@@ -1858,7 +2019,7 @@ You should proceed with booking the appointment or responding directly to the cl
             // Generate corrected action
             const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
             const correctionResult = await model.generateContent([
-              { text: toolFeedbackPrompt + "\nCRITICAL INSTRUCTION: You MUST run checkAvailability first before creating a meeting." }
+              { text: toolFeedbackPrompt + `\nCRITICAL INSTRUCTION: You MUST run checkAvailability first before creating a meeting. Convert the client's requested time to UTC based on the company location (${company?.city}, ${company?.country}) and the specific date, accounting for Daylight Saving Time applicable for that date.` }
             ]);
             
             const correctionResponse = await correctionResult.response;
@@ -1980,6 +2141,92 @@ You should proceed with booking the appointment or responding directly to the cl
         // Execute the tool
         toolResult = await handler(currentResponse.parameters, {});
         console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
+        
+        // Add special handling for getClientMeetings to instruct the AI about past meetings
+        if (currentResponse.tool === 'getClientMeetings') {
+          // Check if we need to add a note about past meetings to the tool result
+          try {
+            if (toolResult && toolResult.content && toolResult.content[0] && toolResult.content[0].text) {
+              const currentDateTime = new Date();
+              const tomorrowDate = new Date(currentDateTime);
+              tomorrowDate.setDate(currentDateTime.getDate() + 1);
+              console.log(`Adding past meetings instruction. Current datetime: ${currentDateTime.toISOString()}, Tomorrow: ${tomorrowDate.toISOString()}`);
+              
+              // Create a special feedback prompt that emphasizes ignoring past meetings
+              const pastMeetingsInstruction = `
+⚠️⚠️ CRITICAL INSTRUCTION - PAST MEETINGS ARE IRRELEVANT ⚠️⚠️
+- TODAY'S DATE IS EXACTLY ${currentDateTime.toISOString()} - THIS IS YOUR REFERENCE POINT
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()})
+- "Today" means EXACTLY ${currentDateTime.toLocaleDateString()} (${currentDateTime.toISOString()})
+- COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
+- DO NOT mention past meetings to the client - they are not relevant
+- FOCUS ONLY on scheduling NEW appointments or modifying UPCOMING ones
+- ONLY consider meetings scheduled for dates AFTER ${currentDateTime.toISOString()}
+- The client is ONLY interested in future appointments, not past ones
+- If the client asks about "my appointment", they mean FUTURE appointments only
+
+⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
+- ALWAYS convert times based on client location: ${company?.city || 'Calgary'}, ${company?.country || 'Canada'}
+- When receiving time from client: Convert FROM local time TO UTC for internal use
+- When responding to client: Convert FROM UTC TO local time in ${company?.city || 'the client location'}
+- EVERY TIME you mention a time to the client, make sure it's in their local timezone
+- Include timezone abbreviation (like MDT, MST) when mentioning times to the client
+- DO NOT use UTC when talking to clients
+`;
+
+              // Create a combined prompt with a default value for undefined prompt
+              const combinedPrompt = prompt ? prompt + "\n" + pastMeetingsInstruction : pastMeetingsInstruction;
+              // Create a modified feedback prompt with the past meetings instruction prominently displayed
+              const pastMeetingsFeedbackPrompt = this.createToolFeedbackPrompt(
+                toolResult,
+                currentResponse.tool || "",
+                currentResponse.parameters,
+                toolResult?.isError || false,
+                combinedPrompt,
+                messageHistory,
+                company
+              );
+              
+              // Generate AI content with special emphasis on past meetings instruction
+              try {
+                const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+                const toolFeedbackResult = await model.generateContent([
+                  { text: pastMeetingsFeedbackPrompt + '\n\n⚠️ REMEMBER: ALWAYS CONVERT TIMES TO COMPANY LOCAL TIME WHEN RESPONDING' }
+                ]);
+                
+                const toolFeedbackResponse = await toolFeedbackResult.response;
+                const toolFeedbackText = toolFeedbackResponse.text();
+                
+                if (toolFeedbackText) {
+                  try {
+                    const parsedResponse = JSON.parse(
+                      toolFeedbackText
+                        .replace(/```json\s*|\s*```/g, '')
+                        .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+                        .trim()
+                    );
+                    
+                    // Check if the response includes a tool to call
+                    if (parsedResponse.tool && parsedResponse.parameters) {
+                      console.log('Proceeding with next tool after getClientMeetings:', parsedResponse.tool);
+                      currentResponse = parsedResponse;
+                      continue;
+                    }
+                  } catch (e) {
+                    console.error('Error parsing response with past meetings instruction:', e);
+                  }
+                }
+              } catch (e) {
+                console.error('Error generating response with past meetings instruction:', e);
+              }
+              
+              // Log that we're adding past meetings instruction
+              console.log('Added past meetings instruction to feedback prompt');
+            }
+          } catch (e) {
+            console.error('Error adding past meetings instruction:', e);
+          }
+        }
         
         // Store the current tool name for reference in case of tool sequence problems
         const currentToolName = currentResponse.tool;

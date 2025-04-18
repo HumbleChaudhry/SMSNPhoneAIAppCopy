@@ -1,13 +1,6 @@
+import { VercelRequest, VercelResponse } from '@vercel/node';
 import { CloudAIService } from './cloudAI';
 import { MessageType, PROMPT_TEMPLATES } from '../../src/services/ai/messageTypes';
-import { VercelRequest, VercelResponse } from '@vercel/node';
-
-// Fixed configuration: Use Node.js runtime instead of Edge
-export const config = {
-  api: {
-    bodyParser: true,
-  },
-};
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -17,7 +10,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const aiService = new CloudAIService();
   
   try {
-    const { prompt, messageType, context, companyKnowledge } = req.body;
+    const reqBody = req.body;
+    const { prompt, messageType, context, companyKnowledge } = reqBody;
     
     // Add safeguards for null or undefined context values
     const safeContext = context || {};
@@ -50,7 +44,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const response = await aiService.generateResponse(finalPrompt, {
       companyKnowledge: safeCompanyKnowledge,
       messageHistory: safeContext?.messageHistory || [],
-      clientTone: safeContext?.clientTone || 'professional'
+      clientTone: safeContext?.clientTone || 'professional',
+      // Add required fields with default values
+      clientId: safeContext?.clientId || null,
+      clientName: safeContext?.clientName || 'Unknown',
+      companyId: safeContext?.companyId || '',
+      companyName: safeContext?.companyName || '',
+      companyPhone: safeContext?.companyPhone || '',
+      companyEmail: safeContext?.companyEmail || '',
+      companyAddress: safeContext?.companyAddress || '',
+      businessHours: safeContext?.businessHours || {},
+      serviceAreas: safeContext?.serviceAreas || [],
+      timeOfDay: safeContext?.timeOfDay || 'day',
+      lastMessage: safeContext?.lastMessage || '',
+      fromCity: safeContext?.fromCity || 'Unknown',
+      fromCountry: safeContext?.fromCountry || 'Unknown',
+      fromNumber: safeContext?.fromNumber || '',
+      toNumber: safeContext?.toNumber || ''
     });
     console.log('✅ AI Response:', { 
       response: response.response.substring(0, 100) + '...' 

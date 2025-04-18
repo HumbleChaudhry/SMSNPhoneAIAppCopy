@@ -49,19 +49,6 @@ const toolHandlers = {
     try {
       const availability = await checkAvailability(params);
       
-      // Format the time in a human-readable way
-      const meetingDate = new Date(params.meetingTime);
-      const timeString = meetingDate.toLocaleTimeString('en-US', { 
-        hour: 'numeric', 
-        minute: '2-digit',
-        hour12: true 
-      });
-      const dateString = meetingDate.toLocaleDateString('en-US', { 
-        weekday: 'long',
-        month: 'long',
-        day: 'numeric' 
-      });
-
       // Get meeting types for the company
       const { data: meetingTypes } = await supabase
         .from('meeting_types')
@@ -79,8 +66,7 @@ const toolHandlers = {
           type: "text" as const,
           text: JSON.stringify({
             ...availability,
-            formattedTime: timeString,
-            formattedDate: dateString,
+            meetingTime: params.meetingTime, // Pass through the original UTC meeting time
             meetingTypes,
             suggestedType: carWashType
           })
@@ -312,7 +298,8 @@ const toolHandlers = {
             formattedTime: timeString,
             formattedDate: dateString,
             serviceName: meetingType?.name || 'Car Wash',
-            duration: meetingType?.duration || 60
+            duration: meetingType?.duration || 60,
+            meetingTime: meeting.meeting_time // Include the raw UTC time
           })
         }]
       };
@@ -1034,6 +1021,16 @@ Available resources:
             },
             toolHandlers[name]
           );
+        } else if (name === 'getClientMeetings') {
+          serverInstance.tool(
+            name,
+            'Get meetings for a client',
+            {
+              companyId: z.string().uuid(),
+              clientId: z.string().uuid()
+            },
+            toolHandlers[name]
+          );
         }
         console.log(`✅ Registered tool: ${name}`);
       } catch (error: any) {
@@ -1052,6 +1049,7 @@ Available resources:
     registerTool('cancelMeeting', toolHandlers.cancelMeeting);
     registerTool('editMeeting', toolHandlers.editMeeting);
     registerTool('createClient', toolHandlers.createClient);
+    registerTool('getClientMeetings', toolHandlers.getClientMeetings);
 
     // Add signin method
     serverInstance.signin = async (token: string) => {
@@ -1197,6 +1195,11 @@ type CreateClientParams = {
   phone: string;
   email?: string;
   notes?: string;
+};
+
+type GetClientMeetingsParams = {
+  companyId: string;
+  clientId: string;
 };
 
 export { toolHandlers };
