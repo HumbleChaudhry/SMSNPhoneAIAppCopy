@@ -1,6 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import { CloudAIService } from './cloudAI';
 import { MessageType, PROMPT_TEMPLATES } from '../../src/services/ai/messageTypes';
+import { createClient } from '@supabase/supabase-js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
@@ -35,11 +36,56 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       finalPrompt = template(safeContext);
     }
 
+    // If there's a companyId but no company data, try to fetch it using the security definer function
+    if (safeContext?.companyId && (!safeContext.companyName || !safeContext.companyEmail)) {
+      try {
+        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+        const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+        
+        if (supabaseUrl && supabaseKey) {
+          const supabase = createClient(supabaseUrl, supabaseKey);
+          
+          // Use the security definer function to bypass RLS
+          const { data: companyData, error: functionError } = await supabase
+            .rpc('find_company_by_id', { company_id_param: safeContext.companyId })
+            .single();
+          
+          if (companyData && !functionError) {
+            console.log('✅ Found company using security definer function in generator');
+            // Update context with company data
+            const company = companyData as Record<string, any>;
+            safeContext.companyName = company.name || safeContext.companyName;
+            safeContext.companyEmail = company.email || safeContext.companyEmail;
+            safeContext.companyPhone = company.phone || safeContext.companyPhone;
+            safeContext.companyAddress = company.address || safeContext.companyAddress;
+            // Add any other relevant company data
+          } else {
+            console.error('Error fetching company with function in generator:', functionError);
+          }
+        }
+      } catch (error) {
+        console.error('Failed to fetch company data:', error);
+      }
+    }
+
     console.log('🤖 AI Request:', { 
       messageType, 
       context: safeContext,
       finalPrompt: finalPrompt.substring(0, 100) + '...'
     });
+
+    // Log if this appears to be a generator/reminder context
+    const isGeneratorOrReminder = 
+      finalPrompt.toLowerCase().includes('wash reminder') || 
+      finalPrompt.toLowerCase().includes('car wash reminder') ||
+      finalPrompt.toLowerCase().includes('reminder sms') ||
+      messageType === MessageType.WASH_REMINDER ||
+      messageType === MessageType.SERVICE_REMINDER ||
+      messageType === MessageType.FOLLOW_UP;
+    
+    if (isGeneratorOrReminder) {
+      console.log('✅ Detected generator/reminder context - using optimized processing');
+    }
 
     const response = await aiService.generateResponse(finalPrompt, {
       companyKnowledge: safeCompanyKnowledge,

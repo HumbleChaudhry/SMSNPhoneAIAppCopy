@@ -352,101 +352,128 @@ export class CloudAIService {
       
       console.log('Company data:', JSON.stringify(company || {}));
 
-      // Get available meeting types for context
+      // Determine if this is a generator/reminder context (not scheduling)
+      const isGeneratorOrReminder = 
+        prompt.toLowerCase().includes('wash reminder') || 
+        prompt.toLowerCase().includes('car wash reminder') ||
+        prompt.toLowerCase().includes('reminder sms') ||
+        (context.companyKnowledge?.tone === 'reminder');
+      
+      // Get available meeting types for context - ONLY if this is not a generator/reminder context
       let meetingTypes = [];
-      try {
-        if (toolHandlers && typeof toolHandlers === 'object' && 'getMeetingTypes' in toolHandlers) {
-          const getMeetingTypesHandler = (toolHandlers as any).getMeetingTypes;
-          if (typeof getMeetingTypesHandler === 'function') {
-            const typesResult = await getMeetingTypesHandler({ companyId: context.companyId }, {});
-            meetingTypes = typesResult?.content?.[0]?.text ? JSON.parse(typesResult.content[0].text) : [];
-            console.log('Meeting types loaded:', meetingTypes.length);
+      if (!isGeneratorOrReminder) {
+        try {
+          if (toolHandlers && typeof toolHandlers === 'object' && 'getMeetingTypes' in toolHandlers) {
+            const getMeetingTypesHandler = (toolHandlers as any).getMeetingTypes;
+            if (typeof getMeetingTypesHandler === 'function') {
+              const typesResult = await getMeetingTypesHandler({ companyId: context.companyId }, {});
+              meetingTypes = typesResult?.content?.[0]?.text ? JSON.parse(typesResult.content[0].text) : [];
+              console.log('Meeting types loaded:', meetingTypes.length);
+            }
           }
+        } catch (mtError) {
+          console.error('Error fetching meeting types:', mtError);
         }
-      } catch (mtError) {
-        console.error('Error fetching meeting types:', mtError);
+      } else {
+        console.log('Skipping meeting types fetch for generator/reminder context');
       }
 
-      // Fetch client's upcoming and recent meetings for reference
+      // Fetch client's upcoming and recent meetings for reference - ONLY if not a generator/reminder
       let clientMeetings = [];
-      try {
-        // Only attempt to fetch meetings if we have a valid client_id
-        if (context.clientId && !context.clientId.startsWith('unknown-')) {
-        if (toolHandlers && typeof toolHandlers === 'object' && 'getClientMeetings' in toolHandlers) {
-          const getClientMeetingsHandler = (toolHandlers as any).getClientMeetings;
-          if (typeof getClientMeetingsHandler === 'function') {
-            const meetingsResult = await getClientMeetingsHandler({ 
-              companyId: context.companyId,
-              clientId: context.clientId 
-            }, {});
-            clientMeetings = meetingsResult?.content?.[0]?.text ? JSON.parse(meetingsResult.content[0].text) : [];
-            console.log('Client meetings loaded:', clientMeetings.length);
-          }
-        } else {
-          // Fallback to direct database query if resource not available
-          const today = new Date();
-          const pastDate = new Date();
-          pastDate.setDate(today.getDate() - 30); // Look back 30 days
-          
-          const futureDate = new Date();
-          futureDate.setDate(today.getDate() + 90); // Look ahead 90 days
-          
-          const { data: meetings, error: meetingsError } = await supabase
-            .from('meetings')
-            .select('*')
-            .eq('company_id', context.companyId)
-            .eq('client_id', context.clientId)
-            .gte('meeting_time', pastDate.toISOString())
-            .lte('meeting_time', futureDate.toISOString())
-            .order('meeting_time', { ascending: true });
-            
-          if (meetingsError) {
-            console.error('Error fetching client meetings:', meetingsError);
+      if (!isGeneratorOrReminder) {
+        try {
+          // Only attempt to fetch meetings if we have a valid client_id
+          if (context.clientId && !context.clientId.startsWith('unknown-')) {
+            if (toolHandlers && typeof toolHandlers === 'object' && 'getClientMeetings' in toolHandlers) {
+              const getClientMeetingsHandler = (toolHandlers as any).getClientMeetings;
+              if (typeof getClientMeetingsHandler === 'function') {
+                const meetingsResult = await getClientMeetingsHandler({ 
+                  companyId: context.companyId,
+                  clientId: context.clientId 
+                }, {});
+                clientMeetings = meetingsResult?.content?.[0]?.text ? JSON.parse(meetingsResult.content[0].text) : [];
+                console.log('Client meetings loaded:', clientMeetings.length);
+              }
+            } else {
+              // Fallback to direct database query if resource not available
+              const today = new Date();
+              const pastDate = new Date();
+              pastDate.setDate(today.getDate() - 30); // Look back 30 days
+              
+              const futureDate = new Date();
+              futureDate.setDate(today.getDate() + 90); // Look ahead 90 days
+              
+              const { data: meetings, error: meetingsError } = await supabase
+                .from('meetings')
+                .select('*')
+                .eq('company_id', context.companyId)
+                .eq('client_id', context.clientId)
+                .gte('meeting_time', pastDate.toISOString())
+                .lte('meeting_time', futureDate.toISOString())
+                .order('meeting_time', { ascending: true });
+                
+              if (meetingsError) {
+                console.error('Error fetching client meetings:', meetingsError);
+              } else {
+                clientMeetings = meetings || [];
+                console.log(`Loaded ${clientMeetings.length} meetings for client using fallback`);
+              }
+            }
           } else {
-            clientMeetings = meetings || [];
-            console.log(`Loaded ${clientMeetings.length} meetings for client using fallback`);
+            console.log('Skipping client meetings fetch for unknown client (clientId is null or unknown)');
           }
-          }
-        } else {
-          console.log('Skipping client meetings fetch for unknown client (clientId is null or unknown)');
+        } catch (meetingsError) {
+          console.error('Error fetching client meetings:', meetingsError);
         }
-      } catch (meetingsError) {
-        console.error('Error fetching client meetings:', meetingsError);
+      } else {
+        console.log('Skipping client meetings fetch for generator/reminder context');
       }
 
-      // Log available meeting types for debugging
-      console.log('Available meeting types:', meetingTypes.map((mt: any) => ({
-        id: mt.id,
-        name: mt.name,
-        company_id: mt.company_id
-      })));
+      // Log available meeting types for debugging (only if not a generator/reminder)
+      if (!isGeneratorOrReminder) {
+        console.log('Available meeting types:', meetingTypes.map((mt: any) => ({
+          id: mt.id,
+          name: mt.name,
+          company_id: mt.company_id
+        })));
+      }
 
       // Dynamic meeting type selection - prefer default if available
       let meetingTypeId = '';
       
-      // First try to find any meeting type marked as default
-      const defaultType = meetingTypes.find((type: any) => type.is_default === true);
-      if (defaultType) {
-        meetingTypeId = defaultType.id;
-        console.log('Selected default meeting type:', defaultType.name);
-      } 
-      // If no default is set, use the first meeting type
-      else if (meetingTypes.length > 0) {
-        meetingTypeId = meetingTypes[0].id;
-        console.log('No default meeting type found, using first available:', meetingTypes[0].name);
-      } else {
-        console.log('No meeting types available');
+      // First try to find any meeting type marked as default (only if not generator/reminder)
+      if (!isGeneratorOrReminder) {
+        const defaultType = meetingTypes.find((type: any) => type.is_default === true);
+        if (defaultType) {
+          meetingTypeId = defaultType.id;
+          console.log('Selected default meeting type:', defaultType.name);
+        } 
+        // If no default is set, use the first meeting type
+        else if (meetingTypes.length > 0) {
+          meetingTypeId = meetingTypes[0].id;
+          console.log('No default meeting type found, using first available:', meetingTypes[0].name);
+        } else {
+          console.log('No meeting types available');
+        }
+        
+        console.log('Selected meeting type:', { 
+          id: meetingTypeId, 
+          name: meetingTypes.find((m: any) => m.id === meetingTypeId)?.name || 'No meeting type selected',
+          availableTypes: meetingTypes.map((t: any) => ({ id: t.id, name: t.name }))
+        });
       }
-      
+
+      // Log available meeting types for debugging
       console.log('Selected meeting type:', { 
         id: meetingTypeId, 
         name: meetingTypes.find((m: any) => m.id === meetingTypeId)?.name || 'No meeting type selected',
         availableTypes: meetingTypes.map((t: any) => ({ id: t.id, name: t.name }))
       });
 
+      // Use a more generator-friendly prompt if this is for reminders
       const quickPrompt = `
-${this.buildSystemPrompt(company)}
-You are a helpful text messaging assistant for a business (${company?.name}) employee managing appointments and inquiries.   
+${this.buildSystemPrompt(context.companyKnowledge)}
+You are a helpful text messaging assistant for a business (${company?.name || 'the company'}) employee managing appointments and inquiries.   
 
 ⚠️⚠️ ABSOLUTE HIGHEST PRIORITY INSTRUCTION ⚠️⚠️
 YOU MUST EXECUTE THE getClientMeetings TOOL BEFORE RESPONDING TO ANY CLIENT CONFUSION

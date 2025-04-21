@@ -16,7 +16,7 @@ export interface MessageContext {
   companyKnowledge?: CompanyKnowledge;
   messageHistory?: MessageHistoryItem[];
   timeOfDay?: string;
-  lastMessage?: string;
+  lastMessage?: string | null;
   clientTone?: string;
   fromCountry: string;
   fromCity: string;

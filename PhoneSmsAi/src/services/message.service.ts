@@ -30,22 +30,29 @@ class MessageService {
 
       if (!analysis.needsHuman) {
         // AI can handle it - generate and send response
-        const response = await this.aiService.generateResponse(message, context);
+        const aiResponse = await this.aiService.generateResponse(message, context);
         
-        await this.sendMessage({
-          content: response,
-          clientIds: [context.clientId]
-        });
+        // Extract the response string from the AIResponse object
+        const responseText = typeof aiResponse === 'object' ? aiResponse.response : aiResponse;
         
-        return { handled: true, response };
+        if (context.clientId) {
+          await this.sendMessage({
+            content: responseText,
+            clientIds: [context.clientId]
+          });
+        }
+        
+        return { handled: true, response: responseText };
       }
 
       // Mark message as needing human attention
-      await supabase
-        .from('messages')
-        .update({ needs_human: true })
-        .eq('client_id', context.clientId)
-        .eq('body', message);
+      if (context.clientId) {
+        await supabase
+          .from('messages')
+          .update({ needs_human: true })
+          .eq('client_id', context.clientId)
+          .eq('body', message);
+      }
 
       return { handled: false, reason: 'Needs human attention' };
     } catch (error) {
@@ -63,24 +70,52 @@ class MessageService {
       
       const clientId = clientIds[0]; // Just use the first client ID
       
-      // Call the RPC function we created in migration
-      const { data, error } = await supabase
-        .rpc('api_send_message', {
-          p_body: content,
-          p_client_id: clientId
+      // Try API endpoint first (more reliable method)
+      try {
+        console.log('Sending message via API endpoint');
+        const response = await fetch(`${API_URL}/api/messages`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            body: content,
+            client_id: clientId
+          }),
         });
         
-      if (error) throw new Error(`Failed to send message: ${error.message}`);
-      
-      // If we got here, message was sent successfully
-      return data || { 
-        id: 'temp-' + Date.now(),
-        body: content,
-        client_id: clientId,
-        direction: 'outbound',
-        status: 'sent',
-        created_at: new Date().toISOString()
-      };
+        if (!response.ok) {
+          const errorData = await response.json();
+          console.error('API endpoint error:', errorData);
+          throw new Error(`API error: ${errorData.error || response.statusText}`);
+        }
+        
+        const data = await response.json();
+        console.log('Message sent successfully via API endpoint', data);
+        return data;
+      } catch (apiError) {
+        console.error('Failed to send via API endpoint, trying RPC fallback:', apiError);
+        
+        // Fallback to RPC function if API fails
+        const { data, error } = await supabase
+          .rpc('api_send_message', {
+            p_body: content,
+            p_client_id: clientId
+          });
+          
+        if (error) throw new Error(`Failed to send message: ${error.message}`);
+        
+        console.log('Message sent successfully via RPC fallback', data);
+        // If we got here, message was sent successfully
+        return data || { 
+          id: 'temp-' + Date.now(),
+          body: content,
+          client_id: clientId,
+          direction: 'outbound',
+          status: 'sent',
+          created_at: new Date().toISOString()
+        };
+      }
     } catch (error) {
       console.error('Error in messageService.sendMessage:', error);
       throw error;

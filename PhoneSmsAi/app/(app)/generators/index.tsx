@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, ScrollView, RefreshControl, ActivityIndicator, Alert } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  RefreshControl,
+  ActivityIndicator,
+  Alert,
+} from 'react-native';
 import {
   Text,
   FAB,
@@ -19,7 +26,11 @@ import {
 } from 'react-native-paper';
 import { useClients } from '../../../contexts/ClientContext';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
-import { generateAIResponse, MessageType, MessageContext } from '../../../src/services/ai';
+import {
+  generateAIResponse,
+  MessageType,
+  MessageContext,
+} from '../../../src/services/ai';
 import { messageService } from '../../../src/services/message.service';
 import { supabase } from '../../../lib/supabase';
 import { useRouter } from 'expo-router';
@@ -37,7 +48,7 @@ type Client = {
     color?: string;
   };
   company_id: string;
-}
+};
 
 interface Generator {
   id: string;
@@ -58,7 +69,7 @@ interface Generator {
 interface GeneratorClientData {
   client: {
     id: string;
-  name: string;
+    name: string;
   };
 }
 
@@ -107,10 +118,10 @@ export default function GeneratorsScreen() {
       template: 'default',
       frequency: {
         count: 1,
-        unit: 'monthly' as FrequencyUnit
-      }
+        unit: 'monthly' as FrequencyUnit,
+      },
     },
-    is_active: true
+    is_active: true,
   });
   const [generators, setGenerators] = useState<Generator[]>([
     {
@@ -121,15 +132,17 @@ export default function GeneratorsScreen() {
         template: 'default',
         frequency: {
           count: 1,
-          unit: 'monthly'
-        }
+          unit: 'monthly',
+        },
       },
       is_active: true,
-      generator_instances: []
+      generator_instances: [],
     },
   ]);
   const [showAddClientModal, setShowAddClientModal] = useState(false);
-  const [selectedGenerator, setSelectedGenerator] = useState<string | null>(null);
+  const [selectedGenerator, setSelectedGenerator] = useState<string | null>(
+    null
+  );
   const [searchQuery, setSearchQuery] = useState('');
   const [filteredClients, setFilteredClients] = useState<Client[]>([]);
   const [instances, setInstances] = useState<GeneratorInstance[]>([]);
@@ -138,7 +151,9 @@ export default function GeneratorsScreen() {
   const [selectedInstances, setSelectedInstances] = useState<string[]>([]);
   const [showSendModal, setShowSendModal] = useState(false);
   const [selectedMenu, setSelectedMenu] = useState<string | null>(null);
-  const [generatorToDelete, setGeneratorToDelete] = useState<string | null>(null);
+  const [generatorToDelete, setGeneratorToDelete] = useState<string | null>(
+    null
+  );
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -162,14 +177,18 @@ export default function GeneratorsScreen() {
   }, [company?.id, lastUpdated]);
 
   const fetchGenerators = async () => {
-    console.log('=== Starting fetchGenerators for company:', company?.id, '===');
+    console.log(
+      '=== Starting fetchGenerators for company:',
+      company?.id,
+      '==='
+    );
     try {
       if (!company?.id) {
         console.log('No company ID, skipping fetch');
         setGenerators([]);
         return;
       }
-      
+
       setLoading(true);
       setError('');
 
@@ -179,7 +198,8 @@ export default function GeneratorsScreen() {
 
       const { data, error } = await supabase
         .from('generators')
-        .select(`
+        .select(
+          `
           id,
           name,
           prompt,
@@ -193,44 +213,56 @@ export default function GeneratorsScreen() {
               name
             )
           )
-        `)
+        `
+        )
         .eq('company_id', companyId)
         .order('name');
 
       console.log('Fetch response data count:', data?.length);
-      
+
       if (error) throw error;
-      
+
       // Debug the structure of the data coming from Supabase
       console.log('Sample instance data:', data?.[0]?.generator_instances?.[0]);
 
       // Fix the client data extraction in the transform function
-      const transformedData = data?.map((generator: any) => ({
-        id: generator.id,
-        name: generator.name || 'Unnamed Generator',
-        prompt: generator.prompt,
-        settings: generator.settings || {},
-        is_active: generator.is_active,
-        generator_instances: (generator.generator_instances || []).map((instance: any) => {
-          // Debug the specific instance structure
-          console.log('Processing instance:', instance);
-          
-          // Get client data from the proper location in the structure
-          // Instead of using the clients array, try accessing the client directly
-          return {
-            id: instance.id,
-            client_id: instance.client_id,
-            client: {
-              id: instance.client_id,
-              // Fetch actual client name directly from the clients object
-              name: instance.clients?.[0]?.name || clients.find(c => c.id === instance.client_id)?.name || ''
-            }
-          };
-        })
-      })) || [];
+      const transformedData =
+        data?.map((generator: any) => ({
+          id: generator.id,
+          name: generator.name || 'Unnamed Generator',
+          prompt: generator.prompt,
+          settings: generator.settings || {},
+          is_active: generator.is_active,
+          generator_instances: (generator.generator_instances || []).map(
+            (instance: any) => {
+              // Debug the specific instance structure
+              console.log('Processing instance:', instance);
 
-      console.log('Setting generators for company:', companyId, 'count:', transformedData.length);
-      
+              // Get client data from the proper location in the structure
+              // Instead of using the clients array, try accessing the client directly
+              return {
+                id: instance.id,
+                client_id: instance.client_id,
+                client: {
+                  id: instance.client_id,
+                  // Fetch actual client name directly from the clients object
+                  name:
+                    instance.clients?.[0]?.name ||
+                    clients.find((c) => c.id === instance.client_id)?.name ||
+                    '',
+                },
+              };
+            }
+          ),
+        })) || [];
+
+      console.log(
+        'Setting generators for company:',
+        companyId,
+        'count:',
+        transformedData.length
+      );
+
       // Explicitly set generators to empty array if no data
       if (!data || data.length === 0) {
         setGenerators([]);
@@ -264,14 +296,14 @@ export default function GeneratorsScreen() {
           name: formData.name,
           prompt: formData.prompt,
           settings: formData.settings,
-          is_active: formData.is_active
+          is_active: formData.is_active,
         })
         .select()
         .single();
 
       if (error) throw error;
 
-      setGenerators(prev => [...prev, data]);
+      setGenerators((prev) => [...prev, data]);
       setShowNewGenerator(false);
       setFormData({
         name: '',
@@ -280,10 +312,10 @@ export default function GeneratorsScreen() {
           template: 'default',
           frequency: {
             count: 1,
-            unit: 'monthly'
-          }
+            unit: 'monthly',
+          },
         },
-        is_active: true
+        is_active: true,
       });
     } catch (err) {
       console.error('Error creating generator:', err);
@@ -293,11 +325,12 @@ export default function GeneratorsScreen() {
   const handleSendNow = async (generator: Generator) => {
     try {
       // Get all active instances for this generator
-      const activeInstances = generator.generator_instances?.filter(i => i.is_active) || [];
+      const activeInstances =
+        generator.generator_instances?.filter((i) => i.is_active) || [];
       if (activeInstances.length === 0) return;
 
       for (const instance of activeInstances) {
-        const client = clients.find(c => c.id === instance.client_id);
+        const client = clients.find((c) => c.id === instance.client_id);
         if (!client) continue;
 
         const { data: lastMessage } = await supabase
@@ -308,20 +341,30 @@ export default function GeneratorsScreen() {
           .limit(1)
           .single();
 
-        const response = await generateAIResponse('', MessageType.WASH_REMINDER, {
-          clientId: instance.client_id,
-          clientName: client.name,
-          last_run: instance.last_run ? new Date(instance.last_run) : undefined,
-          carDetails: client.car,
-          timeOfDay: new Date().getHours() < 12 ? 'morning' : 
-                    new Date().getHours() < 17 ? 'afternoon' : 'evening',
-          lastMessage: lastMessage?.body
-        });
+        const response = await generateAIResponse(
+          '',
+          MessageType.WASH_REMINDER,
+          {
+            clientId: instance.client_id,
+            clientName: client.name,
+            last_run: instance.last_run
+              ? new Date(instance.last_run)
+              : undefined,
+            carDetails: client.car,
+            timeOfDay:
+              new Date().getHours() < 12
+                ? 'morning'
+                : new Date().getHours() < 17
+                ? 'afternoon'
+                : 'evening',
+            lastMessage: lastMessage?.body,
+          }
+        );
 
         // Send message to single client
         await messageService.sendMessage({
           content: response,
-          clientIds: [instance.client_id]
+          clientIds: [instance.client_id],
         });
 
         // Update instance last_run
@@ -350,15 +393,20 @@ export default function GeneratorsScreen() {
       if (error) throw error;
 
       // Update local state
-      setGenerators(prev => prev.map(g => {
-        if (g.id === generatorId) {
-          return {
-            ...g,
-            generator_instances: g.generator_instances?.filter(i => i.client?.id !== clientId) || []
-          };
-        }
-        return g;
-      }));
+      setGenerators((prev) =>
+        prev.map((g) => {
+          if (g.id === generatorId) {
+            return {
+              ...g,
+              generator_instances:
+                g.generator_instances?.filter(
+                  (i) => i.client?.id !== clientId
+                ) || [],
+            };
+          }
+          return g;
+        })
+      );
     } catch (err) {
       console.error('Error removing client:', err);
     }
@@ -367,15 +415,20 @@ export default function GeneratorsScreen() {
   const handleShowAddClientModal = (generatorId: string) => {
     setSelectedGenerator(generatorId);
     setShowAddClientModal(true);
-    
+
     // Get existing clients from generator_instances
-    const currentGenerator = generators.find(g => g.id === generatorId);
-    const existingClientIds = currentGenerator?.generator_instances?.map(i => i.client?.id).filter(Boolean) || [];
-    
+    const currentGenerator = generators.find((g) => g.id === generatorId);
+    const existingClientIds =
+      currentGenerator?.generator_instances
+        ?.map((i) => i.client?.id)
+        .filter(Boolean) || [];
+
     // Filter out clients that are already in generator_instances
-    const availableClients = clients.filter(c => !existingClientIds.includes(c.id));
+    const availableClients = clients.filter(
+      (c) => !existingClientIds.includes(c.id)
+    );
     setFilteredClients(availableClients);
-    
+
     setSelectedClients([]);
     setSelectAll(false);
   };
@@ -393,23 +446,26 @@ export default function GeneratorsScreen() {
       console.log('Fetching client company_id...');
       const { data: client, error: clientError } = await supabase
         .from('clients')
-        .select('company_id, name')  // Also get name for local state
+        .select('company_id, name') // Also get name for local state
         .eq('id', selectedClients[0])
         .single();
 
       console.log('Client query result:', { client, error: clientError });
 
       // Create new instances
-      const newInstances = selectedClients.map(clientId => ({
+      const newInstances = selectedClients.map((clientId) => ({
         generator_id: selectedGenerator,
         client_id: clientId,
         company_id: client?.company_id,
         is_active: true,
         settings: {},
-        frequency: '1 mon'
+        frequency: '1 mon',
       }));
 
-      console.log('Created newInstances payload:', JSON.stringify(newInstances, null, 2));
+      console.log(
+        'Created newInstances payload:',
+        JSON.stringify(newInstances, null, 2)
+      );
 
       // Try upsert instead of insert
       console.log('Attempting upsert into generator_instances...');
@@ -422,44 +478,45 @@ export default function GeneratorsScreen() {
       if (upsertError) throw upsertError;
 
       // Update local state
-      setGenerators(prev => prev.map(g => {
-        if (g.id === selectedGenerator) {
-          return {
-            ...g,
-            generator_instances: [
-              ...(g.generator_instances || []),
-              ...selectedClients.map(clientId => ({
-                id: clientId,
-                generator_id: selectedGenerator,
-                client_id: clientId,
-                company_id: client?.company_id,
-                is_active: true,
-                settings: {},
-                frequency: '1 mon',
-                client: {
+      setGenerators((prev) =>
+        prev.map((g) => {
+          if (g.id === selectedGenerator) {
+            return {
+              ...g,
+              generator_instances: [
+                ...(g.generator_instances || []),
+                ...selectedClients.map((clientId) => ({
                   id: clientId,
-                  name: clients.find(c => c.id === clientId)?.name || ''
-                }
-              }))
-            ]
-          };
-        }
-        return g;
-      }));
+                  generator_id: selectedGenerator,
+                  client_id: clientId,
+                  company_id: client?.company_id,
+                  is_active: true,
+                  settings: {},
+                  frequency: '1 mon',
+                  client: {
+                    id: clientId,
+                    name: clients.find((c) => c.id === clientId)?.name || '',
+                  },
+                })),
+              ],
+            };
+          }
+          return g;
+        })
+      );
 
       setShowAddClientModal(false);
       setSelectedClients([]);
       setSelectAll(false);
-
     } catch (err) {
       // Better error handling
       const error = err as Error;
       console.error('DETAILED ERROR:', {
         message: error.message,
         name: error.name,
-        cause: error.cause
+        cause: error.cause,
       });
-      
+
       // Add user-friendly error message
       setError('Failed to add clients. Please try again.');
     }
@@ -468,15 +525,15 @@ export default function GeneratorsScreen() {
   const onSearch = (query: string) => {
     setSearchQuery(query);
     if (!selectedGenerator) return;
-    
-    const filtered = clients.filter(client => 
+
+    const filtered = clients.filter((client) =>
       client.name.toLowerCase().includes(query.toLowerCase())
     );
     setFilteredClients(filtered);
   };
 
   const toggleInstance = async (instanceId: string) => {
-    const instance = instances.find(i => i.id === instanceId);
+    const instance = instances.find((i) => i.id === instanceId);
     if (!instance) return;
 
     const { error } = await supabase
@@ -489,12 +546,17 @@ export default function GeneratorsScreen() {
       return;
     }
 
-    setInstances(prev => 
-      prev.map(i => i.id === instanceId ? { ...i, is_active: !i.is_active } : i)
+    setInstances((prev) =>
+      prev.map((i) =>
+        i.id === instanceId ? { ...i, is_active: !i.is_active } : i
+      )
     );
   };
 
-  const updateInstanceFrequency = async (instanceId: string, frequency: string) => {
+  const updateInstanceFrequency = async (
+    instanceId: string,
+    frequency: string
+  ) => {
     const { error } = await supabase
       .from('generator_instances')
       .update({ frequency: `${frequency} months` })
@@ -505,13 +567,13 @@ export default function GeneratorsScreen() {
       return;
     }
 
-    setInstances(prev =>
-      prev.map(i => i.id === instanceId ? { ...i, frequency } : i)
+    setInstances((prev) =>
+      prev.map((i) => (i.id === instanceId ? { ...i, frequency } : i))
     );
   };
 
   const sendIndividual = async (instanceId: string) => {
-    const instance = instances.find(i => i.id === instanceId);
+    const instance = instances.find((i) => i.id === instanceId);
     if (!instance) return;
 
     try {
@@ -530,12 +592,20 @@ export default function GeneratorsScreen() {
         clientName: clientData.name,
         last_run: instance.last_run ? new Date(instance.last_run) : undefined,
         carDetails: clientData.car,
-        timeOfDay: new Date().getHours() < 12 ? 'morning' : 
-                  new Date().getHours() < 17 ? 'afternoon' : 'evening',
+        timeOfDay:
+          new Date().getHours() < 12
+            ? 'morning'
+            : new Date().getHours() < 17
+            ? 'afternoon'
+            : 'evening',
       };
 
       // Generate and send message
-      const response = await generateAIResponse('', MessageType.WASH_REMINDER, context);
+      const response = await generateAIResponse(
+        '',
+        MessageType.WASH_REMINDER,
+        context
+      );
       await messageService.sendMessage({
         content: response,
         clientIds: [instance.client_id],
@@ -552,12 +622,16 @@ export default function GeneratorsScreen() {
       if (error) throw error;
 
       // Update local state
-      setInstances(prev => prev.map(i => 
-        i.id === instanceId ? {
-          ...i,
-          last_run: new Date(),
-        } : i
-      ));
+      setInstances((prev) =>
+        prev.map((i) =>
+          i.id === instanceId
+            ? {
+                ...i,
+                last_run: new Date(),
+              }
+            : i
+        )
+      );
     } catch (error) {
       console.error('Error sending message:', error);
     }
@@ -566,51 +640,59 @@ export default function GeneratorsScreen() {
   const sendToAll = async (generatorId: string) => {
     try {
       console.log('Sending to all clients for generator:', generatorId);
-      
-      const generator = generators.find(g => g.id === generatorId);
+
+      const generator = generators.find((g) => g.id === generatorId);
       if (!generator) {
         console.error('Generator not found');
         return;
       }
-      
+
       // Get all instance IDs for this generator
       const instances = generator.generator_instances;
-      
+
       if (!instances || instances.length === 0) {
         console.warn('No clients found for this generator');
         alert('No clients are attached to this generator');
         return;
       }
-      
+
       // Check company knowledge before proceeding
       await checkKnowledge(company?.id, async () => {
         // Display a loading toast or indicator
         alert(`Sending messages to ${instances.length} clients...`);
-        
+
         // Process each client in parallel
         const results = await Promise.all(
           instances.map(async (instance) => {
             try {
               if (!instance.client_id || !instance.client.name) {
                 console.warn('Missing client data for instance:', instance);
-                return { success: false, client_id: instance.client_id, error: 'Missing client data' };
+                return {
+                  success: false,
+                  client_id: instance.client_id,
+                  error: 'Missing client data',
+                };
               }
-              
+
               console.log('Processing client:', instance.client.name);
-              
+
               // Get client details from either the instance or the clients array
               const clientId = instance.client_id;
               const clientName = instance.client.name;
-              
+
               // Get the company details
               if (!company?.id) {
                 console.error('No company ID available');
-                return { success: false, client_id: clientId, error: 'No company ID' };
+                return {
+                  success: false,
+                  client_id: clientId,
+                  error: 'No company ID',
+                };
               }
-              
+
               // Fetch company knowledge
               const companyKnowledge = await fetchCompanyKnowledge(company.id);
-              
+
               // Create a properly structured message context with all required fields
               const messageContext = {
                 clientId: clientId,
@@ -620,53 +702,74 @@ export default function GeneratorsScreen() {
                   about: '',
                   services: [],
                   policies: '',
-                  faqs: [], 
-                  tone: 'professional'
+                  faqs: [],
+                  tone: 'professional',
                 },
                 lastMessage: null,
                 messageHistory: [],
-                timeOfDay: new Date().getHours() < 12 ? 'morning' : 
-                           new Date().getHours() < 17 ? 'afternoon' : 'evening'
+                timeOfDay:
+                  new Date().getHours() < 12
+                    ? 'morning'
+                    : new Date().getHours() < 17
+                    ? 'afternoon'
+                    : 'evening',
               };
-              
+
               // Log the structured context for debugging
-              console.log('Sending message with context:', JSON.stringify(messageContext, null, 2));
-              
+              console.log(
+                'Sending message with context:',
+                JSON.stringify(messageContext, null, 2)
+              );
+
               // Get AI response - this returns an object with a response property
-              const aiResponse = await generateAIResponse('', MessageType.WASH_REMINDER, messageContext);
-              
+              const aiResponse = await generateAIResponse(
+                '',
+                MessageType.WASH_REMINDER,
+                messageContext
+              );
+
               // Extract the response text properly
-              const messageContent = typeof aiResponse === 'object' ? aiResponse.response : aiResponse;
-              
+              const messageContent =
+                typeof aiResponse === 'object'
+                  ? aiResponse.response
+                  : aiResponse;
+
               // Make sure we have content before sending
               if (!messageContent) {
                 console.error('No content returned from AI');
-                return { success: false, client_id: clientId, error: 'No content generated' };
+                return {
+                  success: false,
+                  client_id: clientId,
+                  error: 'No content generated',
+                };
               }
-              
+
               // Send the message with properly extracted content
               await messageService.sendMessage({
                 content: messageContent,
-                clientIds: [clientId]
+                clientIds: [clientId],
               });
-              
+
               console.log('Message sent to client:', clientName);
               return { success: true, client_id: clientId };
             } catch (err) {
               console.error('Error sending to client:', clientId, err);
-              return { success: false, client_id: clientId, error: err.message };
+              return {
+                success: false,
+                client_id: clientId,
+                error: err.message,
+              };
             }
           })
         );
-        
+
         // Show results summary
-        const successful = results.filter(r => r.success).length;
+        const successful = results.filter((r) => r.success).length;
         alert(`Messages sent to ${successful} of ${instances.length} clients`);
       });
-      
     } catch (error) {
       console.error('Error in sendToAll:', error);
-      
+
       // Check if it's a company knowledge error
       if (error.message && error.message.includes('companyKnowledge')) {
         // The useCompanyKnowledgeCheck hook will handle this error
@@ -681,7 +784,7 @@ export default function GeneratorsScreen() {
     setSelectAll(!selectAll);
     if (!selectAll) {
       // Select all filtered clients
-      setSelectedClients(filteredClients.map(c => c.id));
+      setSelectedClients(filteredClients.map((c) => c.id));
     } else {
       // Deselect all
       setSelectedClients([]);
@@ -689,9 +792,9 @@ export default function GeneratorsScreen() {
   };
 
   const toggleClient = (clientId: string) => {
-    setSelectedClients(prev =>
+    setSelectedClients((prev) =>
       prev.includes(clientId)
-        ? prev.filter(id => id !== clientId)
+        ? prev.filter((id) => id !== clientId)
         : [...prev, clientId]
     );
   };
@@ -707,7 +810,7 @@ export default function GeneratorsScreen() {
 
       if (error) throw error;
 
-      setGenerators(prev => prev.filter(g => g.id !== generatorToDelete));
+      setGenerators((prev) => prev.filter((g) => g.id !== generatorToDelete));
       setGeneratorToDelete(null);
     } catch (err) {
       console.error('Error deleting generator:', err);
@@ -732,7 +835,11 @@ export default function GeneratorsScreen() {
       return (
         <View style={styles.centered}>
           <Text style={styles.errorText}>{error}</Text>
-          <Button mode="contained" onPress={fetchGenerators} style={styles.retryButton}>
+          <Button
+            mode="contained"
+            onPress={fetchGenerators}
+            style={styles.retryButton}
+          >
             Retry
           </Button>
         </View>
@@ -742,13 +849,17 @@ export default function GeneratorsScreen() {
     if (generators.length === 0) {
       return (
         <View style={styles.emptyContainer}>
-          <MaterialCommunityIcons name="robot-outline" size={64} color="#8F0B0B" />
+          <MaterialCommunityIcons
+            name="robot-outline"
+            size={64}
+            color="#8F0B0B"
+          />
           <Text style={styles.emptyText}>No automated generators yet</Text>
           <Text style={styles.emptySubText}>
             Create your first generator to automate client messages
           </Text>
-          <Button 
-            mode="contained" 
+          <Button
+            mode="contained"
             onPress={() => router.push('/generators/new')}
             style={styles.createButton}
             icon="plus"
@@ -764,8 +875,8 @@ export default function GeneratorsScreen() {
         style={styles.list}
         contentContainerStyle={styles.listContent}
         refreshControl={
-          <RefreshControl 
-            refreshing={refreshing} 
+          <RefreshControl
+            refreshing={refreshing}
             onRefresh={onRefresh}
             colors={['#8f0b0b']}
             tintColor="#8f0b0b"
@@ -784,7 +895,8 @@ export default function GeneratorsScreen() {
                 <View>
                   <Text variant="titleLarge">{generator.name}</Text>
                   <Text variant="bodyMedium" style={styles.type}>
-                    Frequency: {generator.settings?.frequency?.count || 1} {generator.settings?.frequency?.unit || 'month'}
+                    Frequency: {generator.settings?.frequency?.count || 1}{' '}
+                    {generator.settings?.frequency?.unit || 'month'}
                   </Text>
                 </View>
                 <View style={styles.cardActions}>
@@ -823,7 +935,10 @@ export default function GeneratorsScreen() {
               </View>
 
               <Text variant="bodySmall" style={styles.promptPreview}>
-                Prompt: {generator.prompt ? generator.prompt.substring(0, 100) + '...' : 'No prompt set'}
+                Prompt:{' '}
+                {generator.prompt
+                  ? generator.prompt.substring(0, 100) + '...'
+                  : 'No prompt set'}
               </Text>
 
               <View style={styles.actions}>
@@ -837,20 +952,32 @@ export default function GeneratorsScreen() {
               </View>
 
               <View style={styles.clientSection}>
-                <Text variant="titleMedium" style={styles.sectionTitle}>Clients</Text>
-                
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll}>
-                  {generator.generator_instances?.map(instance => (
+                <Text variant="titleMedium" style={styles.sectionTitle}>
+                  Clients
+                </Text>
+
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.chipScroll}
+                >
+                  {generator.generator_instances?.map((instance) => (
                     <Chip
                       key={`${generator.id}-${instance.client.id}`}
-                      onPress={() => router.push(`/clients/${instance.client.id}/generators/${generator.id}`)}
-                      onClose={() => handleRemoveClient(generator.id, instance.client.id)}
+                      onPress={() =>
+                        router.push(
+                          `/clients/${instance.client.id}/generators/${generator.id}`
+                        )
+                      }
+                      onClose={() =>
+                        handleRemoveClient(generator.id, instance.client.id)
+                      }
                       style={styles.clientChip}
                     >
                       {instance.client.name}
                     </Chip>
                   ))}
-                  
+
                   <IconButton
                     icon="plus"
                     size={20}
@@ -869,14 +996,14 @@ export default function GeneratorsScreen() {
   return (
     <View style={styles.container}>
       {renderContent()}
-      
+
       <FAB
         icon="plus"
         style={styles.fab}
         onPress={() => router.push('/generators/new')}
         color="#FFFFFF"
       />
-      
+
       <Portal>
         <Modal
           visible={showNewGenerator}
@@ -884,12 +1011,16 @@ export default function GeneratorsScreen() {
           contentContainerStyle={styles.modal}
         >
           <View style={styles.modalContent}>
-            <Text variant="titleLarge" style={styles.modalTitle}>Create New Generator</Text>
-            
+            <Text variant="titleLarge" style={styles.modalTitle}>
+              Create New Generator
+            </Text>
+
             <TextInput
               label="Name"
               value={formData.name}
-              onChangeText={(text) => setFormData(prev => ({ ...prev, name: text }))}
+              onChangeText={(text) =>
+                setFormData((prev) => ({ ...prev, name: text }))
+              }
               style={styles.input}
               mode="outlined"
             />
@@ -897,7 +1028,9 @@ export default function GeneratorsScreen() {
             <TextInput
               label="Prompt"
               value={formData.prompt}
-              onChangeText={(text) => setFormData(prev => ({ ...prev, prompt: text }))}
+              onChangeText={(text) =>
+                setFormData((prev) => ({ ...prev, prompt: text }))
+              }
               style={styles.input}
               mode="outlined"
               multiline
@@ -913,12 +1046,12 @@ export default function GeneratorsScreen() {
                   value={formData.settings.frequency.count.toString()}
                   onChangeText={(text) => {
                     const count = parseInt(text) || 1;
-                    setFormData(prev => ({
+                    setFormData((prev) => ({
                       ...prev,
                       settings: {
                         ...prev.settings,
-                        frequency: { ...prev.settings.frequency, count }
-                      }
+                        frequency: { ...prev.settings.frequency, count },
+                      },
                     }));
                   }}
                   keyboardType="numeric"
@@ -934,12 +1067,15 @@ export default function GeneratorsScreen() {
                       key={unit}
                       title={unit}
                       onPress={() => {
-                        setFormData(prev => ({
+                        setFormData((prev) => ({
                           ...prev,
                           settings: {
                             ...prev.settings,
-                            frequency: { ...prev.settings.frequency, unit: unit as FrequencyUnit }
-                          }
+                            frequency: {
+                              ...prev.settings.frequency,
+                              unit: unit as FrequencyUnit,
+                            },
+                          },
                         }));
                       }}
                     />
@@ -949,14 +1085,14 @@ export default function GeneratorsScreen() {
             </View>
 
             <View style={styles.modalActions}>
-              <Button 
-                mode="outlined" 
+              <Button
+                mode="outlined"
                 onPress={() => setShowNewGenerator(false)}
                 style={styles.modalButton}
               >
                 Cancel
               </Button>
-              <Button 
+              <Button
                 mode="contained"
                 onPress={handleCreateGenerator}
                 style={styles.modalButton}
@@ -999,11 +1135,15 @@ export default function GeneratorsScreen() {
             />
 
             <ScrollView style={styles.clientList}>
-              {filteredClients.map(client => (
+              {filteredClients.map((client) => (
                 <View key={client.id} style={styles.checkboxContainer}>
                   <View style={styles.checkboxRow}>
                     <Checkbox
-                      status={selectedClients.includes(client.id) ? 'checked' : 'unchecked'}
+                      status={
+                        selectedClients.includes(client.id)
+                          ? 'checked'
+                          : 'unchecked'
+                      }
                       onPress={() => toggleClient(client.id)}
                     />
                     <View style={styles.clientInfo}>
@@ -1017,11 +1157,14 @@ export default function GeneratorsScreen() {
             </ScrollView>
 
             <View style={styles.modalFooter}>
-              <Button 
+              <Button
                 mode="contained"
                 onPress={handleAddClients}
                 disabled={selectedClients.length === 0}
-                style={[styles.addSelectedButton, { backgroundColor: '#8f0b0b' }]}
+                style={[
+                  styles.addSelectedButton,
+                  { backgroundColor: '#8f0b0b' },
+                ]}
               >
                 Add ({selectedClients.length})
               </Button>
@@ -1041,17 +1184,21 @@ export default function GeneratorsScreen() {
         >
           <View style={styles.modalContent}>
             <Text variant="titleLarge">Select Clients to Send To</Text>
-            
+
             <ScrollView style={styles.clientList}>
-              {instances.map(instance => (
+              {instances.map((instance) => (
                 <Checkbox.Item
                   key={instance.id}
                   label={instance.client?.name || ''}
-                  status={selectedInstances.includes(instance.id) ? 'checked' : 'unchecked'}
+                  status={
+                    selectedInstances.includes(instance.id)
+                      ? 'checked'
+                      : 'unchecked'
+                  }
                   onPress={() => {
-                    setSelectedInstances(prev =>
+                    setSelectedInstances((prev) =>
                       prev.includes(instance.id)
-                        ? prev.filter(id => id !== instance.id)
+                        ? prev.filter((id) => id !== instance.id)
                         : [...prev, instance.id]
                     );
                   }}
@@ -1059,7 +1206,7 @@ export default function GeneratorsScreen() {
               ))}
             </ScrollView>
 
-            <Button 
+            <Button
               mode="contained"
               onPress={async () => {
                 for (const instanceId of selectedInstances) {
@@ -1319,15 +1466,17 @@ const fetchCompanyKnowledge = async (companyId) => {
       .select('knowledge')
       .eq('id', companyId)
       .single();
-      
+
     if (error) throw error;
-    return data?.knowledge || {
-      about: '',
-      services: [],
-      policies: '',
-      faqs: [],
-      tone: 'professional'
-    };
+    return (
+      data?.knowledge || {
+        about: '',
+        services: [],
+        policies: '',
+        faqs: [],
+        tone: 'professional',
+      }
+    );
   } catch (err) {
     console.error('Error fetching company knowledge:', err);
     return null;

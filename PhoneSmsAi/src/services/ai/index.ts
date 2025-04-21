@@ -23,7 +23,7 @@ export async function handleIncomingMessage(message: string, context: MessageCon
     if (intent !== 'needs_human') {
       await messageService.sendMessage({
         content: response,
-        clientIds: [context.clientId],
+        clientIds: context.clientId ? [context.clientId] : []
       });
       return { handled: true, response };
     }
@@ -54,6 +54,10 @@ export async function generateAIResponse(
       clientId: context.clientId || '',
       clientName: context.clientName || '',
       companyId: context.companyId || '',
+      companyName: context.companyName || '',
+      companyPhone: context.companyPhone || '',
+      companyEmail: context.companyEmail || '',
+      companyAddress: context.companyAddress || '',
       companyKnowledge: context.companyKnowledge || {
         about: '',
         services: [],
@@ -61,10 +65,17 @@ export async function generateAIResponse(
         faqs: [],
         tone: tone  // Use the pre-extracted tone value
       },
-      lastMessage: context.lastMessage || null,
+      lastMessage: context.lastMessage || undefined,
       messageHistory: context.messageHistory || [],
-      timeOfDay: context.timeOfDay || 'morning'
-    };
+      timeOfDay: context.timeOfDay || 'morning',
+      fromCity: context.fromCity || 'Unknown',
+      fromCountry: context.fromCountry || 'Unknown',
+      fromNumber: context.fromNumber || '',
+      toNumber: context.toNumber || '',
+      businessHours: context.businessHours || {},
+      serviceAreas: context.serviceAreas || [],
+      carDetails: context.carDetails || {}
+    } as MessageContext;
     
     // Format the template using the safe context
     const enhancedPrompt = `
@@ -82,7 +93,9 @@ export async function generateAIResponse(
       - Use company terminology
     `;
 
-    // Only send the prompt to the API, not the full context
+    console.log('Enhanced Prompt:', enhancedPrompt);
+    
+    // Send both the prompt and the full context to the API
     const response = await fetch(`${API_URL}/api/ai/generate`, {
       method: 'POST',
       headers: {
@@ -90,10 +103,12 @@ export async function generateAIResponse(
       },
       body: JSON.stringify({
         prompt: enhancedPrompt,
-        temperature: 0.9
+        context: safeContext,
+        messageType,
+        companyKnowledge: safeContext.companyKnowledge
       }),
     });
-    console.log('Enhanced Prompt:', enhancedPrompt);
+    
     if (!response.ok) {
       const error = await response.json();
       throw new Error(`API error: ${error.error || response.status}`);
@@ -102,7 +117,7 @@ export async function generateAIResponse(
     const data = await response.json();
     console.log('API Response:', data);
 
-    return data.response;
+    return data.response?.response || data.response;
   } catch (error) {
     console.error('Error in AI response generation:', error);
     throw error;
