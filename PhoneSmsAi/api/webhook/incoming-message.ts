@@ -95,6 +95,47 @@ function normalizePhoneNumber(phone: string): string {
   return `+${digits}`; // Add + prefix if not present
 }
 
+// Helper function to get active companies bypassing RLS
+async function getActiveCompanies() {
+  try {
+    console.log('Attempting to fetch active companies using security definer function...');
+    const { data, error } = await supabase
+      .rpc('find_active_companies')
+      .limit(10);
+    
+    if (error) {
+      console.error('Error fetching active companies with security definer function:', error);
+      return null;
+    }
+    
+    console.log(`Found ${data?.length || 0} active companies using security definer function`);
+    return data as Array<{ id: string, name: string, status: string }>;
+  } catch (error) {
+    console.error('Error in getActiveCompanies function:', error);
+    return null;
+  }
+}
+
+// Helper function to find a company by phone number, bypassing RLS
+async function findCompanyByPhone(phoneNumber: string) {
+  try {
+    console.log('Attempting to find company by phone number using security definer function...');
+    const { data, error } = await supabase
+      .rpc('find_company_by_phone', { phone_number_param: phoneNumber })
+      .single();
+    
+    if (error) {
+      console.error('Error finding company by phone with security definer function:', error);
+      return null;
+    }
+    
+    return data as { id: string, name: string, status: string };
+  } catch (error) {
+    console.error('Error in findCompanyByPhone function:', error);
+    return null;
+  }
+}
+
 function analyzeClientTone(messages: string): 'professional' | 'friendly' | 'casual' {
   const casualMarkers = /hey|yo|sup|yeah|nah|gonna|cuh|bro|man|whip|gon|let's|!+/i;
   const formalMarkers = /hello|please|kindly|would you|could you|sincerely|regards/i;
@@ -408,36 +449,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Instead of automatically creating a new client, use the company id from the To number
       console.log('Client not found. Looking up company by phone number...');
       
-      // Get company based on the Twilio number that received the message
-      const { data: companyFromPhone } = await supabase
-        .from('companies')
-        .select('id')
-        .eq('twilio_phone_number', parsedBody.To)
-        .single();
+      // Get company based on the Twilio number that received the message using security definer function
+      const companyFromPhone = await findCompanyByPhone(parsedBody.To);
         
       if (!companyFromPhone) {
-        // Fallback to any active company
+        // Fallback to any active company using security definer function
         console.log('Company not found by phone. Falling back to any active company...');
-        const { data: company } = await supabase
-        .from('companies')
-        .select('id')
-        .eq('status', 'active')
-        .limit(1)
-        .single();
+        const activeCompanies = await getActiveCompanies();
 
-      if (!company) {
-        throw new Error('No active company found');
-      }
+        if (!activeCompanies || activeCompanies.length === 0) {
+          throw new Error('No active company found');
+        }
 
+        // Use the first active company
         clientData = {
           id: `unknown-${fromNumber.replace(/[^0-9]/g, '')}`,
-          company_id: company.id
+          company_id: activeCompanies[0].id
         };
+        console.log(`Using first active company: ${activeCompanies[0].name} (${activeCompanies[0].id})`);
       } else {
         clientData = {
           id: `unknown-${fromNumber.replace(/[^0-9]/g, '')}`,
           company_id: companyFromPhone.id
         };
+        console.log(`Found company by phone: ${companyFromPhone.name} (${companyFromPhone.id})`);
       }
       
       console.log('Using client placeholder for unknown number:', clientData);
