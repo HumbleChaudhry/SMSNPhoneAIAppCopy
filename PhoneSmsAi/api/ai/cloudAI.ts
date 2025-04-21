@@ -1356,8 +1356,32 @@ FOLLOW-UP MESSAGE HANDLING:
             meetingTitle = meetingTypes[0].name;
           }
 
+          // Add client intent analysis to help determine if we should proceed to booking
+          const intentKeywords = {
+            checkOnly: ['check', 'available', 'any openings', 'do you have', 'is there', 'can you check', 'free time', 
+                       'is 4pm available', 'is today available', 'do you have time'],
+            book: ['book', 'schedule', 'reserve', 'set up appointment', 'make appointment', 'set me up for']
+          };
+          
+          const clientMessage = prompt || '';
+          const isCheckOnly = intentKeywords.checkOnly.some(keyword => 
+            clientMessage.toLowerCase().includes(keyword.toLowerCase())
+          ) && !intentKeywords.book.some(keyword => 
+            clientMessage.toLowerCase().includes(keyword.toLowerCase())
+          );
+            
+          const clientIntentAnalysis = `
+⚠️ CLIENT INTENT ANALYSIS ⚠️
+- Original client message: "${clientMessage}"
+- Intent appears to be: ${isCheckOnly ? 'CHECKING AVAILABILITY ONLY' : 'BOOKING AN APPOINTMENT'}
+- ${isCheckOnly ? 'Do NOT proceed to createMeeting automatically - only respond with availability information' : 
+    'If availability confirmed, proceed to createMeeting with the parameters below'}
+`;
+
           nextToolFormatInstructions = `
-⚠️ CRITICAL PARAMETER FORMAT FOR CREATING MEETING ⚠️
+${clientIntentAnalysis}
+
+${!isCheckOnly ? `⚠️ CRITICAL PARAMETER FORMAT FOR CREATING MEETING ⚠️
 When calling the createMeeting tool, you MUST use this EXACT format with EXACT SAME TIME from checkAvailability:
 {
   "tool": "createMeeting",
@@ -1369,14 +1393,12 @@ When calling the createMeeting tool, you MUST use this EXACT format with EXACT S
     "title": "${meetingTitle}",
     "duration": 60
   }
+}` : `⚠️ RESPONSE FORMAT FOR AVAILABILITY CHECK ⚠️
+Since the client is only checking availability, respond with:
+{
+  "message": "Yes, that time is available. Would you like to book it?"
 }
-
-⚠️ CRITICAL TIMEZONE HANDLING ⚠️
-- NEVER modify the meetingTime that was validated by checkAvailability
-- The meetingTime value is already in UTC format and accounts for Daylight Saving Time
-- Preserve the exact ISO string format from checkAvailability to createMeeting
-- When responding to clients, convert UTC times back to their local timezone (${company?.city}, ${company?.country})
-- Use the current date (${new Date().toISOString()}) to determine if DST is active for time conversions
+OR if another action is absolutely necessary, provide detailed reasoning why.`}
 `;
         }
       } catch (e) {
@@ -1647,11 +1669,31 @@ OR
       hasCheckedAvailability: boolean;
       hasCheckedMeetingTypes: boolean;
       lastMeetingTypes: Array<{id: string; name: string}> | null;
+      // Store the original client intent to ensure proper decision making
+      originalClientIntent: string;
     } = {
       hasCheckedAvailability: false,
       hasCheckedMeetingTypes: false,
-      lastMeetingTypes: null
+      lastMeetingTypes: null,
+      originalClientIntent: prompt || '' // Store the original client message
     };
+    
+    // Analyze the initial client intent from the original prompt
+    const intentKeywords = {
+      checkOnly: ['check', 'available', 'any openings', 'do you have', 'is there', 'can you check', 'free time', 'is 4pm available', 'is today available'],
+      book: ['book', 'schedule', 'reserve', 'set up appointment', 'make appointment', 'set me up for'],
+      cancel: ['cancel', 'remove', 'delete appointment'],
+      modify: ['change', 'update', 'move', 'reschedule', 'edit appointment'],
+      getMeetings: ['what appointments', 'my appointments', 'my schedule', 'what do i have']
+    };
+    
+    // Determine the client's intent based on the original prompt
+    const isCheckOnly = intentKeywords.checkOnly.some(keyword => prompt.toLowerCase().includes(keyword.toLowerCase()));
+    const isBooking = intentKeywords.book.some(keyword => prompt.toLowerCase().includes(keyword.toLowerCase()));
+    const isQueryingMeetings = intentKeywords.getMeetings.some(keyword => prompt.toLowerCase().includes(keyword.toLowerCase()));
+    
+    // Log the detected intent for debugging
+    console.log(`Detected client intent for loop management: ${isCheckOnly ? 'Check Only' : isBooking ? 'Booking' : isQueryingMeetings ? 'Query Meetings' : 'Unknown'}`);
     
     // Keep processing until we get a client message response or reach safety limit
     while (currentResponse.tool && currentResponse.parameters && loopCount < MAX_LOOPS) {
@@ -2135,6 +2177,15 @@ You should proceed with booking the appointment or responding directly to the cl
       
       // Add special instructions when tool is checkAvailability to prevent going to createClient
       if (currentResponse.tool === 'checkAvailability' && context.clientId !== null) {
+        // Check if the client was just checking availability (without booking intent)
+        const isOnlyCheckingAvailability = toolState.originalClientIntent.toLowerCase().includes('check') && 
+          !toolState.originalClientIntent.toLowerCase().includes('book') && 
+          !toolState.originalClientIntent.toLowerCase().includes('schedule') &&
+          !toolState.originalClientIntent.toLowerCase().includes('set up') &&
+          !toolState.originalClientIntent.toLowerCase().includes('make appointment');
+        
+        console.log(`Is client only checking availability? ${isOnlyCheckingAvailability ? 'YES' : 'NO'}`);
+        
         finalFeedbackPrompt = `SYSTEM DIRECT INSTRUCTION:
 This is the backend system talking directly to you, not the client.
 
@@ -2144,9 +2195,19 @@ ${JSON.stringify(toolResult?.content?.[0]?.text || '{}')}
 The client already exists in our system with ID: ${context.clientId}
 Please DO NOT attempt to create the client - this is not needed.
 
-Instead, decide between:
-1. Creating a meeting (using createMeeting) if availability was confirmed
-2. Responding directly to the client about availability
+The client's original message was: "${toolState.originalClientIntent}"
+
+CRITICAL INTENT ANALYSIS:
+${isOnlyCheckingAvailability ? 
+  "- The client is ONLY CHECKING AVAILABILITY, not trying to book\n- You should NOT proceed to createMeeting\n- Simply RESPOND with availability information\n- Example: 'Yes, 4pm today is available.' or 'Sorry, 4pm today is not available.'" : 
+  "- The client appears to want to BOOK an appointment\n- If availability is confirmed, proceed with createMeeting\n- If not available, suggest alternative times"}
+
+Based on my analysis, decide between:
+1. Creating a meeting (using createMeeting) ONLY if availability was confirmed AND client intended to book
+2. Responding directly to the client about availability if they were just checking
+3. Suggesting alternatives if the time is not available
+
+⚠️ DO NOT automatically create meetings when the client is only checking availability ⚠️
 `;
       }
       
@@ -2157,29 +2218,36 @@ ${context.clientId === null ? "⚠️⚠️ CLIENT DOES NOT EXIST YET - YOU MUST
 
 CHAIN OF THOUGHT DECISION:
 ${context.clientId === null ? "0. BEFORE ANYTHING ELSE: Have you created the client yet? If not, you MUST do this first!\n   - Unknown clients REQUIRE createClient before any other tool\n   - Extract name from history or ask for it\n   - createClient tool is MANDATORY before proceeding\n" : ""}
-1. BEFORE CONTINUING: Did the client already mention a specific day and time for an appointment?
+1. INITIAL CLIENT INTENT ANALYSIS:
+   - Remember, the client's ORIGINAL message was: "${prompt}"
+   - What was the client's primary intent? Check availability, book appointment, or something else?
+   - If the client only asked to CHECK availability (e.g., "Is 4pm available?"), do NOT proceed to booking
+   - If the client explicitly asked to BOOK (e.g., "Book me at 4pm"), proceed to booking after checking availability
+   - If intent is unclear, prioritize providing information over taking action
+
+2. BEFORE CONTINUING: Did the client already mention a specific day and time for an appointment?
    - If so, use EXACTLY that day and time, not the current time
    - The conversation history is ordered with MOST RECENT messages LAST
    
-1a. CONTEXT CHECK: Is the current message a follow-up like "Did you get that?" or "Hello?"
+3. CONTEXT CHECK: Is the current message a follow-up like "Did you get that?" or "Hello?"
    - If YES, look at the client's PREVIOUS message for specific requests
    - Messages like "Did you get that?" mean ACT NOW on their previous request
    - NEVER ask for information again that was provided in an earlier message
    - Example: If client previously said "book cleaning at 4pm" and now asks "did you get that?", book the cleaning at 4pm
 
-2. Is there any other tool that needs to be executed before responding to the client? Consider:
+4. Is there any other tool that needs to be executed before responding to the client? Consider:
    - Does the client request need additional actions?
    - Is the booking process complete?
    - Do I have all information needed to give a meaningful response?
    - Review the ENTIRE conversation history for context
 
-3. If creating a meeting, have I verified availability first?
+5. If creating a meeting, have I verified availability first?
    - If the previous tool was NOT checkAvailability, run it before createMeeting
    - The proper sequence is: createClient → checkAvailability → createMeeting
    - NEVER skip the availability check
 
-4. If YES to #2, output a JSON with the next tool to execute: { "tool": "toolName", "parameters": { ... } }
-5. If NO to #2, output a JSON with the final message: { "message": "Your response to client" }
+6. If YES to #4, output a JSON with the next tool to execute: { "tool": "toolName", "parameters": { ... } }
+7. If NO to #4, output a JSON with the final message: { "message": "Your response to client" }
 
 IMPORTANT REMINDERS:
 - If booking a meeting, ensure you're using the EXACT day and time the client requested
@@ -2188,6 +2256,7 @@ IMPORTANT REMINDERS:
 - 2 PM means 2 PM, not any other time
 - Check the ENTIRE message history for time/date references
 - NEVER run createMeeting without checking availability first
+- NEVER automatically proceed to createMeeting when the client only asked to check availability
 ${context.clientId === null ? 
 "- FOR UNKNOWN CLIENTS: You MUST create the client record before ANY other action\n- If client ID is missing, createClient MUST be your next tool call" : 
 "- NEVER use createClient tool since this client is already known"}
@@ -2274,13 +2343,23 @@ Your AI assistant has processed all needed information and now needs to respond 
 The last tool run was: ${currentResponse.tool || initialResponse.tool}
 The result was: ${JSON.stringify(lastToolResult)}
 
+CLIENT INTENT ANALYSIS:
+- The client's original message was: "${toolState.originalClientIntent || prompt}"
+- When analyzing this message, consider:
+  * Was the client just checking availability or actually booking?
+  * Did they ask a question that only needs information?
+  * Were they trying to take a specific action like booking or cancelling?
+- Respond appropriately to their ORIGINAL intent, not just the last tool result
+
 CRITICAL INSTRUCTIONS:
 1. Generate a final, friendly response to the client
 2. Don't mention any technical details or backend processes
-3. Respond directly to what the client asked about
+3. Respond directly to what the client asked about in their original message
 4. Keep your response under 160 characters
 5. Use the client's local timezone (${company?.city}, ${company?.country} time) for any time references
 6. Never mention that you've "created a profile" or any system operations
+7. If the client was only checking availability, don't imply you've booked anything
+8. If you just checked availability but didn't book, be clear about that distinction
 
 Respond with ONLY a JSON object: { "message": "Your response to client" }
 `;
@@ -2322,6 +2401,12 @@ The user sent this message: "${prompt}"
 Based on the conversation history and this message, generate a helpful response.
 Keep it under 160 characters and make it conversational.
 Don't mention any technical details or backend operations.
+
+CLIENT INTENT ANALYSIS:
+- The client's message was: "${prompt}"
+- If they were checking availability, only tell them if the time is available
+- If they wanted to book something, tell them what action you took
+- Be specific about exactly what you did or didn't do
 
 IMPORTANT TIME INFORMATION:
 - ALWAYS use the company's local timezone (${company?.city}, ${company?.country} time) for any time references
