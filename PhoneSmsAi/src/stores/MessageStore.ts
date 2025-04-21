@@ -56,7 +56,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     console.log('Messages cleared');
   },
 
-  fetchMessages: async (limit = 20, offset = 0, clientId?: string) => {
+  fetchMessages: async (limit = 9999, offset = 0, clientId?: string) => {
     try {
       set({ loading: true, error: null });
       
@@ -86,18 +86,55 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       
       console.log('===== FETCHING MESSAGES =====');
       console.log(`Company ID: ${companyId}`);
-      console.log(`Limit: ${limit}, Offset: ${offset}`);
+      console.log(`Limit: ${limit} (ESSENTIALLY UNLIMITED)`, `Offset: ${offset}`);
       console.log(`Client ID filter: ${clientId || 'none'}`);
       
+      // EXTRA CHECK: Directly check for null client_id messages first for debugging
+      console.log('SPECIAL DEBUG: Checking for null client_id messages directly...');
+      const { data: nullClientData, error: nullClientError } = await supabase
+        .from('messages')
+        .select('*')
+        .eq('company_id', companyId)
+        .is('client_id', null);
+        
+      if (nullClientError) {
+        console.error('Error checking for null client_id messages:', nullClientError);
+      } else {
+        console.log(`DIRECT CHECK FOUND ${nullClientData?.length || 0} messages with null client_id`);
+        
+        if (nullClientData && nullClientData.length > 0) {
+          console.log('FOUND NULL CLIENT_ID MESSAGES IN DATABASE!');
+          nullClientData.forEach((msg, i) => {
+            console.log(`DB null client msg ${i+1}:`, {
+              id: msg.id,
+              from: msg.from_number,
+              to: msg.to_number,
+              company_id: msg.company_id,
+              body: msg.body?.substring(0, 20),
+              direction: msg.direction,
+              created_at: msg.created_at
+            });
+          });
+        }
+      }
+      
+      // Regular message query
       let query = supabase
         .from('messages')
         .select('*')
         .eq('company_id', companyId) // Filter by company ID
-        .order('created_at', { ascending: false })
-        .limit(limit);
+        .order('created_at', { ascending: false });
+      
+      // IMPORTANT: No limit - fetch ALL messages!
+      console.log('FETCHING ALL MESSAGES WITHOUT LIMIT!');
       
       if (clientId) {
+        // If clientId is provided, only fetch messages for that client
         query = query.eq('client_id', clientId);
+      } else {
+        // IMPORTANT: We must fetch both null client_id and non-null client_id messages
+        // instead of filtering by client_id, to ensure we see unsaved number conversations
+        console.log('Fetching ALL messages including those with null client_id');
       }
       
       if (offset > 0) {
@@ -116,6 +153,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       
       // Show phone numbers for messages with null client_id
       if (nullClientMessages.length > 0) {
+        console.log('FOUND MESSAGES WITH NULL CLIENT_ID!');
         nullClientMessages.forEach((msg, i) => {
           console.log(`Null client msg ${i+1}:`, {
             from: msg.from_number,

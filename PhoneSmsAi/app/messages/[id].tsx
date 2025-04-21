@@ -1,9 +1,41 @@
-import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { View, StyleSheet, FlatList, TextInput, KeyboardAvoidingView, Platform, Animated, Image, Dimensions, TouchableOpacity } from 'react-native';
-import { Text, IconButton, useTheme, ActivityIndicator, Menu, Portal, Modal, Button, Surface, SegmentedButtons } from 'react-native-paper';
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useMemo,
+  useCallback,
+} from 'react';
+import {
+  View,
+  StyleSheet,
+  FlatList,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
+  Animated,
+  Image,
+  Dimensions,
+  TouchableOpacity,
+} from 'react-native';
+import {
+  Text,
+  IconButton,
+  useTheme,
+  ActivityIndicator,
+  Menu,
+  Portal,
+  Modal,
+  Button,
+  Surface,
+  SegmentedButtons,
+} from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useMessageStore, Message } from '../../src/stores/MessageStore';
-import { useClientStore, Client, ChatTheme } from '../../src/stores/ClientStore';
+import {
+  useClientStore,
+  Client,
+  ChatTheme,
+} from '../../src/stores/ClientStore';
 import { formatDistanceToNow } from 'date-fns';
 import { Keyboard } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -81,7 +113,10 @@ const MESSAGE_COLORS = {
 };
 
 // Completely disable the showToast function by making it a no-op that doesn't use useToastStore
-const showToast = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+const showToast = (
+  message: string,
+  type: 'success' | 'error' | 'info' = 'success'
+) => {
   // COMPLETELY DISABLED - don't do anything
   console.log(`DISABLED Toast: ${message}, type: ${type}`);
   // Do not call useToastStore at all
@@ -108,18 +143,37 @@ const showNotification = async (client: Client | null, message: string) => {
   }
 };
 
+// Default blue theme that will consistently be used for unknown contacts
+const DEFAULT_THEME: ChatTheme = {
+  headerBackground: '#007AFF',
+  bubbleOutgoing: '#007AFF',
+  bubbleIncoming: '#E9E9EB',
+  textOutgoing: '#FFFFFF',
+  textIncoming: '#000000',
+  background: '#FFFFFF',
+};
+
 function ChatDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const theme = useTheme();
   const [message, setMessage] = React.useState('');
   const flatListRef = useRef<FlatList<ChatMessage>>(null);
-  const { messages, loading: messagesLoading, sendMessage, retryMessage, loadMoreMessages, fetchMessages } = useMessageStore();
+  const {
+    messages,
+    loading: messagesLoading,
+    sendMessage,
+    retryMessage,
+    loadMoreMessages,
+    fetchMessages,
+  } = useMessageStore();
   const { clients, updateClient, markConversationAsRead } = useClientStore();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   const messageAnimation = useRef(new Animated.Value(0)).current;
   const sendingMessages = useRef(new Set()).current;
   const [showColorPicker, setShowColorPicker] = useState(false);
-  const [editingColor, setEditingColor] = useState<keyof ChatTheme | null>(null);
+  const [editingColor, setEditingColor] = useState<keyof ChatTheme | null>(
+    null
+  );
   const [tempTheme, setTempTheme] = useState<ChatTheme | null>(null);
   const [showMenu, setShowMenu] = useState(false);
   const incomingAnimation = useRef(new Animated.Value(0)).current;
@@ -132,7 +186,9 @@ function ChatDetailScreen() {
   const messageRefs = useRef<{ [key: string]: any }>({});
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [showAttachmentViewer, setShowAttachmentViewer] = useState(false);
-  const [selectedAttachmentType, setSelectedAttachmentType] = useState<'image' | 'file' | null>(null);
+  const [selectedAttachmentType, setSelectedAttachmentType] = useState<
+    'image' | 'file' | null
+  >(null);
   const [showImageViewer, setShowImageViewer] = useState(false);
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [pageSize, setPageSize] = useState(100);
@@ -143,7 +199,9 @@ function ChatDetailScreen() {
   const isMarkingAsRead = useRef(false);
   const [handlingSentMessage, setHandlingSentMessage] = useState(false);
   const sentMessageIds = useRef(new Set<string>()).current;
-  const [pendingMessageIds, setPendingMessageIds] = useState<Set<string>>(new Set());
+  const [pendingMessageIds, setPendingMessageIds] = useState<Set<string>>(
+    new Set()
+  );
   const messageIdsMap = useRef(new Map<string, boolean>()).current;
 
   // Add these refs to prevent infinite log cycles
@@ -180,29 +238,28 @@ function ChatDetailScreen() {
   type ChatClient = Client | UnknownClient;
 
   const client = useMemo<UnknownClient | null>(() => {
-    const defaultTheme: ChatTheme = {
-      headerBackground: '#007AFF',
-      bubbleOutgoing: '#007AFF',
-      bubbleIncoming: '#E9E9EB',
-      textOutgoing: '#FFFFFF',
-      textIncoming: '#000000',
-      background: '#FFFFFF'
-    };
-
-    // If id is a phone number (starts with +), treat as unknown client
     if (id.startsWith('+')) {
       // Find messages for this phone number
-      const phoneMessages = messages.filter(m => {
+      const phoneMessages = messages.filter((m) => {
         if (!m.direction) return false;
         const fromNumber = String(m.from_number || m.metadata?.from || '');
         const toNumber = String(m.to_number || m.metadata?.to || '');
-        return (m.direction === 'inbound' && fromNumber === id) || 
-               (m.direction === 'outbound' && toNumber === id);
+        return (
+          (m.direction === 'inbound' && fromNumber === id) ||
+          (m.direction === 'outbound' && toNumber === id)
+        );
       });
 
       if (phoneMessages.length > 0) {
         const companyId = useCompanyStore.getState().company?.id;
         if (!companyId) return null;
+
+        // CRITICAL FIX: For unknown clients, reset all theme colors to default
+        // to prevent inheriting from previous client conversations
+        MESSAGE_COLORS.outbound.bubble = DEFAULT_THEME.bubbleOutgoing;
+        MESSAGE_COLORS.outbound.text = DEFAULT_THEME.textOutgoing;
+        MESSAGE_COLORS.inbound.bubble = DEFAULT_THEME.bubbleIncoming;
+        MESSAGE_COLORS.inbound.text = DEFAULT_THEME.textIncoming;
 
         // Create an unknown client object with the phone number
         const unknownClient: UnknownClient = {
@@ -213,10 +270,10 @@ function ChatDetailScreen() {
           status: 'active',
           unread_count: 0,
           created_at: new Date().toISOString(),
-          chat_theme: defaultTheme,
+          chat_theme: DEFAULT_THEME, // Always use default theme for unknown clients
           preferences: {
-            muted: false
-          }
+            muted: false,
+          },
         };
         return unknownClient;
       }
@@ -224,7 +281,7 @@ function ChatDetailScreen() {
     }
 
     // Otherwise, look for a saved client
-    const foundClient = clients.find(c => {
+    const foundClient = clients.find((c) => {
       const companyId = useCompanyStore.getState().company?.id;
       return c.id === id && c.company_id === companyId;
     });
@@ -240,8 +297,8 @@ function ChatDetailScreen() {
 
     const clientWithTheme: UnknownClient = {
       ...foundClient,
-      chat_theme: foundClient.chat_theme || defaultTheme,
-      unread_count: foundClient.unread_count || 0
+      chat_theme: foundClient.chat_theme || DEFAULT_THEME,
+      unread_count: foundClient.unread_count || 0,
     };
 
     return clientWithTheme;
@@ -253,42 +310,46 @@ function ChatDetailScreen() {
 
     // Create a Map to ensure unique messages by ID
     const messageMap = new Map<string, ChatMessage>();
-    
-    const relevantMessages = id.startsWith('+') 
-      ? messages.filter(m => {
+
+    const relevantMessages = id.startsWith('+')
+      ? messages.filter((m) => {
           if (m.company_id !== companyId) return false;
-          const twilioNumber = m.direction === 'inbound' 
-            ? String(m.to_number || m.metadata?.to || '')
-            : String(m.from_number || m.metadata?.from || '');
-          const clientNumber = m.direction === 'inbound'
-            ? String(m.from_number || m.metadata?.from || '')
-            : String(m.to_number || m.metadata?.to || '');
+          const twilioNumber =
+            m.direction === 'inbound'
+              ? String(m.to_number || m.metadata?.to || '')
+              : String(m.from_number || m.metadata?.from || '');
+          const clientNumber =
+            m.direction === 'inbound'
+              ? String(m.from_number || m.metadata?.from || '')
+              : String(m.to_number || m.metadata?.to || '');
           return clientNumber === id || twilioNumber === id;
         })
-      : messages.filter(m => m.client_id === id);
+      : messages.filter((m) => m.client_id === id);
 
     // First, add all non-temporary messages (server-confirmed)
-    relevantMessages.forEach(msg => {
+    relevantMessages.forEach((msg) => {
       if (!msg.id.startsWith('temp-')) {
         messageMap.set(msg.id, msg as ChatMessage);
       }
     });
-    
+
     // Then, add temporary messages only if we don't have a server version with the same content
-    relevantMessages.forEach(msg => {
+    relevantMessages.forEach((msg) => {
       if (msg.id.startsWith('temp-')) {
         // Check if we have a content-matching server message
         let hasConfirmedVersion = false;
-        
+
         // Check all server messages to see if any match this temp message
         messageMap.forEach((confirmedMsg) => {
-          if (confirmedMsg.body === msg.body && 
-              confirmedMsg.direction === 'outbound' &&
-              confirmedMsg.client_id === msg.client_id) {
+          if (
+            confirmedMsg.body === msg.body &&
+            confirmedMsg.direction === 'outbound' &&
+            confirmedMsg.client_id === msg.client_id
+          ) {
             hasConfirmedVersion = true;
           }
         });
-        
+
         // Only include this temp message if we don't have a confirmed version
         if (!hasConfirmedVersion) {
           messageMap.set(msg.id, msg as ChatMessage);
@@ -296,8 +357,10 @@ function ChatDetailScreen() {
       }
     });
 
-    return Array.from(messageMap.values())
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+    return Array.from(messageMap.values()).sort(
+      (a, b) =>
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
   }, [messages, id]);
 
   // Add a useEffect to log the theme when it changes
@@ -312,54 +375,54 @@ function ChatDetailScreen() {
       (e) => {
         // Store current scroll position BEFORE any changes
         const currentScrollPosition = scrollPositionRef.current;
-        console.log('Keyboard opening, current scroll position:', currentScrollPosition);
-        
+        console.log(
+          'Keyboard opening, current scroll position:',
+          currentScrollPosition
+        );
+
         // Disable FlatList scrolling IMMEDIATELY to prevent any movement
         if (flatListRef.current) {
           flatListRef.current.recordInteraction();
           flatListRef.current.setNativeProps({
-            scrollEnabled: false
+            scrollEnabled: false,
           });
         }
-        
+
         const height = e.endCoordinates.height;
         setKeyboardHeight(height);
-        
+
         // CRITICAL FIX: Reset loading flags when keyboard appears
         isLoadingOlderRef.current = false;
         setLoadingOlderMessages(false);
         setHasMoreMessages(true);
-        
+
         // IMPORTANT: Don't restore scroll position in the keyboardWillShow handler
         // as it might interfere with the KeyboardAvoidingView animation
         // We'll instead just ensure we don't scroll automatically
       }
     );
-    
-    const keyboardDidShow = Keyboard.addListener(
-      'keyboardDidShow',
-      () => {
-        // Re-enable scrolling AFTER keyboard is fully shown
-        if (flatListRef.current) {
-          flatListRef.current.setNativeProps({
-            scrollEnabled: true
-          });
-        }
+
+    const keyboardDidShow = Keyboard.addListener('keyboardDidShow', () => {
+      // Re-enable scrolling AFTER keyboard is fully shown
+      if (flatListRef.current) {
+        flatListRef.current.setNativeProps({
+          scrollEnabled: true,
+        });
       }
-    );
-    
+    });
+
     const keyboardWillHide = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
       () => {
         setKeyboardHeight(0);
-        
+
         // Make sure scrolling is enabled when keyboard hides
         if (flatListRef.current) {
           flatListRef.current.setNativeProps({
-            scrollEnabled: true
+            scrollEnabled: true,
           });
         }
-        
+
         // Reset loading flags when keyboard hides too
         isLoadingOlderRef.current = false;
         setLoadingOlderMessages(false);
@@ -376,22 +439,22 @@ function ChatDetailScreen() {
   // Update the subscription logic to load messages immediately and in bulk
   useEffect(() => {
     if (!id || !useCompanyStore.getState().company?.id) return;
-    
+
     // Create subscription only once
     const channelId = `messages_${id}`;
-    
+
     console.log('Setting up message subscription for chat');
-    
+
     // Immediately load a large batch of messages
     (async () => {
       try {
         // First fetch all messages
         await fetchMessages();
-        
+
         // Then load a very large number of messages
         setHasMoreMessages(true);
         await loadMoreMessages(id, 500);
-        
+
         // Then load remaining messages in background
         setTimeout(async () => {
           if (!isLoadingOlderRef.current) {
@@ -404,53 +467,62 @@ function ChatDetailScreen() {
         console.error('Error loading initial messages:', error);
       }
     })();
-    
+
     const subscription = supabase
       .channel(channelId)
-      .on('postgres_changes', {
-        event: 'INSERT',
-        schema: 'public', 
-        table: 'messages',
-        filter: `client_id=eq.${id}`,
-      }, async (payload) => {
-        if (processedMessageIds.has(payload.new.id)) return;
-        
-        // For outbound messages, check if we have a matching temp message
-        if (payload.new.direction === 'outbound') {
-          // Find any temp message that matches this content
-          let matchingTempId: string | null = null;
-          
-          pendingMessages.forEach((content, tempId) => {
-            if (content === payload.new.body) {
-              matchingTempId = tempId;
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: `client_id=eq.${id}`,
+        },
+        async (payload) => {
+          if (processedMessageIds.has(payload.new.id)) return;
+
+          // For outbound messages, check if we have a matching temp message
+          if (payload.new.direction === 'outbound') {
+            // Find any temp message that matches this content
+            let matchingTempId: string | null = null;
+
+            pendingMessages.forEach((content, tempId) => {
+              if (content === payload.new.body) {
+                matchingTempId = tempId;
+              }
+            });
+
+            if (matchingTempId) {
+              // Replace the temp message with the confirmed one
+              useMessageStore.setState((state) => ({
+                messages: state.messages.map((m) =>
+                  m.id === matchingTempId
+                    ? { ...payload.new, status: 'delivered' as MessageStatus }
+                    : m
+                ),
+              }));
+
+              // Remove from pending messages map
+              pendingMessages.delete(matchingTempId);
+              processedMessageIds.add(payload.new.id);
+              return;
             }
-          });
-          
-          if (matchingTempId) {
-            // Replace the temp message with the confirmed one
-            useMessageStore.setState(state => ({
-              messages: state.messages.map(m => 
-                m.id === matchingTempId ? { ...payload.new, status: 'delivered' as MessageStatus } : m
-              )
-            }));
-            
-            // Remove from pending messages map
-            pendingMessages.delete(matchingTempId);
-            processedMessageIds.add(payload.new.id);
-            return;
+          }
+
+          // For any other case (inbound or outbound without temp match)
+          processedMessageIds.add(payload.new.id);
+          useMessageStore.setState((state) => ({
+            messages: [
+              { ...payload.new, status: 'delivered' as MessageStatus },
+              ...state.messages,
+            ],
+          }));
+
+          if (scrollPositionRef.current > 5) {
+            setHasNewMessages(true);
           }
         }
-        
-        // For any other case (inbound or outbound without temp match)
-        processedMessageIds.add(payload.new.id);
-        useMessageStore.setState(state => ({
-          messages: [{ ...payload.new, status: 'delivered' as MessageStatus }, ...state.messages]
-        }));
-        
-        if (scrollPositionRef.current > 5) {
-          setHasNewMessages(true);
-        }
-      })
+      )
       .subscribe();
 
     return () => {
@@ -470,13 +542,13 @@ function ChatDetailScreen() {
   useEffect(() => {
     let isMounted = true;
     let hasMarkedAsRead = false;
-    
+
     // Only mark as read once when the component mounts
     if (!hasMarkedAsRead && isMounted && client?.id) {
       hasMarkedAsRead = true;
       useClientStore.getState().markConversationAsRead(client.id);
     }
-    
+
     return () => {
       isMounted = false;
     };
@@ -485,7 +557,7 @@ function ChatDetailScreen() {
   const animateMessage = (content: string) => {
     const newMessage: ChatMessage = {
       id: `temp-${Date.now()}`,
-      body: content,  // Changed from content to body
+      body: content, // Changed from content to body
       direction: 'outbound',
       status: 'sending',
       created_at: new Date().toISOString(),
@@ -514,14 +586,14 @@ function ChatDetailScreen() {
   // Update handleSend to persist status changes to the database
   const handleSend = async () => {
     if (!message.trim()) return;
-    
+
     // Store message content and clear input immediately
     const messageContent = message.trim();
     setMessage('');
-    
+
     // Create a temporary ID for this message to track it
     const tempId = `temp-${Date.now()}`;
-    
+
     // Create a temporary message with "sending" status
     const tempMessage: ChatMessage = {
       id: tempId,
@@ -532,15 +604,15 @@ function ChatDetailScreen() {
       client_id: id,
       company_id: client?.company_id || '',
     };
-    
+
     // Add to message store
-    useMessageStore.setState(state => ({
-      messages: [tempMessage, ...state.messages]
+    useMessageStore.setState((state) => ({
+      messages: [tempMessage, ...state.messages],
     }));
-    
+
     // Track in pendingMessages map
     pendingMessages.set(tempId, messageContent);
-    
+
     // IMMEDIATELY scroll to bottom - don't wait
     if (flatListRef.current) {
       flatListRef.current.scrollToOffset({ offset: 0, animated: false });
@@ -551,32 +623,34 @@ function ChatDetailScreen() {
         }
       });
     }
-    
+
     // Send message and handle response
     try {
       const sentMessage = await sendMessage(messageContent, id);
-      
+
       // Update status to sent - both in local state and database
-      useMessageStore.setState(state => ({
-        messages: state.messages.map(m => 
+      useMessageStore.setState((state) => ({
+        messages: state.messages.map((m) =>
           m.id === tempId ? { ...m, id: sentMessage.id, status: 'sent' } : m
-        )
+        ),
       }));
-      
+
       // Update status in database
       await supabase
         .from('messages')
         .update({ status: 'sent' })
         .eq('id', sentMessage.id);
-      
+
       // After a short delay, update to delivered if we don't have server confirmation yet
       setTimeout(async () => {
-        useMessageStore.setState(state => ({
-          messages: state.messages.map(m => 
-            (m.id === tempId || m.id === sentMessage.id) ? { ...m, id: sentMessage.id, status: 'delivered' } : m
-          )
+        useMessageStore.setState((state) => ({
+          messages: state.messages.map((m) =>
+            m.id === tempId || m.id === sentMessage.id
+              ? { ...m, id: sentMessage.id, status: 'delivered' }
+              : m
+          ),
         }));
-        
+
         // Also update in database
         await supabase
           .from('messages')
@@ -586,33 +660,42 @@ function ChatDetailScreen() {
     } catch (error) {
       console.error('Error sending message:', error);
       // Update the temporary message with failed status
-      useMessageStore.setState(state => ({
-        messages: state.messages.map(m => 
+      useMessageStore.setState((state) => ({
+        messages: state.messages.map((m) =>
           m.id === tempId ? { ...m, status: 'failed' } : m
-        )
+        ),
       }));
-      
+
       // IMPORTANT: Save the failed status to the database if it's a real message (not a temp one)
       if (!tempId.startsWith('temp-')) {
         await supabase
           .from('messages')
-          .update({ 
+          .update({
             status: 'failed',
-            error: error instanceof Error ? error.message : 'Unknown error occurred'
+            error:
+              error instanceof Error ? error.message : 'Unknown error occurred',
           })
           .eq('id', tempId);
       }
     }
   };
 
-  const chatTheme: ChatTheme = useMemo(() => ({
-    headerBackground: client?.chat_theme?.headerBackground || '#007AFF',
-    bubbleOutgoing: client?.chat_theme?.bubbleOutgoing || '#007AFF',
-    bubbleIncoming: client?.chat_theme?.bubbleIncoming || '#E9E9EB',
-    textOutgoing: client?.chat_theme?.textOutgoing || '#FFFFFF',
-    textIncoming: client?.chat_theme?.textIncoming || '#000000',
-    background: client?.chat_theme?.background || '#FFFFFF'
-  }), [client?.chat_theme]);
+  const chatTheme: ChatTheme = useMemo(
+    () => ({
+      headerBackground:
+        client?.chat_theme?.headerBackground || DEFAULT_THEME.headerBackground,
+      bubbleOutgoing:
+        client?.chat_theme?.bubbleOutgoing || DEFAULT_THEME.bubbleOutgoing,
+      bubbleIncoming:
+        client?.chat_theme?.bubbleIncoming || DEFAULT_THEME.bubbleIncoming,
+      textOutgoing:
+        client?.chat_theme?.textOutgoing || DEFAULT_THEME.textOutgoing,
+      textIncoming:
+        client?.chat_theme?.textIncoming || DEFAULT_THEME.textIncoming,
+      background: client?.chat_theme?.background || DEFAULT_THEME.background,
+    }),
+    [client?.chat_theme]
+  );
 
   const openColorPicker = (colorType: keyof ChatTheme) => {
     if (!chatTheme) return;
@@ -631,225 +714,263 @@ function ChatDetailScreen() {
       { id: 'green', color: '#34C759' },
       { id: 'pink', color: '#FF2D55' },
       { id: 'purple', color: '#5856D6' },
-      { id: 'orange', color: '#FF9500' }
+      { id: 'orange', color: '#FF9500' },
     ],
     bubbleOutgoing: [
       { id: 'blue', color: MESSAGE_COLORS.outbound.bubble },
       { id: 'green', color: '#34C759' },
       { id: 'pink', color: '#FF2D55' },
       { id: 'purple', color: '#5856D6' },
-      { id: 'orange', color: '#FF9500' }
+      { id: 'orange', color: '#FF9500' },
     ],
     bubbleIncoming: [
       { id: 'gray', color: MESSAGE_COLORS.inbound.bubble },
       { id: 'darkGray', color: '#2C2C2E' },
       { id: 'lightGray', color: '#D1D1D6' },
       { id: 'charcoal', color: '#48484A' },
-      { id: 'slate', color: '#636366' }
+      { id: 'slate', color: '#636366' },
     ],
     textOutgoing: [
       { id: 'white', color: MESSAGE_COLORS.outbound.text },
-      { id: 'black', color: '#000000' }
+      { id: 'black', color: '#000000' },
     ],
     textIncoming: [
       { id: 'black', color: MESSAGE_COLORS.inbound.text },
-      { id: 'white', color: '#FFFFFF' }
+      { id: 'white', color: '#FFFFFF' },
     ],
     background: [
       { id: 'white', color: '#FFFFFF' },
       { id: 'black', color: '#000000' },
       { id: 'lightGray', color: '#F2F2F7' },
-      { id: 'darkGray', color: '#1C1C1E' }
-    ]
+      { id: 'darkGray', color: '#1C1C1E' },
+    ],
   };
 
   // Update the retry handler to update existing messages instead of creating new ones
   const handleRetry = async (failedMessage: ChatMessage) => {
     try {
       // First update the UI status
-      useMessageStore.setState(state => ({
-        messages: state.messages.map(m => 
+      useMessageStore.setState((state) => ({
+        messages: state.messages.map((m) =>
           m.id === failedMessage.id ? { ...m, status: 'sending' } : m
-        )
+        ),
       }));
-      
+
       // Check if this is a temporary message or a real one
       const isTemp = failedMessage.id.startsWith('temp-');
-      
+
       if (isTemp) {
         // For temp messages, just call sendMessage normally
         const sentMessage = await sendMessage(failedMessage.body, id);
-        
+
         // Replace the temp message with the real one
-        useMessageStore.setState(state => ({
-          messages: state.messages.map(m => 
-            m.id === failedMessage.id ? { ...sentMessage, status: 'delivered' as MessageStatus } : m
-          )
+        useMessageStore.setState((state) => ({
+          messages: state.messages.map((m) =>
+            m.id === failedMessage.id
+              ? { ...sentMessage, status: 'delivered' as MessageStatus }
+              : m
+          ),
         }));
       } else {
         // For real messages with IDs, update instead of creating new
         // First update the message in the database
         const { data, error } = await supabase
           .from('messages')
-          .update({ 
+          .update({
             status: 'sent',
             // Reset any error fields if they exist
             error: null,
             error_code: null,
-            error_message: null
+            error_message: null,
           })
           .eq('id', failedMessage.id)
           .select();
-        
+
         if (error) throw error;
-        
+
         // Use existing retryMessage function if available, otherwise manually update
         if (typeof retryMessage === 'function') {
           await retryMessage(failedMessage.id);
         } else {
           // Simulate sending through Twilio again
-          const { error: twilioError } = await supabase.functions.invoke('resend-message', {
-            body: { messageId: failedMessage.id }
-          });
-          
+          const { error: twilioError } = await supabase.functions.invoke(
+            'resend-message',
+            {
+              body: { messageId: failedMessage.id },
+            }
+          );
+
           if (twilioError) throw twilioError;
-          
+
           // Update to delivered status after successful resend
           await supabase
             .from('messages')
             .update({ status: 'delivered' })
             .eq('id', failedMessage.id);
-            
+
           // Update UI
-          useMessageStore.setState(state => ({
-            messages: state.messages.map(m => 
+          useMessageStore.setState((state) => ({
+            messages: state.messages.map((m) =>
               m.id === failedMessage.id ? { ...m, status: 'delivered' } : m
-            )
+            ),
           }));
         }
       }
     } catch (error) {
       console.error('Error retrying message:', error);
-      
+
       // Revert to failed status in UI
-      useMessageStore.setState(state => ({
-        messages: state.messages.map(m => 
+      useMessageStore.setState((state) => ({
+        messages: state.messages.map((m) =>
           m.id === failedMessage.id ? { ...m, status: 'failed' } : m
-        )
+        ),
       }));
     }
   };
 
   // Move this outside the renderMessage function
-  const MessageItem = React.memo(({ item, index }: { item: ChatMessage; index: number }) => {
-    const isOutbound = item.direction === 'outbound';
-    const isNew = index === displayMessages.length - 1;
-    const opacity = useRef(new Animated.Value(1)).current;
-    
-    const bubbleColor = isOutbound ? MESSAGE_COLORS.outbound.bubble : MESSAGE_COLORS.inbound.bubble;
-    const textColor = isOutbound ? MESSAGE_COLORS.outbound.text : MESSAGE_COLORS.inbound.text;
-    
-    const animatedStyle = {
-      transform: [{
-        scale: isNew 
+  const MessageItem = React.memo(
+    ({ item, index }: { item: ChatMessage; index: number }) => {
+      const isOutbound = item.direction === 'outbound';
+      const isNew = index === displayMessages.length - 1;
+      const opacity = useRef(new Animated.Value(1)).current;
+
+      const bubbleColor = isOutbound
+        ? MESSAGE_COLORS.outbound.bubble
+        : MESSAGE_COLORS.inbound.bubble;
+      const textColor = isOutbound
+        ? MESSAGE_COLORS.outbound.text
+        : MESSAGE_COLORS.inbound.text;
+
+      const animatedStyle = {
+        transform: [
+          {
+            scale: isNew
+              ? (isOutbound ? messageAnimation : incomingAnimation).interpolate(
+                  {
+                    inputRange: [0, 1],
+                    outputRange: [0.95, 1],
+                  }
+                )
+              : 1,
+          },
+        ],
+        opacity: isNew
           ? (isOutbound ? messageAnimation : incomingAnimation).interpolate({
               inputRange: [0, 1],
-              outputRange: [0.95, 1],
+              outputRange: [0.5, 1],
             })
           : 1,
-      }],
-      opacity: isNew 
-        ? (isOutbound ? messageAnimation : incomingAnimation).interpolate({
-            inputRange: [0, 1],
-            outputRange: [0.5, 1],
-          })
-        : 1,
-    };
-
-    const flash = useCallback(() => {
-      Animated.sequence([
-        Animated.timing(opacity, {
-          toValue: 0.4,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 200,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }, [opacity]);
-
-    // Store the flash function ref
-    useEffect(() => {
-      messageRefs.current[item.id] = { flash };
-      return () => {
-        delete messageRefs.current[item.id];
       };
-    }, [item.id, flash]);
 
-    // Determine which status icon to show
-    const renderStatusIcon = () => {
-      if (!isOutbound) return null; // Only show for outbound messages
-      
-      switch(item.status) {
-        case 'sending':
-          return <MaterialCommunityIcons name="clock-outline" size={14} color="#999" />;
-        case 'sent':
-          return <MaterialCommunityIcons name="check" size={14} color="#999" />;
-        case 'delivered':
-          return <MaterialCommunityIcons name="check-all" size={14} color="#999" />;
-        case 'read':
-          return <MaterialCommunityIcons name="check-all" size={14} color="#2196F3" />;
-        case 'failed':
-          return <MaterialCommunityIcons name="alert-circle" size={14} color="#F44336" />;
-        default:
-          return null;
-      }
-    };
+      const flash = useCallback(() => {
+        Animated.sequence([
+          Animated.timing(opacity, {
+            toValue: 0.4,
+            duration: 200,
+            useNativeDriver: true,
+          }),
+          Animated.timing(opacity, {
+            toValue: 1,
+            duration: 200,
+            useNativeDriver: true,
+          }),
+        ]).start();
+      }, [opacity]);
 
-    return (
-      <Animated.View
-        style={[
-          styles.messageWrapper,
-          isOutbound ? styles.sentWrapper : styles.receivedWrapper,
-          animatedStyle,
-          { opacity },
-        ]}
-      >
-        <View style={[
-          styles.messageBubble,
-          isOutbound ? styles.sentBubble : styles.receivedBubble,
-          { backgroundColor: bubbleColor },
-        ]}>
-          <Text style={[
-            styles.messageText,
-            { color: textColor }
-          ]}>
-            {item.body}
-          </Text>
-        </View>
-        <View style={styles.messageFooter}>
-          <Text style={styles.timestamp}>
-            {formatDistanceToNow(new Date(item.created_at), { addSuffix: true })}
-          </Text>
-          {renderStatusIcon()}
-        </View>
-        {item.status === 'failed' && (
-          <View style={styles.errorContainer}>
-            <Text style={styles.errorText}>Failed to send</Text>
-            <TouchableOpacity 
-              style={styles.retryButton}
-              onPress={() => handleRetry(item)}
-            >
-              <Text style={styles.retryText}>Retry</Text>
-            </TouchableOpacity>
+      // Store the flash function ref
+      useEffect(() => {
+        messageRefs.current[item.id] = { flash };
+        return () => {
+          delete messageRefs.current[item.id];
+        };
+      }, [item.id, flash]);
+
+      // Determine which status icon to show
+      const renderStatusIcon = () => {
+        if (!isOutbound) return null; // Only show for outbound messages
+
+        switch (item.status) {
+          case 'sending':
+            return (
+              <MaterialCommunityIcons
+                name="clock-outline"
+                size={14}
+                color="#999"
+              />
+            );
+          case 'sent':
+            return (
+              <MaterialCommunityIcons name="check" size={14} color="#999" />
+            );
+          case 'delivered':
+            return (
+              <MaterialCommunityIcons name="check-all" size={14} color="#999" />
+            );
+          case 'read':
+            return (
+              <MaterialCommunityIcons
+                name="check-all"
+                size={14}
+                color="#2196F3"
+              />
+            );
+          case 'failed':
+            return (
+              <MaterialCommunityIcons
+                name="alert-circle"
+                size={14}
+                color="#F44336"
+              />
+            );
+          default:
+            return null;
+        }
+      };
+
+      return (
+        <Animated.View
+          style={[
+            styles.messageWrapper,
+            isOutbound ? styles.sentWrapper : styles.receivedWrapper,
+            animatedStyle,
+            { opacity },
+          ]}
+        >
+          <View
+            style={[
+              styles.messageBubble,
+              isOutbound ? styles.sentBubble : styles.receivedBubble,
+              { backgroundColor: bubbleColor },
+            ]}
+          >
+            <Text style={[styles.messageText, { color: textColor }]}>
+              {item.body}
+            </Text>
           </View>
-        )}
-      </Animated.View>
-    );
-  });
+          <View style={styles.messageFooter}>
+            <Text style={styles.timestamp}>
+              {formatDistanceToNow(new Date(item.created_at), {
+                addSuffix: true,
+              })}
+            </Text>
+            {renderStatusIcon()}
+          </View>
+          {item.status === 'failed' && (
+            <View style={styles.errorContainer}>
+              <Text style={styles.errorText}>Failed to send</Text>
+              <TouchableOpacity
+                style={styles.retryButton}
+                onPress={() => handleRetry(item)}
+              >
+                <Text style={styles.retryText}>Retry</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </Animated.View>
+      );
+    }
+  );
 
   // Update the renderMessage function to be more reliable
   const renderMessage = (props: { item: ChatMessage; index: number }) => {
@@ -858,16 +979,16 @@ function ChatDetailScreen() {
 
   const handleThemeUpdate = async (color: string) => {
     if (!editingColor || !client || !chatTheme) return;
-    
+
     const newTheme: ChatTheme = {
       ...chatTheme,
-      [editingColor]: color
+      [editingColor]: color,
     };
-    
+
     try {
       // Update in database
       await updateClient(id, { chat_theme: newTheme });
-      
+
       // Update MESSAGE_COLORS to reflect the new theme
       if (editingColor === 'bubbleOutgoing') {
         MESSAGE_COLORS.outbound.bubble = color;
@@ -878,19 +999,19 @@ function ChatDetailScreen() {
       } else if (editingColor === 'textIncoming') {
         MESSAGE_COLORS.inbound.text = color;
       }
-      
+
       // Update local client state to persist theme
-      useClientStore.setState(state => ({
-        clients: state.clients.map(c => 
+      useClientStore.setState((state) => ({
+        clients: state.clients.map((c) =>
           c.id === id ? { ...c, chat_theme: newTheme } : c
-        )
+        ),
       }));
-      
+
       // Force re-render all messages
-      useMessageStore.setState(state => ({
-        messages: [...state.messages]
+      useMessageStore.setState((state) => ({
+        messages: [...state.messages],
       }));
-      
+
       setShowColorPicker(false);
     } catch (error) {
       console.error('Failed to update theme:', error);
@@ -901,33 +1022,32 @@ function ChatDetailScreen() {
   // Update the loadOlderMessages function to properly maintain state
   const loadOlderMessages = useCallback(async () => {
     if (isLoadingOlderRef.current || !id || !hasMoreMessages) return;
-    
+
     try {
       isLoadingOlderRef.current = true;
       setLoadingOlderMessages(true);
-      
+
       // Record the current messages length
       const oldMessagesLength = messages.length;
       const currentOffset = scrollPositionRef.current;
-      
+
       // Load more messages but don't await
       const promise = loadMoreMessages(id, 100);
-      
+
       // Wait for render cycle to complete before releasing loading state
       setTimeout(async () => {
         await promise;
-        
+
         // Only update hasMoreMessages if we actually got new messages
         if (messages.length > oldMessagesLength) {
           setHasMoreMessages(true);
         } else {
           setHasMoreMessages(false);
         }
-        
+
         isLoadingOlderRef.current = false;
         setLoadingOlderMessages(false);
       }, 300);
-      
     } catch (error) {
       console.error('Error loading older messages:', error);
       isLoadingOlderRef.current = false;
@@ -939,12 +1059,12 @@ function ChatDetailScreen() {
   const scrollToBottom = (animated = true) => {
     // Only scroll if we have a FlatList ref and messages to show
     if (!flatListRef.current || displayMessages.length === 0) return;
-    
+
     console.log('Manually scrolling to bottom of chat');
-    
+
     // Store current scroll position
     const currentPosition = scrollPositionRef.current;
-    
+
     // CRITICAL: Reset ALL loading-related state immediately
     isLoadingOlderRef.current = false;
     setLoadingOlderMessages(false);
@@ -952,23 +1072,23 @@ function ChatDetailScreen() {
     setHasMoreMessages(true);
     // Reset load attempts counter
     loadAttemptsRef.current = 0;
-    
+
     // Use requestAnimationFrame for more reliable scrolling
     requestAnimationFrame(() => {
       if (flatListRef.current) {
         // Perform the scroll
-        flatListRef.current.scrollToOffset({ 
-          offset: 0, 
-          animated 
+        flatListRef.current.scrollToOffset({
+          offset: 0,
+          animated,
         });
-        
+
         // Clear new messages indicator
         setHasNewMessages(false);
         setIsAtBottom(true);
-        
+
         // Add a secondary reset after scrolling completes
         setTimeout(() => {
-          console.log("Reset loading flags after scrollToBottom complete");
+          console.log('Reset loading flags after scrollToBottom complete');
           isLoadingOlderRef.current = false;
           setLoadingOlderMessages(false);
           setHasMoreMessages(true);
@@ -981,62 +1101,64 @@ function ChatDetailScreen() {
   const handleScroll = (event: any) => {
     // Store the scroll position immediately to prevent any lag
     scrollPositionRef.current = event.nativeEvent.contentOffset.y;
-    
+
     // Near bottom detection (for inverted list, small number = near bottom)
-    const bottomThreshold = 5; 
+    const bottomThreshold = 5;
     const isNearBottom = scrollPositionRef.current < bottomThreshold;
-    
+
     // Check if we just came from bottom (likely after badge click)
     const justScrolledFromBottom = isAtBottom && scrollPositionRef.current > 50;
     if (justScrolledFromBottom) {
-      console.log("Just scrolled away from bottom after being at bottom - resetting loading state");
+      console.log(
+        'Just scrolled away from bottom after being at bottom - resetting loading state'
+      );
       isLoadingOlderRef.current = false;
       setLoadingOlderMessages(false);
       setHasMoreMessages(true);
     }
-    
+
     // CRITICAL: Always reset loading flags on any scroll event
     // This ensures we can load older messages after any user interaction
     isLoadingOlderRef.current = false;
     setLoadingOlderMessages(false);
-    
+
     // Rest of function remains the same...
   };
 
   // Add the toggleMute function back
   const toggleMute = async () => {
     if (!client) return;
-    
+
     try {
       const newMutedState = !(client.preferences?.muted || false);
       const newMutedClients = new Set(mutedClients);
-      
+
       if (newMutedState) {
         newMutedClients.add(client.id);
       } else {
         newMutedClients.delete(client.id);
       }
-      
+
       setMutedClients(newMutedClients);
-      
+
       // Create a proper preferences object
       const preferences = {
         muted: newMutedState,
-        ...(client.preferences || {}) // Spread existing preferences if any
+        ...(client.preferences || {}), // Spread existing preferences if any
       };
-      
+
       // Update client in store with full client object
-      updateClient(id, { 
+      updateClient(id, {
         ...client,
-        preferences: preferences 
+        preferences: preferences,
       });
-      
+
       // Update in database with proper error handling
       const { error } = await supabase
         .from('clients')
         .update({ preferences })
         .eq('id', client.id);
-        
+
       if (error) {
         console.error('Error saving mute preference:', error);
         // NO alerts or toasts
@@ -1044,7 +1166,6 @@ function ChatDetailScreen() {
         console.log('Client mute preferences saved to database');
         // NO alerts or toasts for success either
       }
-      
     } catch (error) {
       console.error('Error toggling mute:', error);
       // NO alerts or toasts
@@ -1055,16 +1176,16 @@ function ChatDetailScreen() {
   const markMessagesAsRead = useCallback(async () => {
     // Skip if already marking as read or no client
     if (!id || !client?.id || isMarkingAsRead.current) return;
-    
+
     // Skip if we're not allowed to mark as read right now
     if (!canMarkAsRead.current) return;
-    
+
     try {
       // Set the flag to prevent recursive calls
       isMarkingAsRead.current = true;
-      
+
       console.log('Marking messages as read for client:', id);
-      
+
       // First update messages in database
       const { error: updateError } = await supabase
         .from('messages')
@@ -1072,37 +1193,36 @@ function ChatDetailScreen() {
         .eq('client_id', id)
         .eq('direction', 'inbound')
         .is('read_at', null);
-        
+
       if (updateError) {
         console.error('Error updating message read status:', updateError);
         // No alerts or toasts, just return
         return;
       }
-      
+
       // Then reset the client's unread count
       const { error: clientError } = await supabase
         .from('clients')
         .update({ unread_count: 0 })
         .eq('id', id);
-        
+
       if (clientError) {
         console.error('Error updating client unread count:', clientError);
         // No alerts or toasts here either
       }
-      
+
       // Update client locally
-      updateClient(id, { 
+      updateClient(id, {
         ...client,
-        unread_count: 0 
+        unread_count: 0,
       });
-      
     } catch (error) {
       console.error('Error in markMessagesAsRead:', error);
       // Silent error handling, no alerts or toasts
     } finally {
       // Clear the flag
       isMarkingAsRead.current = false;
-      
+
       // Prevent marking as read again for a short time
       canMarkAsRead.current = false;
       setTimeout(() => {
@@ -1115,13 +1235,13 @@ function ChatDetailScreen() {
   useFocusEffect(
     useCallback(() => {
       if (!id || !client?.id || isFocusEffectMounted.current) return;
-      
+
       isFocusEffectMounted.current = true;
-      
+
       if ((client?.unread_count ?? 0) > 0) {
         markMessagesAsRead();
       }
-      
+
       return () => {
         isFocusEffectMounted.current = false;
       };
@@ -1132,20 +1252,20 @@ function ChatDetailScreen() {
   useEffect(() => {
     const fetchClientData = async () => {
       if (!id) return;
-      
+
       try {
         const clientResponse = await supabase
           .from('clients')
           .select('*')
           .eq('id', id)
           .single();
-          
+
         // Check for errors
         if (clientResponse.error) {
           console.error('Error fetching client data:', clientResponse.error);
           return;
         }
-            
+
         if (clientResponse.data) {
           // Use updateClient to update global state - not setClient
           updateClient(id, clientResponse.data);
@@ -1154,7 +1274,7 @@ function ChatDetailScreen() {
         console.error('Error fetching client:', error);
       }
     };
-    
+
     if (!client) {
       fetchClientData();
     }
@@ -1166,7 +1286,7 @@ function ChatDetailScreen() {
     // This ensures we can never get permanently stuck in a loading state
     const resetInterval = setInterval(() => {
       if (isLoadingOlderRef.current || loadingOlderMessages) {
-        console.log("Periodic reset of stuck loading flags");
+        console.log('Periodic reset of stuck loading flags');
         isLoadingOlderRef.current = false;
         setLoadingOlderMessages(false);
       }
@@ -1177,31 +1297,58 @@ function ChatDetailScreen() {
     };
   }, []);
 
+  // Always reset the message colors to default for unknown clients
+  useEffect(() => {
+    if (client?.id && client.id.startsWith('+')) {
+      // For unknown clients, reset to default colors
+      MESSAGE_COLORS.outbound.backgroundColor = DEFAULT_THEME.bubbleOutgoing;
+      MESSAGE_COLORS.outbound.textColor = DEFAULT_THEME.textOutgoing;
+      MESSAGE_COLORS.inbound.backgroundColor = DEFAULT_THEME.bubbleIncoming;
+      MESSAGE_COLORS.inbound.textColor = DEFAULT_THEME.textIncoming;
+    } else if (client?.chat_theme) {
+      // For known clients, use their theme
+      MESSAGE_COLORS.outbound.backgroundColor =
+        client.chat_theme.bubbleOutgoing;
+      MESSAGE_COLORS.outbound.textColor = client.chat_theme.textOutgoing;
+      MESSAGE_COLORS.inbound.backgroundColor = client.chat_theme.bubbleIncoming;
+      MESSAGE_COLORS.inbound.textColor = client.chat_theme.textIncoming;
+    }
+  }, [client]);
+
   // Just render the chat component directly without the loading check
   return (
     <View style={styles.container}>
-      <ChatHeader 
-        client={client ? {
-          id: client.id,
-          name: client.name || client.phone,
-          phone: client.phone,
-          status: 'active', // Explicitly set status
-          company_id: client.company_id,
-          created_at: client.created_at,
-          chat_theme: client.chat_theme,
-          preferences: client.preferences || {},
-          unread_count: client.unread_count || 0
-        } : null}
+      <ChatHeader
+        client={
+          client
+            ? {
+                id: client.id,
+                name: client.name || client.phone,
+                phone: client.phone,
+                status: 'active', // Explicitly set status
+                company_id: client.company_id,
+                created_at: client.created_at,
+                chat_theme: client.chat_theme,
+                preferences: client.preferences || {},
+                unread_count: client.unread_count || 0,
+              }
+            : null
+        }
         chatTheme={chatTheme}
         onOpenColorPicker={openColorPicker}
         toggleMute={toggleMute}
       />
-      <KeyboardAvoidingView 
+      <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 80 : 0}
       >
-        <View style={[styles.content, { backgroundColor: chatTheme.background, flex: 1 }]}>
+        <View
+          style={[
+            styles.content,
+            { backgroundColor: chatTheme.background, flex: 1 },
+          ]}
+        >
           <FlatList
             ref={flatListRef}
             data={displayMessages}
@@ -1211,7 +1358,7 @@ function ChatDetailScreen() {
             inverted={true}
             maintainVisibleContentPosition={{
               minIndexForVisible: 0,
-              autoscrollToTopThreshold: 0
+              autoscrollToTopThreshold: 0,
             }}
             onEndReached={() => {
               if (!isLoadingOlderRef.current && hasMoreMessages) {
@@ -1230,20 +1377,24 @@ function ChatDetailScreen() {
             ListFooterComponent={
               loadingOlderMessages ? (
                 <View style={styles.loadMoreContainer}>
-                  <ActivityIndicator color={client?.chat_theme?.bubbleOutgoing || '#007AFF'} size="small" />
+                  <ActivityIndicator
+                    color={client?.chat_theme?.bubbleOutgoing || '#007AFF'}
+                    size="small"
+                  />
                 </View>
               ) : null
             }
           />
-          
+
           {/* Instagram-style New Message indicator - position absolute and moved outside FlatList's parent container */}
           <View pointerEvents="box-none" style={styles.badgeContainer}>
             {hasNewMessages && (
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={[
-                  styles.newMessageIndicator, 
-                  { 
-                    backgroundColor: client?.chat_theme?.bubbleOutgoing || '#007AFF',
+                  styles.newMessageIndicator,
+                  {
+                    backgroundColor:
+                      client?.chat_theme?.bubbleOutgoing || '#007AFF',
                     shadowColor: '#000',
                     shadowOffset: { width: 0, height: 3 },
                     shadowOpacity: 0.7,
@@ -1252,39 +1403,41 @@ function ChatDetailScreen() {
                     paddingVertical: 6,
                     paddingHorizontal: 12,
                     borderRadius: 15,
-                    borderWidth: 0
-                  }
+                    borderWidth: 0,
+                  },
                 ]}
                 onPress={() => {
-                  console.log("New message indicator pressed - scrolling to bottom");
+                  console.log(
+                    'New message indicator pressed - scrolling to bottom'
+                  );
                   // MOST CRITICAL FIX: Reset absolutely ALL loading state
                   isLoadingOlderRef.current = false;
                   setLoadingOlderMessages(false);
                   setHasMoreMessages(true);
                   setIsLoadingMore(false);
                   loadAttemptsRef.current = 0;
-                  
+
                   // Force update state to make sure changes take effect immediately
                   requestAnimationFrame(() => {
                     // Then scroll to bottom
                     scrollToBottom(true);
-                    
+
                     // Add an aggressive cleanup AFTER scrolling
                     setTimeout(() => {
-                      console.log("Aggressive reset after badge click");
+                      console.log('Aggressive reset after badge click');
                       isLoadingOlderRef.current = false;
                       setLoadingOlderMessages(false);
                       setHasMoreMessages(true);
-                      
+
                       // IMPORTANT NEW ADDITIONS:
                       // This essentially mimics what happens when keyboard appears, which user reported fixes the issue
                       if (flatListRef.current) {
                         flatListRef.current.recordInteraction();
                         flatListRef.current.setNativeProps({
-                          scrollEnabled: true
+                          scrollEnabled: true,
                         });
                       }
-                      
+
                       // Force a content size update to trigger potential onEndReached correctly
                       setTimeout(() => {
                         if (flatListRef.current) {
@@ -1297,34 +1450,40 @@ function ChatDetailScreen() {
                 }}
                 activeOpacity={0.7}
               >
-                <MaterialCommunityIcons name="chevron-down" size={14} color="#FFFFFF" />
-                <Text style={[
-                  styles.newMessageText, 
-                  { 
-                    fontSize: 12, 
-                    fontWeight: '600',
-                    marginLeft: 3
-                  }
-                ]}>
+                <MaterialCommunityIcons
+                  name="chevron-down"
+                  size={14}
+                  color="#FFFFFF"
+                />
+                <Text
+                  style={[
+                    styles.newMessageText,
+                    {
+                      fontSize: 12,
+                      fontWeight: '600',
+                      marginLeft: 3,
+                    },
+                  ]}
+                >
                   New Messages
                 </Text>
               </TouchableOpacity>
             )}
           </View>
         </View>
-        
+
         {/* Input bar at bottom */}
-        <View 
+        <View
           style={[
-            styles.inputContainer, 
-            { 
+            styles.inputContainer,
+            {
               backgroundColor: '#FFFFFF',
               shadowColor: '#000000',
               shadowOffset: { width: 0, height: -1 },
               shadowOpacity: 0.1,
               shadowRadius: 1,
               elevation: 3,
-            }
+            },
           ]}
         >
           <View style={styles.inputInnerContainer}>
@@ -1342,11 +1501,11 @@ function ChatDetailScreen() {
                 setHasMoreMessages(true);
               }}
             />
-            <IconButton 
+            <IconButton
               icon="send"
               size={24}
               onPress={() => {
-                console.log("Send button pressed");
+                console.log('Send button pressed');
                 handleSend();
               }}
               disabled={!message.trim()}
@@ -1358,8 +1517,8 @@ function ChatDetailScreen() {
       </KeyboardAvoidingView>
 
       <Portal>
-        <Modal 
-          visible={showColorPicker} 
+        <Modal
+          visible={showColorPicker}
           onDismiss={() => setShowColorPicker(false)}
           contentContainerStyle={styles.modalContent}
         >
@@ -1367,19 +1526,21 @@ function ChatDetailScreen() {
             Pick {editingColor?.replace(/([A-Z])/g, ' $1').toLowerCase()}
           </Text>
           <View style={styles.colorGrid}>
-            {editingColor && COLOR_PRESETS[editingColor]?.map((preset) => (
-              <TouchableOpacity
-                key={`${editingColor}-${preset.id}`}
-                onPress={async () => {
-                  await handleThemeUpdate(preset.color);
-                }}
-                style={[
-                  styles.colorSwatch,
-                  { backgroundColor: preset.color },
-                  chatTheme[editingColor] === preset.color && styles.selectedSwatch
-                ]}
-              />
-            ))}
+            {editingColor &&
+              COLOR_PRESETS[editingColor]?.map((preset) => (
+                <TouchableOpacity
+                  key={`${editingColor}-${preset.id}`}
+                  onPress={async () => {
+                    await handleThemeUpdate(preset.color);
+                  }}
+                  style={[
+                    styles.colorSwatch,
+                    { backgroundColor: preset.color },
+                    chatTheme[editingColor] === preset.color &&
+                      styles.selectedSwatch,
+                  ]}
+                />
+              ))}
           </View>
         </Modal>
       </Portal>
@@ -1402,7 +1563,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'flex-end',
     padding: 16,
-    paddingBottom: 40
+    paddingBottom: 40,
   },
   inputWrapper: {
     backgroundColor: '#F5F5F5',
@@ -1813,7 +1974,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   imageAttachment: {
-    flex: 1/3,
+    flex: 1 / 3,
     aspectRatio: 1,
     padding: 1,
   },
@@ -1880,7 +2041,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'flex-end',
     padding: 16,
-    paddingBottom: 40
+    paddingBottom: 40,
   },
   loadMoreContainer: {
     padding: 15,
@@ -1918,7 +2079,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 1000, 
+    zIndex: 1000,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.5,

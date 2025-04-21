@@ -1,5 +1,19 @@
-import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
-import { View, StyleSheet, FlatList, RefreshControl, TouchableOpacity, TextInput, Platform } from 'react-native';
+import React, {
+  useEffect,
+  useMemo,
+  useState,
+  useCallback,
+  useRef,
+} from 'react';
+import {
+  View,
+  StyleSheet,
+  FlatList,
+  RefreshControl,
+  TouchableOpacity,
+  TextInput,
+  Platform,
+} from 'react-native';
 import {
   Text,
   Avatar,
@@ -55,17 +69,17 @@ export default function MessagesScreen() {
   useFocusEffect(
     useCallback(() => {
       if (isRefreshing.current || !initialDataLoaded) return;
-      
+
       console.log('Messages screen focused, refreshing data silently');
-      
+
       isRefreshing.current = true;
-      
+
       Promise.all([fetchMessages(), fetchClients()])
-        .catch(err => console.error('Error refreshing on focus:', err))
+        .catch((err) => console.error('Error refreshing on focus:', err))
         .finally(() => {
           isRefreshing.current = false;
         });
-      
+
       return () => {
         // Cleanup on blur
       };
@@ -74,9 +88,14 @@ export default function MessagesScreen() {
 
   const conversations = useMemo(() => {
     console.log('===== Building Conversations =====');
-    
+
     // Return empty array if we don't have what we need
-    if (!messages || !messages.length || !company?.id || !company?.twilio_phone_number) {
+    if (
+      !messages ||
+      !messages.length ||
+      !company?.id ||
+      !company?.twilio_phone_number
+    ) {
       console.log('Missing required data for conversations');
       console.log('Messages length:', messages?.length || 0);
       console.log('Company ID:', company?.id || 'N/A');
@@ -86,19 +105,24 @@ export default function MessagesScreen() {
     }
 
     // Debug: Check for messages with null client_id
-    const nullClientMessages = messages.filter(msg => msg.client_id === null);
+    const nullClientMessages = messages.filter((msg) => msg.client_id === null);
     console.log('Messages with null client_id:', nullClientMessages.length);
+
+    // CRITICAL FOR DEBUGGING: Detailed log of messages with null client_id
     if (nullClientMessages.length > 0) {
+      console.log('============== MESSAGES WITH NULL CLIENT_ID ==============');
       nullClientMessages.forEach((msg, i) => {
-        console.log(`Null client msg ${i+1}:`, {
+        console.log(`Null client msg ${i + 1}:`, {
+          id: msg.id,
           from: msg.from_number,
           to: msg.to_number,
           company_id: msg.company_id,
           body: msg.body.substring(0, 20),
           direction: msg.direction,
-          created_at: msg.created_at
+          created_at: msg.created_at,
         });
       });
+      console.log('==========================================================');
     }
 
     console.log('Total messages count:', messages.length);
@@ -107,35 +131,38 @@ export default function MessagesScreen() {
 
     // First pass: collect all messages by phone number
     const conversationMap = new Map<string, Conversation>();
-    
+
     // SPECIAL HANDLING: First process messages with null client_id
     // to ensure they're included in conversations
-    nullClientMessages.forEach(msg => {
+    nullClientMessages.forEach((msg) => {
       // Skip if message doesn't belong to this company
       if (msg.company_id !== company.id) return;
-      
+
       const fromNumber = String(msg.from_number || msg.metadata?.from || '');
       const toNumber = String(msg.to_number || msg.metadata?.to || '');
-      
+
       // Handle messages with missing to_number but valid from_number
       if (fromNumber && !toNumber) {
-        console.log('SPECIAL CASE: Message with null client_id has from_number but missing to_number:', {
-          id: msg.id, 
-          from: fromNumber,
-          direction: msg.direction,
-          client_id: msg.client_id,
-          created_at: msg.created_at
-        });
-        
+        console.log(
+          'SPECIAL CASE: Message with null client_id has from_number but missing to_number:',
+          {
+            id: msg.id,
+            from: fromNumber,
+            direction: msg.direction,
+            client_id: msg.client_id,
+            created_at: msg.created_at,
+          }
+        );
+
         // For inbound messages with null client_id, we can assume they were sent to our Twilio number
         if (msg.direction === 'inbound') {
           // Check if we already have a conversation for this phone number
           let conversation = conversationMap.get(fromNumber);
-          
+
           if (!conversation) {
             // Find the client by phone number
-            const client = clients.find(c => c.phone === fromNumber);
-            
+            const client = clients.find((c) => c.phone === fromNumber);
+
             conversation = {
               phoneNumber: fromNumber,
               lastMessage: msg,
@@ -143,32 +170,40 @@ export default function MessagesScreen() {
               clientId: client?.id || null,
               unreadCount: 0,
               lastReadAt: null,
-              messages: []
+              messages: [],
             };
-            
-            console.log(`Created special conversation for ${fromNumber} with missing to_number:`, {
-              messageId: msg.id,
-              direction: msg.direction
-            });
-            
+
+            console.log(
+              `Created special conversation for ${fromNumber} with missing to_number:`,
+              {
+                messageId: msg.id,
+                direction: msg.direction,
+              }
+            );
+
             conversationMap.set(fromNumber, conversation);
           }
-          
+
           // Add this message to the conversation
           conversation.messages.push(msg);
-          
+
           // Update the conversation's last message if this one is newer
-          if (new Date(msg.created_at) > new Date(conversation.lastMessage.created_at)) {
+          if (
+            new Date(msg.created_at) >
+            new Date(conversation.lastMessage.created_at)
+          ) {
             conversation.lastMessage = msg;
           }
           return; // Continue to next message
         }
       }
-      
+
       // Skip if missing required data (both numbers)
       if (!fromNumber || !toNumber) {
-        console.log('Skipping null client_id message with missing numbers:', { 
-          id: msg.id, from: fromNumber, to: toNumber 
+        console.log('Skipping null client_id message with missing numbers:', {
+          id: msg.id,
+          from: fromNumber,
+          to: toNumber,
         });
         return;
       }
@@ -176,22 +211,27 @@ export default function MessagesScreen() {
       // Verify this message involves our Twilio number
       const twilioNumber = msg.direction === 'inbound' ? toNumber : fromNumber;
       if (twilioNumber !== company.twilio_phone_number) {
-        console.log('Skipping null client_id message with non-matching Twilio number:', { 
-          id: msg.id, twilioNumber, companyTwilioNumber: company.twilio_phone_number 
-        });
+        console.log(
+          'Skipping null client_id message with non-matching Twilio number:',
+          {
+            id: msg.id,
+            twilioNumber,
+            companyTwilioNumber: company.twilio_phone_number,
+          }
+        );
         return;
       }
 
       // Get the client's phone number (the non-Twilio number)
       const phoneNumber = msg.direction === 'inbound' ? fromNumber : toNumber;
-      
+
       // Check if we already have a conversation for this phone number
       let conversation = conversationMap.get(phoneNumber);
-      
+
       if (!conversation) {
         // Find the client by phone number
-        const client = clients.find(c => c.phone === phoneNumber);
-        
+        const client = clients.find((c) => c.phone === phoneNumber);
+
         conversation = {
           phoneNumber,
           lastMessage: msg,
@@ -199,50 +239,55 @@ export default function MessagesScreen() {
           clientId: client?.id || null,
           unreadCount: 0,
           lastReadAt: null,
-          messages: []
+          messages: [],
         };
 
-        console.log(`New conversation from null client_id message for ${phoneNumber}:`, {
-          messageId: msg.id,
-          from: msg.from_number,
-          to: msg.to_number,
-          direction: msg.direction
-        });
-        
+        console.log(
+          `New conversation from null client_id message for ${phoneNumber}:`,
+          {
+            messageId: msg.id,
+            from: msg.from_number,
+            to: msg.to_number,
+            direction: msg.direction,
+          }
+        );
+
         conversationMap.set(phoneNumber, conversation);
       }
-      
+
       // Add this message to the conversation
       conversation.messages.push(msg);
-      
+
       // Update the conversation's last message if this one is newer
-      if (new Date(msg.created_at) > new Date(conversation.lastMessage.created_at)) {
+      if (
+        new Date(msg.created_at) > new Date(conversation.lastMessage.created_at)
+      ) {
         conversation.lastMessage = msg;
       }
     });
-    
+
     // Process the rest of the messages
-    messages.forEach(msg => {
-      // Skip messages with null client_id (already processed)
-      if (msg.client_id === null) return;
-      
+    messages.forEach((msg) => {
+      // CRITICAL FIX: Don't skip null client_id messages here - they may have been missed in the first pass
+      // if (msg.client_id === null) return;
+
       // Skip if message doesn't belong to this company
       if (msg.company_id !== company.id) return;
-      
+
       const fromNumber = String(msg.from_number || msg.metadata?.from || '');
       const toNumber = String(msg.to_number || msg.metadata?.to || '');
-      
+
       // Handle messages with missing to_number but valid from_number
       if (fromNumber && !toNumber) {
         // For inbound messages we can assume they were sent to our Twilio number
         if (msg.direction === 'inbound') {
           // Check if we already have a conversation for this phone number
           let conversation = conversationMap.get(fromNumber);
-          
+
           if (!conversation) {
             // Find the client by phone number
-            const client = clients.find(c => c.phone === fromNumber);
-            
+            const client = clients.find((c) => c.phone === fromNumber);
+
             conversation = {
               phoneNumber: fromNumber,
               lastMessage: msg,
@@ -250,29 +295,35 @@ export default function MessagesScreen() {
               clientId: client?.id || null,
               unreadCount: 0,
               lastReadAt: null,
-              messages: []
+              messages: [],
             };
-            
-            console.log(`Created regular conversation for ${fromNumber} with missing to_number:`, {
-              messageId: msg.id,
-              clientId: msg.client_id,
-              direction: msg.direction
-            });
-            
+
+            console.log(
+              `Created regular conversation for ${fromNumber} with missing to_number:`,
+              {
+                messageId: msg.id,
+                clientId: msg.client_id,
+                direction: msg.direction,
+              }
+            );
+
             conversationMap.set(fromNumber, conversation);
           }
-          
+
           // Add this message to the conversation
           conversation.messages.push(msg);
-          
+
           // Update the conversation's last message if this one is newer
-          if (new Date(msg.created_at) > new Date(conversation.lastMessage.created_at)) {
+          if (
+            new Date(msg.created_at) >
+            new Date(conversation.lastMessage.created_at)
+          ) {
             conversation.lastMessage = msg;
           }
           return; // Continue to next message
         }
       }
-      
+
       // Skip if missing required data
       if (!fromNumber || !toNumber) return;
 
@@ -282,14 +333,14 @@ export default function MessagesScreen() {
 
       // Get the client's phone number
       const phoneNumber = msg.direction === 'inbound' ? fromNumber : toNumber;
-      
+
       // Check if we have this conversation already
       let conversation = conversationMap.get(phoneNumber);
-      
+
       if (!conversation) {
         // Find the client by phone number
-        const client = clients.find(c => c.phone === phoneNumber);
-        
+        const client = clients.find((c) => c.phone === phoneNumber);
+
         conversation = {
           phoneNumber,
           lastMessage: msg,
@@ -297,25 +348,27 @@ export default function MessagesScreen() {
           clientId: client?.id || null,
           unreadCount: 0,
           lastReadAt: null,
-          messages: []
+          messages: [],
         };
-        
+
         conversationMap.set(phoneNumber, conversation);
       }
-      
+
       // Update conversation with this message
-      if (new Date(msg.created_at) > new Date(conversation.lastMessage.created_at)) {
+      if (
+        new Date(msg.created_at) > new Date(conversation.lastMessage.created_at)
+      ) {
         conversation.lastMessage = msg;
       }
       conversation.messages.push(msg);
     });
-    
-    const result = Array.from(conversationMap.values())
-      .sort((a, b) => 
-        new Date(b.lastMessage.created_at).getTime() - 
+
+    const result = Array.from(conversationMap.values()).sort(
+      (a, b) =>
+        new Date(b.lastMessage.created_at).getTime() -
         new Date(a.lastMessage.created_at).getTime()
-      );
-    
+    );
+
     console.log('Total conversations:', result.length);
     console.log('================================');
     return result;
@@ -324,30 +377,38 @@ export default function MessagesScreen() {
   const filteredConversations = useMemo(() => {
     if (!searchQuery.trim()) {
       // Add debug logs for unfiltered conversations
-      console.log('Unread chats count:', 
-        conversations.reduce((count, convo) => count + (convo.unreadCount || 0), 0)
+      console.log(
+        'Unread chats count:',
+        conversations.reduce(
+          (count, convo) => count + (convo.unreadCount || 0),
+          0
+        )
       );
-      console.log('Clients with unread:', 
+      console.log(
+        'Clients with unread:',
         conversations
-          .filter(convo => convo.unreadCount > 0)
-          .map(convo => convo.client?.name || convo.phoneNumber)
+          .filter((convo) => convo.unreadCount > 0)
+          .map((convo) => convo.client?.name || convo.phoneNumber)
       );
       return conversations;
     }
-    
+
     const query = searchQuery.toLowerCase();
     return conversations.filter((convo: Conversation) => {
       // Search in all messages of the conversation
-      const hasMatchingMessage = convo.messages.some((msg: Message) => 
+      const hasMatchingMessage = convo.messages.some((msg: Message) =>
         msg.body.toLowerCase().includes(query)
       );
-      
+
       // Search by phone number
-      const matchesPhoneNumber = convo.phoneNumber.toLowerCase().includes(query);
-      
+      const matchesPhoneNumber = convo.phoneNumber
+        .toLowerCase()
+        .includes(query);
+
       // Search by client name (if available)
-      const matchesClientName = convo.client?.name?.toLowerCase().includes(query) || false;
-      
+      const matchesClientName =
+        convo.client?.name?.toLowerCase().includes(query) || false;
+
       return hasMatchingMessage || matchesPhoneNumber || matchesClientName;
     });
   }, [conversations, searchQuery]);
@@ -358,23 +419,20 @@ export default function MessagesScreen() {
     const loadData = async () => {
       setIsLoading(true);
       try {
-        await Promise.all([
-          fetchMessages(),
-          fetchClients()
-        ]);
+        await Promise.all([fetchMessages(), fetchClients()]);
         // Mark that we've loaded data at least once
         setInitialDataLoaded(true);
       } finally {
         setIsLoading(false);
       }
     };
-    
+
     // Only do the full load if we haven't loaded data yet
     if (!initialDataLoaded) {
       loadData();
     } else {
       // If we already have data, just refresh in the background without showing loader
-      Promise.all([fetchMessages(), fetchClients()]).catch(err => 
+      Promise.all([fetchMessages(), fetchClients()]).catch((err) =>
         console.error('Error refreshing data:', err)
       );
     }
@@ -383,64 +441,78 @@ export default function MessagesScreen() {
   useEffect(() => {
     // Only set up subscription once
     console.log('Setting up messages screen realtime subscription');
-    
+
     // Set up real-time subscription for new messages
     const subscription = supabase
       .channel('public:messages')
-      .on('postgres_changes', {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'messages',
-        filter: 'direction=eq.inbound', // Only listen for incoming messages
-      }, payload => {
-        // Process new message and update UI
-        handleNewMessage(payload.new);
-      })
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: 'direction=eq.inbound', // Only listen for incoming messages
+        },
+        (payload) => {
+          // Process new message and update UI
+          handleNewMessage(payload.new);
+        }
+      )
       .subscribe();
-      
+
     // Also listen for read_at changes to update unread counts
     const readSubscription = supabase
       .channel('messages:read_updates')
-      .on('postgres_changes', {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'messages',
-        filter: 'direction=eq.inbound', // Only inbound messages can be marked as read
-      }, () => {
-        // Just refresh clients to get updated unread counts
-        fetchClients();
-      })
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'messages',
+          filter: 'direction=eq.inbound', // Only inbound messages can be marked as read
+        },
+        () => {
+          // Just refresh clients to get updated unread counts
+          fetchClients();
+        }
+      )
       .subscribe();
-      
+
     return () => {
       subscription.unsubscribe();
       readSubscription.unsubscribe();
     };
   }, []);
-  
+
   // Make the showToast function completely empty
   const showToast = (message: string) => {
     // FULLY DISABLED - don't do anything, not even logging
     // This ensures it can't accidentally show toasts
   };
-  
+
   // Make the handleNewMessage function 100% silent
   const handleNewMessage = (newMessage: any) => {
     if (!newMessage || !company?.id) return;
-    
-    const fromNumber = String(newMessage.from_number || newMessage.metadata?.from || '');
-    const toNumber = String(newMessage.to_number || newMessage.metadata?.to || '');
-    
+
+    const fromNumber = String(
+      newMessage.from_number || newMessage.metadata?.from || ''
+    );
+    const toNumber = String(
+      newMessage.to_number || newMessage.metadata?.to || ''
+    );
+
     if (!fromNumber || !toNumber) return;
-    
-    const twilioNumber = newMessage.direction === 'inbound' ? toNumber : fromNumber;
+
+    const twilioNumber =
+      newMessage.direction === 'inbound' ? toNumber : fromNumber;
     if (twilioNumber !== company.twilio_phone_number) return;
-    
-    const phoneNumber = newMessage.direction === 'inbound' ? fromNumber : toNumber;
-    
+
+    const phoneNumber =
+      newMessage.direction === 'inbound' ? fromNumber : toNumber;
+
     // First, check if we have a client with this phone number
-    const client = clients.find(c => c.phone === phoneNumber);
-    
+    const client = clients.find((c) => c.phone === phoneNumber);
+
     if (client) {
       // We have a client, so navigate to the client's message screen
       router.push(`/messages/${client.id}`);
@@ -452,77 +524,79 @@ export default function MessagesScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([
-      fetchMessages(),
-      fetchClients()
-    ]);
+    await Promise.all([fetchMessages(), fetchClients()]);
     setRefreshing(false);
   };
 
   const renderItem = ({ item }: { item: any }) => {
     const hasUnread = item.unreadCount > 0;
     const isUnknownClient = !item.client;
-    
-    
+
     return (
       <TouchableOpacity
         style={styles.conversationItem}
-        onPress={() => router.push(`/messages/${item.clientId || item.phoneNumber}`)}
+        onPress={() =>
+          router.push(`/messages/${item.clientId || item.phoneNumber}`)
+        }
       >
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.avatarContainer}
           onPress={() => {
             if (isUnknownClient) {
               // For unknown clients, redirect to new client page with phone pre-filled
               router.push({
                 pathname: '/clients/new',
-                params: { phone: item.phoneNumber }
+                params: { phone: item.phoneNumber },
               });
             } else {
               router.push(`/messages/${item.clientId}`);
             }
           }}
-      >
-        <Avatar.Text 
-          size={50} 
-            label={isUnknownClient ? '?' : (item.client?.name?.substring(0, 2) || '?').toUpperCase()} 
-          style={[styles.avatar, hasUnread && styles.unreadAvatar]}
-          color="#FFFFFF"
-          theme={{
-            colors: {
-              primary: hasUnread ? '#8f0b0b' : '#CCCCCC',
+        >
+          <Avatar.Text
+            size={50}
+            label={
+              isUnknownClient
+                ? '?'
+                : (item.client?.name?.substring(0, 2) || '?').toUpperCase()
             }
-          }}
-        />
+            style={[styles.avatar, hasUnread && styles.unreadAvatar]}
+            color="#FFFFFF"
+            theme={{
+              colors: {
+                primary: hasUnread ? '#8f0b0b' : '#CCCCCC',
+              },
+            }}
+          />
         </TouchableOpacity>
-        
+
         <View style={styles.conversationContent}>
           <View style={styles.conversationHeader}>
-            <Text 
+            <Text
               style={[styles.clientName, hasUnread && styles.unreadText]}
               numberOfLines={1}
             >
               {isUnknownClient ? item.phoneNumber : item.client.name}
             </Text>
             <Text style={styles.timestamp}>
-              {formatDistanceToNow(new Date(item.lastMessage.created_at), { addSuffix: false })}
+              {formatDistanceToNow(new Date(item.lastMessage.created_at), {
+                addSuffix: false,
+              })}
             </Text>
           </View>
-          
+
           <View style={styles.messagePreview}>
-            <Text 
-              numberOfLines={1} 
+            <Text
+              numberOfLines={1}
               style={[styles.previewText, hasUnread && styles.unreadText]}
             >
               {item.lastMessage.direction === 'outbound' && '↑ '}
               {item.lastMessage.body}
             </Text>
-            
+
             {hasUnread && (
               <View style={styles.unreadBadge}>
-                <Text style={styles.unreadCount}>
-                  {item.unreadCount}
-                </Text>
+                <Text style={styles.unreadCount}>{item.unreadCount}</Text>
               </View>
             )}
           </View>
@@ -536,7 +610,7 @@ export default function MessagesScreen() {
     if (!messages || !messages.length || !company?.id) {
       return false;
     }
-    return messages.some(msg => msg.company_id === company.id);
+    return messages.some((msg) => msg.company_id === company.id);
   }, [messages, company?.id]);
 
   if (!company) {
@@ -547,7 +621,11 @@ export default function MessagesScreen() {
     );
   }
 
-  if ((!initialDataLoaded && (clientsLoading || messagesLoading)) && !handlingRealtimeMessage) {
+  if (
+    !initialDataLoaded &&
+    (clientsLoading || messagesLoading) &&
+    !handlingRealtimeMessage
+  ) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator color="#8f0b0b" size="large" />
@@ -560,9 +638,9 @@ export default function MessagesScreen() {
     <SafeAreaView style={styles.container}>
       <View style={styles.searchContainer}>
         <View style={styles.searchBar}>
-          <IconButton 
-            icon="magnify" 
-            size={20} 
+          <IconButton
+            icon="magnify"
+            size={20}
             iconColor="#666666"
             style={styles.searchIcon}
           />
@@ -574,8 +652,10 @@ export default function MessagesScreen() {
           />
         </View>
       </View>
-      
-      {messagesLoading && !handlingRealtimeMessage && filteredConversations.length === 0 ? (
+
+      {messagesLoading &&
+      !handlingRealtimeMessage &&
+      filteredConversations.length === 0 ? (
         <View style={styles.centered}>
           <ActivityIndicator color="#8f0b0b" size="large" />
           <Text style={styles.loadingText}>Loading messages...</Text>
@@ -599,22 +679,24 @@ export default function MessagesScreen() {
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Text style={styles.emptyText}>
-                {searchQuery ? 'No conversations match your search' : 
-                 !hasAnyMessagesInCompany ? 'No messages in this company yet' : 
-                 'No conversations found'}
+                {searchQuery
+                  ? 'No conversations match your search'
+                  : !hasAnyMessagesInCompany
+                  ? 'No messages in this company yet'
+                  : 'No conversations found'}
               </Text>
             </View>
           }
         />
       )}
-      
+
       <FAB
         icon="message-plus"
         style={styles.fab}
         onPress={() => router.push('/messages/compose')}
         color="#FFFFFF"
       />
-      
+
       {/* DISABLED: No Snackbar notifications */}
       {/* 
       <Snackbar
