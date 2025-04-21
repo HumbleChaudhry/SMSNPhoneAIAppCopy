@@ -99,12 +99,6 @@ interface McpResources {
   };
 }
 // Enhanced booking confirmation detection with service recognition
-interface BookingConfirmation {
-  isConfirming: boolean;
-  requestedService?: string;
-  previousTime?: string;
-  previousDate?: string;
-}
 
 interface CheckAvailabilityParams {
   companyId: string;
@@ -146,10 +140,6 @@ interface AlternativeTime {
 }
 
 // Add the NextToolAction interface near the top of the file, after other interfaces
-interface NextToolAction {
-  tool: string;
-  parameters: Record<string, any>;
-}
 
 // Add missing types near the top of the file with other interfaces
 interface GenerateContentPrompt {
@@ -245,65 +235,6 @@ export class CloudAIService {
     return true;
   }
 
-  private detectBookingConfirmation(prompt: string, context: MessageContext): BookingConfirmation {
-    // Check last few messages for context
-    const recentMessages = context.messageHistory?.slice(-3) || [];
-    
-    // Find the last time we offered an available slot
-    const lastAvailabilityMessage = recentMessages.find(m => 
-      m.direction === 'outbound' && 
-      (
-        m.body.toLowerCase().includes('available') ||
-        m.body.toLowerCase().includes('got that spot') ||
-        m.body.toLowerCase().includes('have that spot')
-      )
-    );
-
-    // Extract time and date from last availability message
-    let previousTime: string | undefined, previousDate: string | undefined;
-    if (lastAvailabilityMessage) {
-      const timeMatch = lastAvailabilityMessage.body.match(/(\d{1,2})(?::\d{2})?\s*(?:am|pm)/i);
-      previousTime = timeMatch ? timeMatch[0].toLowerCase() : undefined;
-      
-      if (lastAvailabilityMessage.body.toLowerCase().includes('tomorrow')) {
-        previousDate = 'tomorrow';
-      } else if (lastAvailabilityMessage.body.toLowerCase().includes('today')) {
-        previousDate = 'today';
-      } else {
-        // Try to extract day name
-        const dayMatch = lastAvailabilityMessage.body.match(/(?:on\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)/i);
-        previousDate = dayMatch ? dayMatch[1] : undefined;
-      }
-    }
-
-    // Check if this is a booking confirmation
-    const confirmationPhrases = ['book', 'schedule', 'confirm', 'yes', 'yea', 'yeah', 'yup', 'sure'];
-    const isConfirming = (
-      // Has confirmation phrase
-      confirmationPhrases.some(phrase => prompt.toLowerCase().includes(phrase)) ||
-      // Or is asking to be booked "at that time"
-      prompt.toLowerCase().includes('at that time')
-    ) && lastAvailabilityMessage !== undefined;
-
-    // Detect requested service
-    const serviceMatch = prompt.toLowerCase().match(/(?:for|want|book)\s+(?:a\s+)?([a-z\s]+(?:wash|service|appointment))/);
-    const requestedService = serviceMatch ? serviceMatch[1].trim() : undefined;
-
-    console.log('Booking confirmation analysis:', {
-      isConfirming,
-      requestedService,
-      previousTime,
-      previousDate,
-      lastAvailabilityMessage: lastAvailabilityMessage?.body
-    });
-
-    return {
-      isConfirming,
-      requestedService,
-      previousTime,
-      previousDate
-    };
-  }
 
   async generateResponse(prompt: string, context: MessageContext): Promise<AIResponse> {
     try {
@@ -1161,38 +1092,8 @@ ${knowledge.customInstructions || ''}
     }
   }
 
-  private isTooSimilar(newResponse: string, lastResponse: string): boolean {
-    // Skip similarity check for scheduling responses
-    if (newResponse.toLowerCase().includes('appointment') || 
-        lastResponse.toLowerCase().includes('appointment') ||
-        newResponse.toLowerCase().includes('book') ||
-        lastResponse.toLowerCase().includes('book') ||
-        newResponse.toLowerCase().includes('schedule') ||
-        lastResponse.toLowerCase().includes('schedule')) {
-      return false;
-    }
 
-    const similarity = this.calculateSimilarity(this.clean(newResponse), this.clean(lastResponse));
-    return similarity > 0.6;
-  }
 
-  private calculateSimilarity(str1: string, str2: string): number {
-    const words1 = new Set(str1.split(' '));
-    const words2 = new Set(str2.split(' '));
-    const intersection = new Set([...words1].filter(x => words2.has(x)));
-    const union = new Set([...words1, ...words2]);
-    return intersection.size / union.size;
-  }
-
-  private clean(text: string): string {
-    return text
-      .toLowerCase()
-      .replace(/hey there|how about you|looking forward|wrapping up|just|here at|good|thanks|doing|working|chillin|nm|hbu|whats up|how's it going/g, '')
-      .replace(/[^\w\s]/g, '')
-      .replace(/\s+/g, ' ')
-      .replace(/\d+/g, '')
-      .trim();
-  }
 
   async logInteraction(userId: string, prompt: string, response: string) {
     try {
@@ -1267,119 +1168,6 @@ ${knowledge.customInstructions || ''}
     // And external timezone services should be used for accurate conversions
   }
 
-  private extractNextToolAction(
-    toolName: string,
-    toolParams: CheckAvailabilityParams & CreateMeetingParams & CancelMeetingParams & EditMeetingParams & GetClientMeetingsParams & GetMeetingTypesParams & CreateClientParams,
-    toolResult: any,
-    prompt: string
-  ): NextToolAction | null {
-    console.log('Extracting next tool action after:', toolName);
-    
-    // Parse tool result
-    let parsedResult: any = null;
-    try {
-      if (toolResult.content && toolResult.content[0] && toolResult.content[0].text) {
-        parsedResult = JSON.parse(toolResult.content[0].text);
-      }
-    } catch (e) {
-      console.error('Error parsing tool result:', e);
-      return null;
-    }
-
-    // After getting client meetings, check if we need to modify an appointment or check availability
-    if (toolName === 'getClientMeetings') {
-      console.log('Client meetings retrieved, checking for booking/rescheduling intent');
-      
-      // Filter out past meetings - only focus on current and future meetings
-      const now = new Date();
-      const currentDateTime = now.toISOString();
-      console.log(`Current date/time: ${currentDateTime} - filtering out past meetings`);
-      
-      // Extract date and time information from prompt
-      const timeMatch = prompt.match(/(\d{1,2})(:\d{2})?\s*(am|pm)/i);
-      const dateMatch = prompt.match(/\b(tomorrow|today|next week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i);
-      
-      if (timeMatch || dateMatch) {
-        console.log('Detected time/date in prompt, proceeding to check availability');
-        
-        // NOTE: AI will handle the following in response to our instructions:
-        // 1. Converting the client's requested local time to UTC
-        // 2. Accounting for Daylight Saving Time based on the date
-        // 3. Providing the properly formatted ISO datetime string
-        // 4. Ignoring past meetings when making decisions
-        
-        return {
-          tool: "checkAvailability",
-          parameters: {
-            companyId: toolParams.companyId,
-            // AI will determine the correct UTC time based on instructions
-            meetingTime: "", // Will be filled by AI based on proper timezone conversion
-            duration: 60
-          }
-        };
-      }
-    }
-
-    // If the tool was successful, determine next action based on context
-    if (!toolResult.isError && parsedResult?.success) {
-      // After creating a client, check if availability should be verified
-      if (toolName === 'createClient' && parsedResult.client && parsedResult.client.id) {
-        console.log('Client created successfully, checking for booking intent');
-        
-        // Extract duration from prompt if possible (default to 60 min)
-        let duration = 60;
-        const durationMatch = prompt.match(/(\d+)\s*(min|hour|hr)/i);
-        if (durationMatch) {
-          const value = parseInt(durationMatch[1], 10);
-          const unit = durationMatch[2].toLowerCase();
-          duration = unit.startsWith('h') ? value * 60 : value;
-        }
-
-        // Extract time from the prompt if possible
-        const timeMatch = prompt.match(/(\d{1,2})(:\d{2})?\s*(am|pm)/i);
-        let meetingTime = '';
-        if (timeMatch) {
-          meetingTime = timeMatch[0];
-        }
-
-        console.log('Auto-proceeding to booking flow after client creation');
-        return {
-          tool: "checkAvailability",
-          parameters: {
-            clientId: parsedResult.client.id,
-            time: meetingTime || "tomorrow morning",
-            duration: duration
-          }
-        };
-      }
-      
-      // After checking availability, determine if booking should be created
-      else if (toolName === 'checkAvailability' && parsedResult.available) {
-        console.log('Time is available, checking if we should proceed to booking');
-        
-        // Check if client confirmed booking
-        const bookingConfirmationRegex = /yes|yeah|yep|sure|book|confirm|sounds good|that works/i;
-        if (bookingConfirmationRegex.test(prompt)) {
-          console.log('Client confirmed booking, proceeding to createMeeting');
-          
-          return {
-            tool: "createMeeting",
-            parameters: {
-              companyId: toolParams.companyId,
-              clientId: toolParams.clientId, 
-              meetingTypeId: parsedResult.suggestedType?.id || '',
-              meetingTime: toolParams.meetingTime,
-              title: parsedResult.suggestedType?.name || 'Appointment',
-              duration: toolParams.duration
-            }
-          };
-        }
-      }
-    }
-    
-    // Return null if no next action is determined
-    return null;
-  }
 
   private createToolFeedbackPrompt(
     toolResult: any, 
@@ -1475,7 +1263,7 @@ TIMEZONE CONVERSION EXAMPLE:
 - "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()})
 - "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()})
 - When a client mentions a time (e.g., "2pm tomorrow"), you MUST convert it to UTC before passing to any tool
-- For timezone conversion, ALWAYS use the client's location: ${company?.city || 'their location'}, ${company?.country || 'their country'}
+- For timezone conversion, ALWAYS use the client's location: ${company?.city}, ${company?.country}
 - Current date RIGHT NOW is: ${currentDate.toISOString()}
 - When dealing with time-related requests:
   1. Extract the date and time from client's message
@@ -1532,9 +1320,9 @@ FOLLOW-UP MESSAGE HANDLING:
 - If the client asks about "my appointment", they mean FUTURE appointments only
 
 ⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
-- ALWAYS convert times based on client location: ${company?.city || 'Calgary'}, ${company?.country || 'Canada'}
+- ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
 - When receiving time from client: Convert FROM local time TO UTC for internal use
-- When responding to client: Convert FROM UTC TO local time in ${company?.city || 'the client location'}
+- When responding to client: Convert FROM UTC TO local time in ${company?.city} , ${company?.country}
 - EVERY TIME you mention a time to the client, make sure it's in their local timezone
 - Include timezone abbreviation (like MDT, MST) when mentioning times to the client
 - DO NOT use UTC when talking to clients
@@ -2193,9 +1981,9 @@ You should proceed with booking the appointment or responding directly to the cl
 - If the client asks about "my appointment", they mean FUTURE appointments only
 
 ⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
-- ALWAYS convert times based on client location: ${company?.city || 'Calgary'}, ${company?.country || 'Canada'}
+- ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
 - When receiving time from client: Convert FROM local time TO UTC for internal use
-- When responding to client: Convert FROM UTC TO local time in ${company?.city || 'the client location'}
+- When responding to client: Convert FROM UTC TO local time in ${company?.city}
 - EVERY TIME you mention a time to the client, make sure it's in their local timezone
 - Include timezone abbreviation (like MDT, MST) when mentioning times to the client
 - DO NOT use UTC when talking to clients

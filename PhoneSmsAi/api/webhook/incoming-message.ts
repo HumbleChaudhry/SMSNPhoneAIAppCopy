@@ -305,7 +305,7 @@ async function generateAIResponseForMessage(
   // Build the context with the properly defined clientId
   const context = {
     clientId,  // This will now be properly defined
-    clientName: clientData.name || 'Customer',
+    clientName: clientData.name,
     companyId: company.id,
     fromNumber: fromNumber,
     toNumber: toNumber,
