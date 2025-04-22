@@ -605,10 +605,6 @@ export default function OnboardingFlow({
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
       >
-        <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut}>
-          <Icon name="logout" size={20} color="#8F0B0B" />
-          <Text style={styles.signOutText}>Sign Out</Text>
-        </TouchableOpacity>
         {renderCurrentStep()}
       </ScrollView>
     </KeyboardAvoidingView>

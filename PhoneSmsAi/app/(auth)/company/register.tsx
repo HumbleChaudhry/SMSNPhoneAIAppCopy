@@ -1,17 +1,28 @@
 import React, { useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, TouchableOpacity } from 'react-native';
 import { Text, IconButton } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useAuth } from '../../../contexts/AuthContext';
 import { selectCompany } from '../../../src/utils/companyUtils';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import OnboardingFlow from '../../components/OnboardingFlow';
+import Icon from 'react-native-vector-icons/MaterialIcons';
+import { supabase } from '../../../lib/supabase';
 
 export default function CompanyRegistration() {
   const { user } = useAuth();
   const { createCompany } = useCompanyStore();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  const handleSignOut = async () => {
+    try {
+      await supabase.auth.signOut();
+      router.replace('/(auth)/login');
+    } catch (error) {
+      console.error('Error signing out:', error);
+    }
+  };
 
   const handleOnboardingComplete = async (formData: Record<string, string>) => {
     if (!user) {
@@ -62,7 +73,10 @@ export default function CompanyRegistration() {
       <View style={styles.header}>
         <IconButton icon="arrow-left" onPress={() => router.back()} size={24} />
         <Text style={styles.headerTitle}>Create your company</Text>
-        <View style={{ width: 40 }} />
+        <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut}>
+          <Icon name="logout" size={20} color="#8F0B0B" />
+          <Text style={styles.signOutText}>Sign Out</Text>
+        </TouchableOpacity>
       </View>
 
       {error ? (
@@ -105,5 +119,15 @@ const styles = StyleSheet.create({
   },
   errorText: {
     color: '#d32f2f',
+  },
+  signOutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 8,
+  },
+  signOutText: {
+    marginLeft: 5,
+    color: '#8F0B0B',
+    fontWeight: '500',
   },
 });

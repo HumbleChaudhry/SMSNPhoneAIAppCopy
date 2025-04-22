@@ -20,7 +20,7 @@ export default function Index() {
   }, [user, companyLoading, fetchedCompanies]);
 
   // Show loading indicator while initializing
-  if (loading || (companyLoading && !fetchedCompanies)) {
+  if (loading || (user && !fetchedCompanies)) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
         <ActivityIndicator size="large" color="#8F0B0B" />
@@ -29,20 +29,12 @@ export default function Index() {
   }
 
   // Determine where to redirect based on authentication and company state
-  let redirectTo = '/(auth)';
-
-  if (user) {
-    if (company) {
-      // User has selected a company, go to dashboard
-      redirectTo = '/(app)/dashboard';
-    } else if (companies.length > 0) {
-      // User has companies but hasn't selected one, go to company selection
-      redirectTo = '/(auth)/company/select';
-    } else {
-      // User has no companies, go directly to register company page
-      redirectTo = '/(auth)/company/register';
-    }
+  if (!user) {
+    return <Redirect href="/(auth)" />;
   }
 
-  return <Redirect href={redirectTo} />;
+  if (company) {
+    // User has selected a company, go to dashboard
+    return <Redirect href="/(app)/dashboard" />;
+  }
 }
