@@ -23,6 +23,7 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import * as WebBrowser from 'expo-web-browser';
+import { supabase } from '../../lib/supabase';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -40,6 +41,9 @@ export default function RegisterScreen() {
     email: '',
     password: '',
     confirmPassword: '',
+    firstName: '',
+    lastName: '',
+    phone: '',
   });
 
   // Animation values
@@ -135,6 +139,60 @@ export default function RegisterScreen() {
     }
   };
 
+  const handleRegister = async () => {
+    try {
+      setLoading(true);
+
+      if (!validateForm()) {
+        setLoading(false);
+        return;
+      }
+
+      // Create new account with email and password
+      const { error } = await supabase.auth.signUp({
+        email: formData.email,
+        password: formData.password,
+        options: {
+          data: {
+            first_name: formData.firstName,
+            last_name: formData.lastName,
+            phone: formData.phone || undefined,
+          },
+        },
+      });
+
+      if (error) throw error;
+
+      // Check if this user was invited to a company
+      const { data: invitations, error: invitationError } = await supabase
+        .from('company_invitations')
+        .select('company_id, role')
+        .eq('email', formData.email)
+        .eq('status', 'pending')
+        .limit(1);
+
+      if (invitationError) {
+        console.warn('Error checking for invitations:', invitationError);
+      }
+
+      if (invitations && invitations.length > 0) {
+        // If user was invited, route them to the company selection screen
+        router.replace('/company-select');
+      } else {
+        // If this is a brand new user with no company, send them to onboarding
+        router.replace('/onboarding');
+      }
+    } catch (err) {
+      if (err instanceof Error) {
+        setError(err.message);
+      } else {
+        setError('An unexpected error occurred');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleSubmit = async () => {
     setError(null);
 
@@ -163,36 +221,16 @@ export default function RegisterScreen() {
       return;
     }
 
-    setLoading(true);
-    try {
-      const { error: signUpError } = await signUp(
-        formData.email,
-        formData.password
-      );
-      if (signUpError) {
-        switch (signUpError.message) {
-          case 'User already registered':
-            setError('This email is already registered');
-            break;
-          default:
-            setError(signUpError.message);
-        }
-      } else {
-        setError('Please check your email to verify your account');
-      }
-    } catch (err: unknown) {
-      if (err instanceof Error) {
-        setError(err.message);
-      } else {
-        setError('An unexpected error occurred');
-      }
-    } finally {
-      setLoading(false);
-    }
+    handleRegister();
   };
 
   const handleDismissKeyboard = () => {
     Keyboard.dismiss();
+  };
+
+  const validateForm = () => {
+    // Implement form validation logic here
+    return true; // Placeholder return, actual implementation needed
   };
 
   return (
@@ -200,12 +238,13 @@ export default function RegisterScreen() {
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={{ flex: 1 }}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}>
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
+      >
         <TouchableWithoutFeedback onPress={handleDismissKeyboard}>
-          <ScrollView 
+          <ScrollView
             contentContainerStyle={styles.contentContainer}
-            keyboardShouldPersistTaps="handled">
-            
+            keyboardShouldPersistTaps="handled"
+          >
             <View style={styles.logoContainer}>
               <MessageSquareText size={48} color="#8F0B0B" />
               <Text style={styles.logoText}>
@@ -214,7 +253,10 @@ export default function RegisterScreen() {
             </View>
 
             <View style={styles.headerContainer}>
-              <TouchableOpacity style={styles.backButton} onPress={handleGoBack}>
+              <TouchableOpacity
+                style={styles.backButton}
+                onPress={handleGoBack}
+              >
                 <ChevronLeft color="#333" size={24} />
               </TouchableOpacity>
               <Text style={styles.headerTitle}>Sign up for ClientComm</Text>
@@ -229,7 +271,9 @@ export default function RegisterScreen() {
               <TextInput
                 label="Preferred name (optional)"
                 value={formData.name}
-                onChangeText={(text) => setFormData({ ...formData, name: text })}
+                onChangeText={(text) =>
+                  setFormData({ ...formData, name: text })
+                }
                 autoCapitalize="words"
                 style={styles.input}
               />
@@ -237,7 +281,9 @@ export default function RegisterScreen() {
               <TextInput
                 label="Email"
                 value={formData.email}
-                onChangeText={(text) => setFormData({ ...formData, email: text })}
+                onChangeText={(text) =>
+                  setFormData({ ...formData, email: text })
+                }
                 autoCapitalize="none"
                 keyboardType="email-address"
                 style={styles.input}
@@ -267,9 +313,9 @@ export default function RegisterScreen() {
                 <Text style={styles.termsText}>
                   By signing up, you agree to ClientComm's{' '}
                   <Text style={styles.termsLink}>Terms of Use</Text> and{' '}
-                  <Text style={styles.termsLink}>Privacy Policy</Text>. By providing
-                  your email, you consent to receive communications from ClientComm.
-                  You can opt-out anytime.
+                  <Text style={styles.termsLink}>Privacy Policy</Text>. By
+                  providing your email, you consent to receive communications
+                  from ClientComm. You can opt-out anytime.
                 </Text>
               </View>
 

@@ -1,4 +1,5 @@
 import { EXPO_PUBLIC_API_URL } from '@env';
+import { supabase } from '../../lib/supabase';
 
 const API_URL = EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app';
 
@@ -60,25 +61,24 @@ export const sendSMS = async (to: string, body: string) => {
 
     let data;
     const contentType = response.headers.get('content-type');
+    
     if (contentType && contentType.includes('application/json')) {
       data = await response.json();
     } else {
       const text = await response.text();
-      console.warn('Non-JSON response:', text);
-      throw new Error('Invalid response format from server');
+      data = { text };
     }
-
-    console.log('FULL API RESPONSE:', data);
-
+    
     return {
-      success: data.success,
-      messageId: data.messageId,
-      sentBody: body,
-      status: data.status
+      success: true,
+      ...data
     };
   } catch (error) {
-    console.error('Error sending SMS:', error);
-    throw error;
+    console.error('Failed to send SMS:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error sending SMS'
+    };
   }
 };
 
@@ -107,5 +107,75 @@ export const testTwilioSetup = async (): Promise<boolean> => {
   } catch (error) {
     console.error('Twilio setup test failed:', error);
     throw error;
+  }
+};
+
+// Purchase and assign a Twilio number to a company
+export const purchaseTwilioNumber = async (
+  companyId: string, 
+  areaCode?: string,
+  countryCode: string = '1'
+): Promise<{
+  success: boolean;
+  phoneNumber?: string;
+  error?: string;
+}> => {
+  try {
+    // Get current user to validate
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      throw new Error('User not authenticated');
+    }
+
+    console.log('Purchasing Twilio number for company:', companyId);
+    
+    const response = await fetch(`${API_URL}/api/twilio/purchase-number`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        companyId,
+        userId: user.id,
+        areaCode,
+        countryCode
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      let errorMessage;
+      
+      try {
+        const errorJson = JSON.parse(errorText);
+        errorMessage = errorJson.error || errorJson.message || errorText;
+      } catch {
+        errorMessage = errorText;
+      }
+      
+      console.error('API Error Response for number purchase:', {
+        status: response.status,
+        statusText: response.statusText,
+        error: errorMessage
+      });
+      
+      return {
+        success: false,
+        error: errorMessage
+      };
+    }
+
+    const data = await response.json();
+    return {
+      success: true,
+      phoneNumber: data.phoneNumber
+    };
+  } catch (error) {
+    console.error('Failed to purchase Twilio number:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error purchasing number'
+    };
   }
 }; 

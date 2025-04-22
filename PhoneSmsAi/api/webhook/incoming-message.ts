@@ -116,25 +116,48 @@ async function getActiveCompanies() {
   }
 }
 
-// Helper function to find a company by phone number, bypassing RLS
-async function findCompanyByPhone(phoneNumber: string) {
+// Find company by Twilio phone number
+const findCompanyByPhone = async (twilioNumber: string): Promise<any> => {
+  console.log('Looking up company by Twilio phone number:', twilioNumber);
+  
   try {
-    console.log('Attempting to find company by phone number using security definer function...');
-    const { data, error } = await supabase
-      .rpc('find_company_by_phone', { phone_number_param: phoneNumber })
+    // First try to find a company with this specific Twilio number
+    const { data: company, error } = await supabase
+      .from('companies')
+      .select('id, name')
+      .eq('twilio_phone_number', twilioNumber)
+      .eq('status', 'active')
       .single();
     
-    if (error) {
-      console.error('Error finding company by phone with security definer function:', error);
-      return null;
+    if (company) {
+      console.log(`Found company for Twilio number ${twilioNumber}:`, company.name);
+      return company;
     }
     
-    return data as { id: string, name: string, status: string };
-  } catch (error) {
-    console.error('Error in findCompanyByPhone function:', error);
+    // If no company is found, use the default handling - falling back to environment variable
+    if (twilioNumber === process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER) {
+      // If this is the default number, get any active company
+      console.log('Using default Twilio number, getting first active company');
+      
+      const { data: activeCompanies } = await supabase
+        .from('companies')
+        .select('id, name')
+        .eq('status', 'active')
+        .limit(1);
+      
+      if (activeCompanies && activeCompanies.length > 0) {
+        console.log('Found active company:', activeCompanies[0].name);
+        return activeCompanies[0];
+      }
+    }
+    
+    console.log('No company found for Twilio number:', twilioNumber);
+    return null;
+  } catch (err) {
+    console.error('Error finding company by phone:', err);
     return null;
   }
-}
+};
 
 function analyzeClientTone(messages: string): 'professional' | 'friendly' | 'casual' {
   const casualMarkers = /hey|yo|sup|yeah|nah|gonna|cuh|bro|man|whip|gon|let's|!+/i;

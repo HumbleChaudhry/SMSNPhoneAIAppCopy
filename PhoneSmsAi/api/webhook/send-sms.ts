@@ -25,8 +25,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Missing required parameters' });
     }
 
-    // Use the from number provided or fall back to the default
-    const fromNumber = from || process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER;
+    // Use the from number provided, or get company's Twilio number, or fall back to the default
+    let fromNumber = from;
+    
+    // If companyId is provided and no from number, get the company's Twilio number
+    if (!fromNumber && companyId) {
+      try {
+        const { data: company } = await supabase
+          .from('companies')
+          .select('twilio_phone_number')
+          .eq('id', companyId)
+          .single();
+          
+        if (company?.twilio_phone_number) {
+          fromNumber = company.twilio_phone_number;
+        }
+      } catch (error) {
+        console.warn('Error getting company phone number:', error);
+        // Continue with default number if there's an error
+      }
+    }
+    
+    // Fall back to default if still no from number
+    if (!fromNumber) {
+      fromNumber = process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER;
+    }
 
     // Initialize the Twilio client
     const twilioClient = twilio(
@@ -60,18 +83,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
     }
 
-    // Return success response
-    return res.status(200).json({ 
-      success: true, 
-      sid: twilioResponse.sid,
+    // Return success with Twilio response data
+    return res.status(200).json({
+      success: true,
+      messageId: twilioResponse.sid,
       status: twilioResponse.status,
-      body: twilioResponse.body
+      from: fromNumber,
+      to,
+      body: messageBody
     });
-  } catch (error: any) {
-    console.error('SMS Sending Error:', error);
-    return res.status(500).json({ 
-      error: error.message || 'Failed to send SMS',
-      code: error.code
+  } catch (error) {
+    console.error('Error sending SMS:', error);
+    return res.status(500).json({
+      error: 'Failed to send SMS',
+      details: error instanceof Error ? error.message : 'Unknown error'
     });
   }
 } 

@@ -1,5 +1,7 @@
 import { EmbeddingService } from './embeddings';
 import { supabase } from '../../lib/supabase';
+import { Company } from '../stores/CompanyStore';
+
 export class CompanyService {
   private embeddingService: EmbeddingService;
 
@@ -46,4 +48,71 @@ export class CompanyService {
     
     return chunks;
   }
-} 
+}
+
+/**
+ * Safely creates a company using the secure RPC function
+ * This prevents the duplicate key errors that can occur when creating a company
+ */
+export const safeCreateCompany = async (data: Partial<Company>): Promise<Company | null> => {
+  try {
+    // Call the secure RPC function that handles company creation with membership
+    const { data: companyId, error } = await supabase.rpc('create_company_with_membership', {
+      p_name: data.name,
+      p_status: data.status || 'active',
+      p_metrics: data.metrics || { clientCount: 0, messageCount: 0, generatorCount: 0 },
+      p_settings: data.settings || {},
+      p_phone: data.phone,
+      p_address: data.address,
+      p_business_hours: data.business_hours
+    });
+
+    if (error) throw error;
+
+    // If successful, fetch the newly created company
+    const { data: company, error: fetchError } = await supabase
+      .from('companies')
+      .select('*')
+      .eq('id', companyId)
+      .single();
+
+    if (fetchError) throw fetchError;
+
+    return company;
+  } catch (error: any) {
+    console.error('Error safely creating company:', error);
+    throw error;
+  }
+};
+
+/**
+ * Safe function to ensure a user is a member of a company
+ */
+export const ensureCompanyMembership = async (
+  companyId: string,
+  userId?: string,
+  role: 'owner' | 'admin' | 'member' = 'owner'
+): Promise<boolean> => {
+  try {
+    // If no userId provided, use current authenticated user
+    const user = userId || (await supabase.auth.getUser()).data.user?.id;
+    
+    if (!user) {
+      throw new Error('No user ID provided and not authenticated');
+    }
+
+    // Call the RPC function that safely creates a membership without duplicate errors
+    const { data, error } = await supabase.rpc('safe_create_company_membership', {
+      p_company_id: companyId,
+      p_user_id: user,
+      p_role: role
+    });
+
+    if (error) throw error;
+    
+    return !!data; // Return true if successful
+  } catch (error: any) {
+    console.error('Error ensuring company membership:', error);
+    return false;
+  }
+}; 

@@ -7,48 +7,36 @@ import { useGeneratorStore } from '../stores/GeneratorStore';
 import { supabase } from '../../lib/supabase';
 import { ToastAndroid, Platform, Alert } from 'react-native';
 
-export const selectCompany = async (companyId: string, router: any) => {
+/**
+ * Selects a company and stores it in the store and AsyncStorage
+ */
+export const selectCompany = async (companyId: string) => {
   try {
-    // Use companyLoading instead of loading
-    useCompanyStore.setState({ companyLoading: true });
+    console.log('Setting company:', companyId);
     
-    // Get company data
+    // Get company data from Supabase
     const { data: company, error } = await supabase
       .from('companies')
       .select('*')
       .eq('id', companyId)
       .single();
-      
-    if (error) throw error;
     
-    // Set company in store
-    useCompanyStore.setState({ 
-      company, 
-      lastUpdated: Date.now() 
-    });
+    if (error) {
+      console.error('Error fetching company:', error);
+      throw error;
+    }
     
-    // Navigate to the dashboard tab which is set as initialRouteName
-    router.replace('/(app)/dashboard');
+    if (!company) {
+      console.error('Company not found:', companyId);
+      throw new Error('Company not found');
+    }
     
-    // Refresh data in the background after navigation
-    setTimeout(() => {
-      useClientStore.getState().fetchClients();
-      useMessageStore.getState().fetchMessages();
-      
-      // Clear loading after data is fetched
-      setTimeout(() => {
-        useCompanyStore.setState({ companyLoading: false });
-      }, 500);
-    }, 300);
+    // Set the company in the store
+    await useCompanyStore.getState().setCompany(company);
+    
+    return true;
   } catch (error) {
     console.error('Error selecting company:', error);
-    useCompanyStore.setState({ companyLoading: false });
-    
-    // Show error message
-    if (Platform.OS === 'android') {
-      ToastAndroid.show('Failed to select company', ToastAndroid.SHORT);
-    } else {
-      Alert.alert('Error', 'Failed to select company');
-    }
+    return false;
   }
 }; 

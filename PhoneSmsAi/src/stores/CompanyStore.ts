@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useMeetingsStore } from './MeetingsStore';
 import { addMonths } from 'date-fns';
+import { safeCreateCompany, ensureCompanyMembership } from '../services/company.service';
 
 interface CompanyMetrics {
   clientCount: number;
@@ -49,7 +50,7 @@ interface CompanyState {
   fetchCompanies: () => Promise<void>;
   loadCompanyOrder: () => Promise<void>;
   archiveCompany: (id: string, reason: string) => Promise<void>;
-  createCompany: (data: Partial<Company>) => Promise<void>;
+  createCompany: (data: Partial<Company>) => Promise<any>;
   updateCompany: (id: string, data: Partial<Company>) => Promise<void>;
   refreshMetrics: (companyId: string) => Promise<void>;
   updateMetrics: (metrics: CompanyMetrics) => void;
@@ -190,42 +191,17 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
   createCompany: async (data) => {
     set({ loading: true, error: null });
     try {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('No user found');
-
-      // Create company with proper structure
-      const { data: company, error: companyError } = await supabase
-        .from('companies')
-        .insert([{
-          ...data,
-          owner_id: user.id,
-          status: 'active',
-          metrics: {
-            clientCount: 0,
-            messageCount: 0,
-            generatorCount: 0,
-          },
-          settings: {},
-        }])
-        .select()
-        .single();
-
-      if (companyError) throw companyError;
-
-      // Add user as company owner in company_members table
-      const { error: memberError } = await supabase
-        .from('company_members')
-        .insert({
-          company_id: company.id,
-          user_id: user.id,
-          role: 'owner',
-        });
-
-      if (memberError) throw memberError;
-
-      // Refresh the companies list
+      // Use the safer company creation method that handles duplicate memberships
+      const company = await safeCreateCompany(data);
+      
+      if (!company) {
+        throw new Error('Failed to create company');
+      }
+      
+      // Refresh companies list
       await get().fetchCompanies();
       
+      set({ loading: false });
       return company;
     } catch (error) {
       console.error('Company creation error:', error);

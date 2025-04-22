@@ -290,6 +290,8 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       
       // Determine if this is a phone number
       const isPhoneNumber = clientId.startsWith('+');
+      
+      // Get company's Twilio phone number
       const company = useCompanyStore.getState().company;
       const fromNumber = company?.twilio_phone_number;
       
@@ -319,106 +321,69 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
 
       let responseData;
       
-      if (isPhoneNumber) {
-        // For unknown numbers, we need to handle both message and activity creation
-        
-        // 1. First send message via API
-        const apiUrl = `${process.env.EXPO_PUBLIC_API_URL}/api/webhook/send-sms`;
-        const response = await fetch(apiUrl, {
+      if (isPhoneNumber || clientPhone) {
+        // Send SMS via the API
+        const response = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/webhook/send-sms`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+          },
           body: JSON.stringify({
+            to: isPhoneNumber ? clientId : clientPhone,
+            from: fromNumber, // Use company's Twilio number
             body: content,
-            to: clientId,
-            from: fromNumber,
-            companyId: companyId,
-            apiKey: process.env.EXPO_PUBLIC_SMS_API_KEY || 'default-key'
-          })
+            clientId: isPhoneNumber ? null : clientId,
+            companyId,
+            apiKey: process.env.EXPO_PUBLIC_TWILIO_API_KEY || 'default-key',
+          }),
         });
-        
+
         if (!response.ok) {
-          throw new Error(`API failed: ${await response.text()}`);
+          const errorText = await response.text();
+          throw new Error(`API error: ${response.status} ${errorText}`);
         }
-        
-        // 2. Insert message directly
-        const { data: msgData, error: msgError } = await supabase
-          .from('messages')
-          .insert({
-            body: content,
-            company_id: companyId,
-            client_id: null, // null for unknown numbers
-            from_number: fromNumber,
-            to_number: clientId,
-            direction: 'outbound',
-            status: 'delivered'
-          })
-          .select()
-          .single();
-        
-        if (msgError) throw new Error(`Failed to save message: ${msgError.message}`);
-        
-        // 3. Insert activity manually - based on the schema from the screenshot
-        // Only include columns that actually exist in the table
-        const { error: actError } = await supabase
-          .from('activities')
-          .insert({
-            company_id: companyId,
-            activity_type: 'message',
-            title: `Message sent to ${clientId}`,
-            description: content.substring(0, 100),
-            reference_id: msgData.id,
-            reference_type: 'message'
-          });
-        
-        if (actError) {
-          console.error('Failed to create activity:', actError);
-          // Continue even if activity creation fails
-        }
-        
-        responseData = msgData;
+
+        responseData = await response.json();
+
+        // Update optimistic message in state with actual message ID
+        set(state => ({
+          messages: state.messages.map(m => 
+            m.id === tempId
+              ? {
+                  ...m, 
+                  status: 'sent',
+                  message_id: responseData?.messageId || null
+                }
+              : m
+          ),
+        }));
       } else {
-        // For regular clients, use the standard API which triggers normal activity creation
-        const apiUrl = `${process.env.EXPO_PUBLIC_API_URL}/api/messages`;
-        
-        const response = await fetch(apiUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ 
-            body: content,
-            client_id: clientId,
-            company_id: companyId
-          })
-        });
-
-        if (!response.ok) {
-          throw new Error(`Failed to send message: ${await response.text()}`);
-        }
-
-        const responseText = await response.text();
-        try {
-          responseData = JSON.parse(responseText);
-        } catch (e) {
-          console.error('Error parsing response:', responseText);
-          throw new Error('Invalid response format');
-        }
+        // This is a client without a phone number
+        set(state => ({
+          messages: state.messages.map(m => 
+            m.id === tempId
+              ? { ...m, status: 'error', error: 'No phone number available' }
+              : m
+          ),
+        }));
+        throw new Error('No phone number available for this client');
       }
-      
-      // Update UI with response
-      set(state => ({
-        messages: state.messages.map(msg => 
-          msg.id === tempId ? { ...responseData, status: 'delivered' } : msg
-        )
-      }));
-      
+
       return responseData;
     } catch (error) {
-      console.error('Error in sendMessage:', error);
+      console.error('Error sending message:', error);
       
-      // Update failed message status
+      // Update the optimistic message with error status
       set(state => ({
-        messages: state.messages.map(msg => 
-          msg.id === tempId ? { ...msg, status: 'failed', error: error.message } : msg
-        )
+        messages: state.messages.map(m => 
+          m.id === tempId
+            ? { 
+                ...m, 
+                status: 'error',
+                error: error instanceof Error ? error.message : 'Failed to send message' 
+              }
+            : m
+        ),
       }));
       
       throw error;

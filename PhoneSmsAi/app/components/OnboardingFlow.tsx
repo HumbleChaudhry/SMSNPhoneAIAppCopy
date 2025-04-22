@@ -1,0 +1,722 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  View,
+  StyleSheet,
+  Animated,
+  Dimensions,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  TouchableOpacity,
+} from 'react-native';
+import {
+  Text,
+  Button,
+  TextInput,
+  ActivityIndicator,
+  Chip,
+  useTheme,
+} from 'react-native-paper';
+import { FontAwesome, MaterialCommunityIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
+import { purchaseTwilioNumber } from '../../src/services/twilio.service';
+import { useCompanyStore, Company } from '../../src/stores/CompanyStore';
+import { useAuth } from '../../contexts/AuthContext';
+import { CountryPicker } from 'react-native-country-codes-picker';
+import type { CountryItem } from 'react-native-country-codes-picker/types/Types';
+
+const { width } = Dimensions.get('window');
+
+type OnboardingStepData = {
+  id: string;
+  title: string;
+  subtitle?: string;
+  inputType:
+    | 'text'
+    | 'phone'
+    | 'address'
+    | 'email'
+    | 'select'
+    | 'country_code'
+    | 'none';
+  inputPlaceholder?: string;
+  inputKey: string;
+  options?: { label: string; value: string }[];
+  isRequired?: boolean;
+  validator?: (value: string) => boolean | string;
+};
+
+type OnboardingProps = {
+  onComplete: (data: Record<string, string>) => void;
+  initialData?: Record<string, string>;
+  showBackButton?: boolean;
+  steps?: OnboardingStepData[];
+};
+
+const defaultSteps: OnboardingStepData[] = [
+  {
+    id: 'welcome',
+    title: 'Welcome to Phone SMS AI',
+    subtitle: "Let's set up your business texting number",
+    inputType: 'none',
+    inputKey: 'none',
+  },
+  {
+    id: 'company_name',
+    title: "What's your company name?",
+    inputType: 'text',
+    inputPlaceholder: 'Enter company name',
+    inputKey: 'name',
+    isRequired: true,
+    validator: (value) => value.length >= 2 || 'Company name is too short',
+  },
+  {
+    id: 'company_phone',
+    title: "What's your company phone?",
+    subtitle: "This is your existing phone, not the one we'll set up",
+    inputType: 'phone',
+    inputPlaceholder: '(555) 123-4567',
+    inputKey: 'phone',
+  },
+  {
+    id: 'company_address',
+    title: "What's your business address?",
+    inputType: 'address',
+    inputPlaceholder: 'Enter your address',
+    inputKey: 'address',
+  },
+  {
+    id: 'country_code',
+    title: 'Choose your country',
+    subtitle: 'For your new texting number',
+    inputType: 'country_code',
+    inputKey: 'countryCode',
+    isRequired: true,
+  },
+  {
+    id: 'area_code',
+    title: 'Choose your area code',
+    subtitle: 'For your new texting number',
+    inputType: 'text',
+    inputPlaceholder: '415',
+    inputKey: 'areaCode',
+    isRequired: true,
+    validator: (value) =>
+      /^\d{3}$/.test(value) || 'Please enter a valid 3-digit area code',
+  },
+];
+
+export default function OnboardingFlow({
+  onComplete,
+  initialData = {},
+  showBackButton = true,
+  steps = defaultSteps,
+}: OnboardingProps) {
+  const theme = useTheme();
+  const { user } = useAuth();
+  const { createCompany } = useCompanyStore();
+  const [currentStep, setCurrentStep] = useState(0);
+  const [formData, setFormData] = useState<Record<string, string>>(initialData);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [validatingStep, setValidatingStep] = useState(false);
+  const [twilioStatus, setTwilioStatus] = useState<{
+    loading: boolean;
+    phoneNumber?: string;
+    error?: string;
+  }>({
+    loading: false,
+  });
+
+  // State for country picker
+  const [showCountryPicker, setShowCountryPicker] = useState(false);
+
+  const translateX = useRef(new Animated.Value(0)).current;
+  const opacity = useRef(new Animated.Value(1)).current;
+
+  // For text inputs that need to be referenced
+  const inputRef = useRef<any>(null);
+
+  // Focus input on step change if needed
+  useEffect(() => {
+    const currentStepData = steps[currentStep];
+    if (
+      ['text', 'phone', 'address', 'email'].includes(
+        currentStepData?.inputType
+      ) &&
+      inputRef.current
+    ) {
+      setTimeout(() => {
+        inputRef.current?.focus();
+      }, 400);
+    }
+  }, [currentStep]);
+
+  const moveToNextStep = async () => {
+    const currentStepData = steps[currentStep];
+
+    if (currentStepData.isRequired) {
+      const value = formData[currentStepData.inputKey] || '';
+
+      if (!value) {
+        setError('This field is required');
+        return;
+      }
+
+      if (currentStepData.validator) {
+        const validatorResult = currentStepData.validator(value);
+        if (typeof validatorResult === 'string') {
+          setError(validatorResult);
+          return;
+        } else if (validatorResult === false) {
+          setError('Please enter a valid value');
+          return;
+        }
+      }
+    }
+
+    // Check if we're at the final step
+    if (currentStep === steps.length - 1) {
+      setLoading(true);
+
+      try {
+        // If the user has provided an area code, try to purchase a Twilio number
+        if (formData.areaCode && !twilioStatus.phoneNumber) {
+          setTwilioStatus({ loading: true });
+
+          // Create the company first
+          const companyData = {
+            name: formData.name,
+            phone: formData.phone || undefined,
+            address: formData.address || undefined,
+            business_hours:
+              formData.businessHours || '9am-5pm Monday to Friday',
+          };
+
+          try {
+            // Create the company
+            const company = await createCompany(companyData);
+
+            if (company && company.id) {
+              // Purchase a Twilio number with country code
+              const {
+                success,
+                phoneNumber,
+                error: twilioError,
+              } = await purchaseTwilioNumber(
+                company.id,
+                formData.areaCode,
+                formData.countryCode || '1'
+              );
+
+              if (success && phoneNumber) {
+                setTwilioStatus({
+                  loading: false,
+                  phoneNumber,
+                });
+
+                // Add the purchased number to the form data
+                setFormData((prev) => ({
+                  ...prev,
+                  twilioPhoneNumber: phoneNumber,
+                  companyId: company.id,
+                }));
+
+                // Complete the onboarding
+                setTimeout(() => {
+                  onComplete({
+                    ...formData,
+                    twilioPhoneNumber: phoneNumber,
+                    companyId: company.id,
+                  });
+                }, 1000);
+              } else {
+                setTwilioStatus({
+                  loading: false,
+                  error: twilioError || 'Failed to purchase phone number',
+                });
+
+                // Still return the company data
+                onComplete({
+                  ...formData,
+                  companyId: company.id,
+                });
+              }
+            } else {
+              setError('Failed to create company');
+              setLoading(false);
+            }
+          } catch (err: any) {
+            console.error('Error in company creation step:', err);
+            // If this is a duplicate membership error, we can try to proceed anyway
+            if (
+              err.message &&
+              err.message.includes('company_members_company_id_user_id_key')
+            ) {
+              // Try to continue with Twilio number purchase if possible
+              setError(
+                'There was an issue with company membership, but we can continue.'
+              );
+              setLoading(false);
+            } else {
+              setError(
+                err instanceof Error
+                  ? err.message
+                  : 'An unexpected error occurred'
+              );
+              setLoading(false);
+            }
+          }
+        } else {
+          // No area code provided or already have a number, just complete
+          onComplete(formData);
+        }
+      } catch (err) {
+        console.error('Error in final onboarding step:', err);
+        setError(
+          err instanceof Error ? err.message : 'An unexpected error occurred'
+        );
+        setLoading(false);
+      }
+
+      return;
+    }
+
+    setValidatingStep(true);
+
+    // Animate out
+    Animated.parallel([
+      Animated.timing(translateX, {
+        toValue: -width,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+      Animated.timing(opacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      // Move to next step
+      setCurrentStep(currentStep + 1);
+
+      // Reset animation values
+      translateX.setValue(width);
+      opacity.setValue(0);
+
+      // Animate in
+      Animated.parallel([
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+      ]).start(() => {
+        setValidatingStep(false);
+      });
+    });
+  };
+
+  const moveToPreviousStep = () => {
+    if (currentStep === 0) return;
+
+    // Animate out
+    Animated.parallel([
+      Animated.timing(translateX, {
+        toValue: width,
+        duration: 300,
+        useNativeDriver: true,
+      }),
+      Animated.timing(opacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start(() => {
+      // Move to previous step
+      setCurrentStep(currentStep - 1);
+
+      // Reset animation values
+      translateX.setValue(-width);
+      opacity.setValue(0);
+
+      // Animate in
+      Animated.parallel([
+        Animated.timing(translateX, {
+          toValue: 0,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 300,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    });
+
+    // Clear any error from previous attempt
+    setError(null);
+  };
+
+  const handleInputChange = (text: string) => {
+    const currentStepData = steps[currentStep];
+    setFormData({
+      ...formData,
+      [currentStepData.inputKey]: text,
+    });
+
+    // Clear error when user types
+    if (error) setError(null);
+  };
+
+  const renderCurrentStep = () => {
+    const currentStepData = steps[currentStep];
+    const userValue = formData[currentStepData.inputKey] || '';
+
+    return (
+      <Animated.View
+        style={[
+          styles.stepContainer,
+          {
+            transform: [{ translateX }],
+            opacity,
+          },
+        ]}
+      >
+        <View style={styles.stepContent}>
+          <Text style={styles.stepTitle}>{currentStepData.title}</Text>
+
+          {currentStepData.subtitle && (
+            <Text style={styles.stepSubtitle}>{currentStepData.subtitle}</Text>
+          )}
+
+          {currentStepData.inputType === 'text' && (
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              mode="outlined"
+              placeholder={currentStepData.inputPlaceholder}
+              value={userValue}
+              onChangeText={handleInputChange}
+              autoCapitalize="words"
+              error={!!error}
+            />
+          )}
+
+          {currentStepData.inputType === 'phone' && (
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              mode="outlined"
+              placeholder={currentStepData.inputPlaceholder}
+              value={userValue}
+              onChangeText={handleInputChange}
+              keyboardType="phone-pad"
+              error={!!error}
+            />
+          )}
+
+          {currentStepData.inputType === 'address' && (
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              mode="outlined"
+              placeholder={currentStepData.inputPlaceholder}
+              value={userValue}
+              onChangeText={handleInputChange}
+              multiline
+              numberOfLines={3}
+              error={!!error}
+            />
+          )}
+
+          {currentStepData.inputType === 'email' && (
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              mode="outlined"
+              placeholder={currentStepData.inputPlaceholder}
+              value={userValue}
+              onChangeText={handleInputChange}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              error={!!error}
+            />
+          )}
+
+          {currentStepData.inputType === 'country_code' && (
+            <View style={styles.countryPickerContainer}>
+              <TouchableOpacity
+                style={styles.countryPickerButton}
+                onPress={() => setShowCountryPicker(true)}
+              >
+                <Text style={styles.countryPickerText}>
+                  {userValue
+                    ? `Selected: ${userValue}`
+                    : 'Tap to select country'}
+                </Text>
+              </TouchableOpacity>
+
+              <CountryPicker
+                show={showCountryPicker}
+                lang="en"
+                pickerButtonOnPress={(item: CountryItem) => {
+                  setFormData({
+                    ...formData,
+                    [currentStepData.inputKey]: item.dial_code.replace('+', ''),
+                    countryName: item.name.en,
+                  });
+                  setShowCountryPicker(false);
+                  if (error) setError(null);
+                }}
+                onBackdropPress={() => setShowCountryPicker(false)}
+                style={{
+                  modal: {
+                    height: 500,
+                    backgroundColor: 'white',
+                  },
+                  flag: {
+                    fontSize: 24,
+                  },
+                  countryName: {
+                    fontSize: 16,
+                  },
+                  dialCode: {
+                    fontSize: 16,
+                  },
+                }}
+              />
+            </View>
+          )}
+
+          {currentStepData.inputType === 'select' &&
+            currentStepData.options && (
+              <View style={styles.optionsContainer}>
+                {currentStepData.options.map((option) => (
+                  <TouchableOpacity
+                    key={option.value}
+                    style={[
+                      styles.optionItem,
+                      userValue === option.value && styles.optionItemSelected,
+                    ]}
+                    onPress={() => handleInputChange(option.value)}
+                  >
+                    <Text
+                      style={[
+                        styles.optionText,
+                        userValue === option.value && styles.optionTextSelected,
+                      ]}
+                    >
+                      {option.label}
+                    </Text>
+                    {userValue === option.value && (
+                      <FontAwesome name="check" size={16} color="#fff" />
+                    )}
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+
+          {currentStepData.id === 'area_code' && twilioStatus.phoneNumber && (
+            <View style={styles.successContainer}>
+              <MaterialCommunityIcons
+                name="check-circle"
+                size={24}
+                color="green"
+              />
+              <Text style={styles.successText}>
+                Phone number assigned: {twilioStatus.phoneNumber}
+              </Text>
+            </View>
+          )}
+
+          {error && <Text style={styles.errorText}>{error}</Text>}
+        </View>
+
+        <View style={styles.buttonContainer}>
+          {showBackButton && currentStep > 0 && (
+            <Button
+              mode="outlined"
+              onPress={moveToPreviousStep}
+              style={styles.backButton}
+              disabled={validatingStep || loading}
+            >
+              Back
+            </Button>
+          )}
+
+          <Button
+            mode="contained"
+            onPress={moveToNextStep}
+            style={styles.nextButton}
+            loading={validatingStep || loading || twilioStatus.loading}
+            disabled={validatingStep || loading || twilioStatus.loading}
+          >
+            {currentStep === steps.length - 1 ? 'Finish' : 'Next'}
+          </Button>
+        </View>
+      </Animated.View>
+    );
+  };
+
+  const renderProgressIndicator = () => {
+    return (
+      <View style={styles.progressContainer}>
+        {steps.map((_, index) => (
+          <View
+            key={index}
+            style={[
+              styles.progressDot,
+              index <= currentStep && styles.progressDotActive,
+            ]}
+          />
+        ))}
+      </View>
+    );
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
+    >
+      <View style={styles.progressIndicatorContainer}>
+        {renderProgressIndicator()}
+      </View>
+      {renderCurrentStep()}
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#fff',
+  },
+  progressIndicatorContainer: {
+    paddingVertical: 20,
+    alignItems: 'center',
+  },
+  progressContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    marginVertical: 12,
+  },
+  progressDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#ddd',
+    marginHorizontal: 4,
+  },
+  progressDotActive: {
+    backgroundColor: '#8f0b0b',
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  stepContainer: {
+    flex: 1,
+    width: '100%',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+  },
+  stepContent: {
+    alignItems: 'center',
+    marginTop: 20,
+  },
+  stepTitle: {
+    fontSize: 24,
+    fontWeight: 'bold',
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  stepSubtitle: {
+    fontSize: 16,
+    marginBottom: 24,
+    textAlign: 'center',
+    opacity: 0.7,
+  },
+  input: {
+    width: '100%',
+    marginTop: 12,
+  },
+  countryPickerContainer: {
+    width: '100%',
+    marginTop: 12,
+  },
+  countryPickerButton: {
+    width: '100%',
+    padding: 15,
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 4,
+    backgroundColor: '#f9f9f9',
+  },
+  countryPickerText: {
+    fontSize: 16,
+    textAlign: 'center',
+  },
+  optionsContainer: {
+    width: '100%',
+    marginTop: 16,
+  },
+  optionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    marginBottom: 12,
+  },
+  optionItemSelected: {
+    backgroundColor: '#8f0b0b',
+    borderColor: '#8f0b0b',
+  },
+  optionText: {
+    fontSize: 16,
+  },
+  optionTextSelected: {
+    color: '#fff',
+  },
+  buttonContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingVertical: 30,
+  },
+  backButton: {
+    flex: 1,
+    marginRight: 8,
+  },
+  nextButton: {
+    flex: 2,
+    backgroundColor: '#8f0b0b',
+  },
+  errorText: {
+    color: 'red',
+    marginTop: 8,
+    alignSelf: 'flex-start',
+  },
+  successContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#e6ffed',
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 16,
+    width: '100%',
+  },
+  successText: {
+    color: 'green',
+    marginLeft: 8,
+  },
+});
