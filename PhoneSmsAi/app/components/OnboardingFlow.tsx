@@ -19,7 +19,7 @@ import {
 } from 'react-native-paper';
 import { FontAwesome, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { purchaseTwilioNumber } from '../../src/services/twilio.service';
+import { purchaseTwilioNumber, getAvailableTwilioNumbers } from '../../src/services/twilio.service';
 import { useCompanyStore, Company } from '../../src/stores/CompanyStore';
 import { useAuth } from '../../contexts/AuthContext';
 import { CountryPicker } from 'react-native-country-codes-picker';
@@ -40,7 +40,8 @@ type OnboardingStepData = {
     | 'email'
     | 'select'
     | 'country_code'
-    | 'none';
+    | 'none'
+    | 'phone_number_select';
   inputPlaceholder?: string;
   inputKey: string;
   options?: { label: string; value: string }[];
@@ -96,15 +97,12 @@ const defaultSteps: OnboardingStepData[] = [
     isRequired: true,
   },
   {
-    id: 'area_code',
-    title: 'Choose your area code',
-    subtitle: 'For your new texting number',
-    inputType: 'text',
-    inputPlaceholder: '415',
-    inputKey: 'areaCode',
+    id: 'choose_number',
+    title: 'Choose your phone number',
+    subtitle: 'Select one of the available numbers',
+    inputType: 'phone_number_select',
+    inputKey: 'specificNumber',
     isRequired: true,
-    validator: (value) =>
-      /^\d{3}$/.test(value) || 'Please enter a valid 3-digit area code',
   },
 ];
 
@@ -139,6 +137,15 @@ export default function OnboardingFlow({
   // For text inputs that need to be referenced
   const inputRef = useRef<any>(null);
 
+  const [availableNumbers, setAvailableNumbers] = useState<Array<{
+    phoneNumber: string;
+    friendlyName: string;
+    locality?: string;
+    region?: string;
+  }>>([]);
+  const [loadingNumbers, setLoadingNumbers] = useState(false);
+  const [numbersError, setNumbersError] = useState<string | null>(null);
+
   // Focus input on step change if needed
   useEffect(() => {
     const currentStepData = steps[currentStep];
@@ -153,6 +160,78 @@ export default function OnboardingFlow({
       }, 400);
     }
   }, [currentStep]);
+
+  // Add a new useEffect to fetch numbers when country code is selected
+  useEffect(() => {
+    const fetchAvailableNumbers = async () => {
+      // Only fetch if we're on the choose_number step and have a country code
+      if (
+        steps[currentStep].id === 'choose_number' && 
+        formData.countryCode && 
+        !availableNumbers.length && 
+        !loadingNumbers
+      ) {
+        setLoadingNumbers(true);
+        setNumbersError(null);
+        
+        try {
+          // Create the company first to have a companyId
+          if (!formData.companyId) {
+            const companyData = {
+              name: formData.name,
+              phone: formData.phone || undefined,
+              address: formData.address || undefined,
+              business_hours: formData.businessHours || '9am-5pm Monday to Friday',
+            };
+            
+            const company = await createCompany(companyData);
+            if (company && company.id) {
+              setFormData(prev => ({
+                ...prev,
+                companyId: company.id,
+              }));
+              
+              // Get available numbers
+              const { success, availableNumbers: numbers, error } = 
+                await getAvailableTwilioNumbers(
+                  company.id,
+                  undefined, // no area code, just use country
+                  formData.countryCode
+                );
+              
+              if (success && numbers && numbers.length > 0) {
+                setAvailableNumbers(numbers);
+              } else {
+                setNumbersError(error || 'No phone numbers available. Please try a different country.');
+              }
+            }
+          } else {
+            // Company already created, just get available numbers
+            const { success, availableNumbers: numbers, error } = 
+              await getAvailableTwilioNumbers(
+                formData.companyId,
+                undefined,
+                formData.countryCode
+              );
+            
+            if (success && numbers && numbers.length > 0) {
+              setAvailableNumbers(numbers);
+            } else {
+              setNumbersError(error || 'No phone numbers available. Please try a different country.');
+            }
+          }
+        } catch (err) {
+          setNumbersError(
+            err instanceof Error ? err.message : 'Failed to fetch available phone numbers'
+          );
+        } finally {
+          setLoadingNumbers(false);
+        }
+      }
+    };
+    
+    fetchAvailableNumbers();
+  }, [currentStep, formData.countryCode, formData.companyId]);
 
   const moveToNextStep = async () => {
     const currentStepData = steps[currentStep];
@@ -182,95 +261,77 @@ export default function OnboardingFlow({
       setLoading(true);
 
       try {
-        // If the user has provided an area code, try to purchase a Twilio number
-        if (formData.areaCode && !twilioStatus.phoneNumber) {
+        // If the user has selected a specificNumber, try to purchase it
+        if (formData.specificNumber && !twilioStatus.phoneNumber) {
           setTwilioStatus({ loading: true });
 
-          // Create the company first
-          const companyData = {
-            name: formData.name,
-            phone: formData.phone || undefined,
-            address: formData.address || undefined,
-            business_hours:
-              formData.businessHours || '9am-5pm Monday to Friday',
-          };
+          // Ensure we have a company ID
+          let companyId = formData.companyId;
+          if (!companyId) {
+            // Create the company first
+            const companyData = {
+              name: formData.name,
+              phone: formData.phone || undefined,
+              address: formData.address || undefined,
+              business_hours: formData.businessHours || '9am-5pm Monday to Friday',
+            };
 
-          try {
-            // Create the company
             const company = await createCompany(companyData);
-
             if (company && company.id) {
-              // Purchase a Twilio number with country code
-              const {
-                success,
-                phoneNumber,
-                error: twilioError,
-              } = await purchaseTwilioNumber(
-                company.id,
-                formData.areaCode,
-                formData.countryCode || '1'
-              );
-
-              if (success && phoneNumber) {
-                setTwilioStatus({
-                  loading: false,
-                  phoneNumber,
-                });
-
-                // Add the purchased number to the form data
-                setFormData((prev) => ({
-                  ...prev,
-                  twilioPhoneNumber: phoneNumber,
-                  companyId: company.id,
-                }));
-
-                // Complete the onboarding
-                setTimeout(() => {
-                  onComplete({
-                    ...formData,
-                    twilioPhoneNumber: phoneNumber,
-                    companyId: company.id,
-                  });
-                }, 1000);
-              } else {
-                setTwilioStatus({
-                  loading: false,
-                  error: twilioError || 'Failed to purchase phone number',
-                });
-
-                // Still return the company data
-                onComplete({
-                  ...formData,
-                  companyId: company.id,
-                });
-              }
+              companyId = company.id;
+              setFormData(prev => ({ ...prev, companyId: company.id }));
             } else {
               setError('Failed to create company');
               setLoading(false);
-            }
-          } catch (err: any) {
-            console.error('Error in company creation step:', err);
-            // If this is a duplicate membership error, we can try to proceed anyway
-            if (
-              err.message &&
-              err.message.includes('company_members_company_id_user_id_key')
-            ) {
-              // Try to continue with Twilio number purchase if possible
-              setError(
-                'There was an issue with company membership, but we can continue.'
-              );
-              setLoading(false);
-            } else {
-              setError(
-                err instanceof Error
-                  ? err.message
-                  : 'An unexpected error occurred'
-              );
-              setLoading(false);
+              return;
             }
           }
+
+          // Purchase the specific Twilio number
+          const {
+            success,
+            phoneNumber,
+            error: twilioError,
+          } = await purchaseTwilioNumber(
+            companyId,
+            undefined,  // no area code, using specific number
+            formData.countryCode || '1',
+            formData.specificNumber
+          );
+
+          if (success && phoneNumber) {
+            setTwilioStatus({
+              loading: false,
+              phoneNumber,
+            });
+
+            // Add the purchased number to the form data
+            setFormData((prev) => ({
+              ...prev,
+              twilioPhoneNumber: phoneNumber,
+            }));
+
+            // Complete the onboarding
+            setTimeout(() => {
+              onComplete({
+                ...formData,
+                twilioPhoneNumber: phoneNumber,
+              });
+            }, 1000);
+          } else {
+            setTwilioStatus({
+              loading: false,
+              error: twilioError || 'Failed to purchase phone number',
+            });
+
+            // Still return the company data
+            onComplete({
+              ...formData,
+              companyId,
+            });
+          }
         } else {
-          // No area code provided or already have a number, just complete
+          // No specific number provided or already have a number, just complete
           onComplete(formData);
         }
       } catch (err) {
@@ -534,16 +595,56 @@ export default function OnboardingFlow({
               </View>
             )}
 
-          {currentStepData.id === 'area_code' && twilioStatus.phoneNumber && (
-            <View style={styles.successContainer}>
-              <MaterialCommunityIcons
-                name="check-circle"
-                size={24}
-                color="green"
-              />
-              <Text style={styles.successText}>
-                Phone number assigned: {twilioStatus.phoneNumber}
-              </Text>
+          {currentStepData.inputType === 'phone_number_select' && (
+            <View style={styles.phoneNumbersContainer}>
+              {loadingNumbers ? (
+                <ActivityIndicator size="large" color="#8f0b0b" />
+              ) : numbersError ? (
+                <View style={styles.errorContainer}>
+                  <Text style={styles.errorText}>{numbersError}</Text>
+                  <Button 
+                    mode="contained" 
+                    onPress={moveToPreviousStep}
+                    style={[styles.button, { marginTop: 16 }]}
+                  >
+                    Try different country
+                  </Button>
+                </View>
+              ) : (
+                <>
+                  {availableNumbers.map((number) => (
+                    <TouchableOpacity
+                      key={number.phoneNumber}
+                      style={[
+                        styles.phoneNumberItem,
+                        userValue === number.phoneNumber && styles.phoneNumberItemSelected,
+                      ]}
+                      onPress={() => handleInputChange(number.phoneNumber)}
+                    >
+                      <View style={styles.phoneNumberInfo}>
+                        <Text style={styles.phoneNumberText}>
+                          {number.friendlyName}
+                        </Text>
+                        {(number.locality || number.region) && (
+                          <Text style={styles.phoneNumberLocation}>
+                            {[number.locality, number.region]
+                              .filter(Boolean)
+                              .join(', ')}
+                          </Text>
+                        )}
+                      </View>
+                      
+                      {userValue === number.phoneNumber && (
+                        <MaterialCommunityIcons
+                          name="check-circle"
+                          size={24}
+                          color="#8f0b0b"
+                        />
+                      )}
+                    </TouchableOpacity>
+                  ))}
+                </>
+              )}
             </View>
           )}
 
@@ -749,5 +850,44 @@ const styles = StyleSheet.create({
     marginLeft: 5,
     color: '#8F0B0B',
     fontWeight: '500',
+  },
+  phoneNumbersContainer: {
+    width: '100%',
+    marginTop: 16,
+    maxHeight: 300,
+  },
+  phoneNumberItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    marginBottom: 12,
+    backgroundColor: '#f9f9f9',
+  },
+  phoneNumberItemSelected: {
+    borderColor: '#8f0b0b',
+    borderWidth: 2,
+    backgroundColor: '#fff',
+  },
+  phoneNumberInfo: {
+    flex: 1,
+  },
+  phoneNumberText: {
+    fontSize: 18,
+    fontWeight: '500',
+  },
+  phoneNumberLocation: {
+    fontSize: 14,
+    opacity: 0.7,
+    marginTop: 4,
+  },
+  errorContainer: {
+    padding: 16,
+    backgroundColor: '#ffeeee',
+    borderRadius: 8,
+    alignItems: 'center',
   },
 });
