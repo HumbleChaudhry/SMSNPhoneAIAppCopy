@@ -3,10 +3,10 @@ import { View, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-
 import { Text, IconButton } from 'react-native-paper';
 import { TextInput } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
-import { supabase } from '../../../../lib/supabase';
-import { useCompanyStore } from '../../../../src/stores/CompanyStore';
+import { supabase } from '../../../lib/supabase';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-import { useClients } from '../../../../contexts/ClientContext';
+import { useClients } from '../../../contexts/ClientContext';
 
 export default function EditClientScreen() {
   const { id } = useLocalSearchParams();

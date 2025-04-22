@@ -13,7 +13,7 @@ import {
   Snackbar,
 } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
-import { supabase } from '../../../../../lib/supabase';
+import { supabase } from '../../../../lib/supabase';
 
 interface GeneratorInstance {
   id: string;

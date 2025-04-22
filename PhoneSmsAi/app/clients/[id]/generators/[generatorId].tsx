@@ -12,12 +12,12 @@ import {
   TextInput,
 } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
-import { supabase } from '../../../../../lib/supabase';
-import { generateAIResponse } from '../../../../../src/services/ai';
-import { messageService } from '../../../../../src/services/message.service';
-import { MessageContext, MessageType } from '../../../../../src/services/ai/messageTypes';
-import { useCompanyKnowledgeCheck } from '../../../../../src/components/CompanyKnowledgeCheck';
-import { useCompanyStore } from '../../../../../src/stores/CompanyStore';
+import { supabase } from '../../../../lib/supabase';
+import { generateAIResponse } from '../../../../src/services/ai';
+import { messageService } from '../../../../src/services/message.service';
+import { MessageContext, MessageType } from '../../../../src/services/ai/messageTypes';
+import { useCompanyKnowledgeCheck } from '../../../../src/components/CompanyKnowledgeCheck';
+import { useCompanyStore } from '../../../../src/stores/CompanyStore';
 
 interface GeneratorInstance {
   id: string;

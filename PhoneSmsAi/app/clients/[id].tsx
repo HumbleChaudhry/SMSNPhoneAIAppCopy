@@ -11,7 +11,7 @@ import {
   TextInput,
 } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
-import { useClients } from '../../../contexts/ClientContext';
+import { useClients } from '../../contexts/ClientContext';
 import { Portal, Modal } from '@gorhom/portal';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
