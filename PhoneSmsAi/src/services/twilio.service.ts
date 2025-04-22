@@ -110,11 +110,89 @@ export const testTwilioSetup = async (): Promise<boolean> => {
   }
 };
 
+// Get available Twilio numbers for a company
+export const getAvailableTwilioNumbers = async (
+  companyId: string,
+  areaCode?: string,
+  countryCode: string = '1'
+): Promise<{
+  success: boolean;
+  availableNumbers?: Array<{
+    phoneNumber: string;
+    friendlyName: string;
+    locality?: string;
+    region?: string;
+  }>;
+  existingNumber?: string;
+  error?: string;
+}> => {
+  try {
+    // Get current user to validate
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      throw new Error('User not authenticated');
+    }
+
+    console.log('Searching for Twilio numbers:', { companyId, areaCode, countryCode });
+    
+    const response = await fetch(`${API_URL}/api/twilio/available-numbers`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        companyId,
+        userId: user.id,
+        areaCode,
+        countryCode
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      let errorMessage;
+      
+      try {
+        const errorJson = JSON.parse(errorText);
+        errorMessage = errorJson.error || errorJson.message || errorText;
+      } catch {
+        errorMessage = errorText;
+      }
+      
+      console.error('API Error Response for number search:', {
+        status: response.status,
+        statusText: response.statusText,
+        error: errorMessage
+      });
+      
+      return {
+        success: false,
+        error: errorMessage
+      };
+    }
+
+    const data = await response.json();
+    return {
+      success: true,
+      availableNumbers: data.availableNumbers,
+      existingNumber: data.existingNumber
+    };
+  } catch (error) {
+    console.error('Failed to get available Twilio numbers:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error searching for numbers'
+    };
+  }
+};
+
 // Purchase and assign a Twilio number to a company
 export const purchaseTwilioNumber = async (
   companyId: string, 
   areaCode?: string,
-  countryCode: string = '1'
+  countryCode: string = '1',
+  specificNumber?: string
 ): Promise<{
   success: boolean;
   phoneNumber?: string;
@@ -139,7 +217,8 @@ export const purchaseTwilioNumber = async (
         companyId,
         userId: user.id,
         areaCode,
-        countryCode
+        countryCode,
+        specificNumber
       }),
     });
 

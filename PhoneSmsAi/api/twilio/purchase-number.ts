@@ -18,7 +18,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   try {
-    const { companyId, userId, areaCode = '415', countryCode = '1' } = req.body;
+    const { companyId, userId, areaCode = '415', countryCode = '1', specificNumber } = req.body;
 
     if (!companyId || !userId) {
       return res.status(400).json({ error: 'Missing required parameters' });
@@ -44,6 +44,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .single();
 
     if (companyError) {
+      console.error('Error fetching company:', companyError);
       return res.status(404).json({ error: 'Company not found' });
     }
 
@@ -61,21 +62,58 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       process.env.TWILIO_AUTH_TOKEN
     );
 
-    // Search for available phone numbers
-    const availableNumbers = await twilioClient.availablePhoneNumbers(countryCode)
-      .local
-      .list({ areaCode, limit: 1 });
+    let phoneNumberToPurchase;
 
-    if (!availableNumbers || availableNumbers.length === 0) {
-      return res.status(404).json({ error: 'No available phone numbers found' });
+    if (specificNumber) {
+      // User has selected a specific number to purchase
+      phoneNumberToPurchase = specificNumber;
+      console.log(`Using specific number provided by user: ${phoneNumberToPurchase}`);
+    } else {
+      // Search for available phone numbers
+      console.log(`Searching for a number with area code ${areaCode} in country ${countryCode}`);
+      const availableNumbers = await twilioClient.availablePhoneNumbers(countryCode)
+        .local
+        .list({ areaCode, limit: 1 });
+
+      if (!availableNumbers || availableNumbers.length === 0) {
+        return res.status(404).json({ error: 'No available phone numbers found' });
+      }
+
+      phoneNumberToPurchase = availableNumbers[0].phoneNumber;
+      console.log(`Found available number: ${phoneNumberToPurchase}`);
     }
 
     // Purchase the phone number
+    console.log(`Attempting to purchase number: ${phoneNumberToPurchase}`);
     const purchasedNumber = await twilioClient.incomingPhoneNumbers
       .create({
-        phoneNumber: availableNumbers[0].phoneNumber,
+        phoneNumber: phoneNumberToPurchase,
         smsUrl: `${process.env.EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app'}/api/webhook/incoming-message`,
       });
+
+    console.log(`Successfully purchased number: ${purchasedNumber.phoneNumber} (SID: ${purchasedNumber.sid})`);
+
+    // Check if the twilio_phone_number column exists in the companies table
+    const { data: columnExists } = await supabase.rpc('check_column_exists', {
+      p_table_name: 'companies',
+      p_column_name: 'twilio_phone_number'
+    });
+    
+    if (!columnExists) {
+      console.log('twilio_phone_number column does not exist in companies table');
+      // Try creating the column if it doesn't exist
+      try {
+        await supabase.rpc('add_column_if_not_exists', {
+          p_table_name: 'companies',
+          p_column_name: 'twilio_phone_number',
+          p_column_type: 'text'
+        });
+        console.log('Added twilio_phone_number column to companies table');
+      } catch (columnError) {
+        console.error('Error adding column:', columnError);
+        // Continue anyway - we'll try the update in case the column exists but the check failed
+      }
+    }
 
     // Update the company with the new phone number
     const { error: updateError } = await supabase
@@ -84,14 +122,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .eq('id', companyId);
 
     if (updateError) {
+      console.error('Error updating company with phone number:', updateError);
+      
       // If we fail to update the database, release the number
       try {
         await twilioClient.incomingPhoneNumbers(purchasedNumber.sid).remove();
+        console.log(`Released phone number ${purchasedNumber.phoneNumber} due to database error`);
       } catch (releaseError) {
         console.error('Failed to release Twilio number after database error:', releaseError);
       }
       
-      return res.status(500).json({ error: 'Failed to assign phone number to company' });
+      return res.status(500).json({ 
+        error: 'Failed to assign phone number to company',
+        details: updateError.message
+      });
     }
 
     // Return success response

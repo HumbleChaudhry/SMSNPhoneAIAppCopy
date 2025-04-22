@@ -24,6 +24,8 @@ import { useCompanyStore, Company } from '../../src/stores/CompanyStore';
 import { useAuth } from '../../contexts/AuthContext';
 import { CountryPicker } from 'react-native-country-codes-picker';
 import type { CountryItem } from 'react-native-country-codes-picker/types/Types';
+import Icon from 'react-native-vector-icons/MaterialIcons';
+import { supabase } from '../../lib/supabase';
 
 const { width } = Dimensions.get('window');
 
@@ -375,6 +377,15 @@ export default function OnboardingFlow({
     if (error) setError(null);
   };
 
+  const handleSignOut = async () => {
+    try {
+      await supabase.auth.signOut();
+      router.replace('/(auth)/login');
+    } catch (error) {
+      console.error('Error signing out:', error);
+    }
+  };
+
   const renderCurrentStep = () => {
     const currentStepData = steps[currentStep];
     const userValue = formData[currentStepData.inputKey] || '';
@@ -590,7 +601,16 @@ export default function OnboardingFlow({
       <View style={styles.progressIndicatorContainer}>
         {renderProgressIndicator()}
       </View>
-      {renderCurrentStep()}
+      <ScrollView
+        contentContainerStyle={styles.container}
+        keyboardShouldPersistTaps="handled"
+      >
+        <TouchableOpacity style={styles.signOutButton} onPress={handleSignOut}>
+          <Icon name="logout" size={20} color="#8F0B0B" />
+          <Text style={styles.signOutText}>Sign Out</Text>
+        </TouchableOpacity>
+        {renderCurrentStep()}
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
@@ -718,5 +738,20 @@ const styles = StyleSheet.create({
   successText: {
     color: 'green',
     marginLeft: 8,
+  },
+  signOutButton: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 8,
+    borderRadius: 5,
+    zIndex: 10,
+  },
+  signOutText: {
+    marginLeft: 5,
+    color: '#8F0B0B',
+    fontWeight: '500',
   },
 });
