@@ -321,18 +321,18 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
 
       let responseData;
       
-      if (isPhoneNumber || clientPhone) {
-        // Send SMS via the API
+      if (isPhoneNumber) {
+        // For raw phone numbers that aren't clients yet, use the send-sms endpoint
         const response = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/webhook/send-sms`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            to: isPhoneNumber ? clientId : clientPhone,
-            from: fromNumber, // Use company's Twilio number
+            to: clientId,
+            from: fromNumber, 
             body: content,
-            clientId: isPhoneNumber ? null : clientId,
+            clientId: null,
             companyId,
             apiKey: process.env.EXPO_PUBLIC_TWILIO_API_KEY || 'default-key',
           }),
@@ -344,30 +344,41 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         }
 
         responseData = await response.json();
-
-        // Update optimistic message in state with actual message ID
-        set(state => ({
-          messages: state.messages.map(m => 
-            m.id === tempId
-              ? {
-                  ...m, 
-                  status: 'sent',
-                  message_id: responseData?.messageId || null
-                }
-              : m
-          ),
-        }));
       } else {
-        // This is a client without a phone number
-        set(state => ({
-          messages: state.messages.map(m => 
-            m.id === tempId
-              ? { ...m, status: 'error', error: 'No phone number available' }
-              : m
-          ),
-        }));
-        throw new Error('No phone number available for this client');
+        // For actual clients with IDs, use the messages endpoint for proper delivery status
+        const response = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/messages`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            body: content,
+            client_id: clientId,
+            company_id: companyId
+          }),
+        });
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          throw new Error(`API error: ${response.status} ${errorText}`);
+        }
+
+        responseData = await response.json();
       }
+
+      // Update optimistic message in state with actual message ID
+      set(state => ({
+        messages: state.messages.map(m => 
+          m.id === tempId
+            ? {
+                ...m, 
+                status: 'sent',
+                id: responseData?.id || m.id,
+                message_id: responseData?.twilio_sid || responseData?.messageId || null
+              }
+            : m
+        ),
+      }));
 
       return responseData;
     } catch (error) {
