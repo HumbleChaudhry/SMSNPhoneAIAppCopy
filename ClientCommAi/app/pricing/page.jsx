@@ -29,7 +29,7 @@ const FeatureItem = ({ feature, tooltip }) => {
       </TooltipProvider>
     );
   }
-  
+
   return (
     <div className="flex items-start gap-2">
       <Check className="h-5 w-5 text-[#8F0B0B] flex-shrink-0 mt-0.5" />
@@ -42,7 +42,7 @@ export default function PricingPage() {
   return (
     <div className="min-h-screen bg-background pt-32">
       <div className="container mx-auto px-4 pb-16">
-        <motion.div 
+        <motion.div
           className="max-w-4xl mx-auto text-center mb-16"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -53,10 +53,10 @@ export default function PricingPage() {
             Choose the plan that's right for your business. All plans include access to our core features.
           </p>
         </motion.div>
-        
+
         <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto">
           {/* Free Plan */}
-          <motion.div 
+          <motion.div
             className="bg-secondary/10 rounded-xl p-8 border border-border"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -72,7 +72,7 @@ export default function PricingPage() {
                 Perfect for individuals just getting started with client communications.
               </p>
             </div>
-            
+
             <div className="mb-8">
               <h3 className="font-semibold text-lg mb-4">Included Features</h3>
               <div className="space-y-3">
@@ -85,14 +85,14 @@ export default function PricingPage() {
                 <FeatureItem feature="Basic scheduling" />
               </div>
             </div>
-            
+
             <Button className="w-full bg-white hover:bg-gray-100 text-[#8F0B0B] border border-[#8F0B0B]" size="lg" asChild>
               <Link href="/signup">Get Started</Link>
             </Button>
           </motion.div>
-          
+
           {/* Pro Plan */}
-          <motion.div 
+          <motion.div
             className="bg-white rounded-xl p-8 border border-[#8F0B0B] shadow-lg relative"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -101,20 +101,20 @@ export default function PricingPage() {
             <div className="absolute -top-4 right-8 bg-[#8F0B0B] text-white px-4 py-1 rounded-full text-sm font-medium">
               MOST POPULAR
             </div>
-            
+
             <div className="mb-8">
               <h2 className="text-3xl font-bold text-[#8F0B0B] mb-2">Pro</h2>
               <div className="flex items-end gap-1 mb-4">
-                <span className="text-4xl font-bold">$5</span>
+                <span className="text-4xl font-bold text-[#8F0B0B]">$5</span>
                 <span className="text-muted-foreground mb-1">/month</span>
               </div>
               <p className="text-muted-foreground">
                 Unlock all features with our Pro plan!
               </p>
             </div>
-            
+
             <div className="mb-8">
-              <h3 className="font-semibold text-lg mb-4">Pro Plan Benefits</h3>
+              <h3 className="font-semibold text-lg mb-4 text-[#8F0B0B]">Pro Plan Benefits</h3>
               <div className="space-y-3">
                 <FeatureItem feature="Unlimited messaging" tooltip="No limits on the number of messages you can send" />
                 <FeatureItem feature="Advanced AI capabilities" tooltip="Full access to our AI assistant with custom training" />
@@ -128,15 +128,15 @@ export default function PricingPage() {
                 <FeatureItem feature="API access" />
               </div>
             </div>
-            
+
             <Button className="w-full bg-[#8F0B0B] hover:bg-[#7a0909] text-white" size="lg" asChild>
               <Link href="/signup">Upgrade to Pro</Link>
             </Button>
           </motion.div>
         </div>
-        
+
         {/* Enterprise */}
-        <motion.div 
+        <motion.div
           className="max-w-5xl mx-auto mt-12 bg-secondary/20 rounded-xl p-8"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
@@ -154,11 +154,11 @@ export default function PricingPage() {
             </Button>
           </div>
         </motion.div>
-        
+
         {/* FAQ Section */}
         <div className="max-w-3xl mx-auto mt-24">
           <h2 className="text-3xl font-bold text-center mb-12">Frequently Asked Questions</h2>
-          
+
           <div className="space-y-6">
             <div className="bg-card border border-border rounded-lg p-6">
               <h3 className="text-xl font-semibold mb-2">Can I switch between plans?</h3>
@@ -166,28 +166,28 @@ export default function PricingPage() {
                 Yes, you can upgrade or downgrade your plan at any time. When upgrading, you'll get immediate access to all Pro features. When downgrading, you'll retain Pro features until the end of your current billing period.
               </p>
             </div>
-            
+
             <div className="bg-card border border-border rounded-lg p-6">
               <h3 className="text-xl font-semibold mb-2">What happens if I exceed my message limit on the Free plan?</h3>
               <p className="text-muted-foreground">
                 If you exceed your monthly message limit on the Free plan, you'll need to upgrade to the Pro plan to continue sending messages, or wait until your limit resets at the beginning of the next month.
               </p>
             </div>
-            
+
             <div className="bg-card border border-border rounded-lg p-6">
               <h3 className="text-xl font-semibold mb-2">Do you offer a free trial of the Pro plan?</h3>
               <p className="text-muted-foreground">
                 Yes, we offer a 14-day free trial of the Pro plan. You can try all Pro features without any commitment, and you won't be charged until the trial period ends.
               </p>
             </div>
-            
+
             <div className="bg-card border border-border rounded-lg p-6">
               <h3 className="text-xl font-semibold mb-2">How does billing work?</h3>
               <p className="text-muted-foreground">
                 The Pro plan is billed monthly. You can cancel at any time, and you'll retain access to Pro features until the end of your current billing period. We accept all major credit cards and PayPal.
               </p>
             </div>
-            
+
             <div className="bg-card border border-border rounded-lg p-6">
               <h3 className="text-xl font-semibold mb-2">Do you offer discounts for nonprofits or educational institutions?</h3>
               <p className="text-muted-foreground">
@@ -196,9 +196,9 @@ export default function PricingPage() {
             </div>
           </div>
         </div>
-        
+
         {/* CTA Section */}
-        <motion.div 
+        <motion.div
           className="max-w-4xl mx-auto mt-24 text-center"
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}

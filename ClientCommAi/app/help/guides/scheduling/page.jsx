@@ -20,7 +20,7 @@ export default function SchedulingGuidePage() {
             <ChevronRight className="h-4 w-4 mx-2" />
             <span>Scheduling</span>
           </div>
-          
+
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -32,20 +32,20 @@ export default function SchedulingGuidePage() {
               <span className="mx-2">•</span>
               <span>9 min read</span>
             </div>
-            
+
             <div className="prose prose-lg max-w-none">
               <p className="lead">
                 ClientComm's smart scheduling features allow clients to book appointments directly through AI-assisted scheduling that syncs with your calendar. This guide will help you set up and optimize your scheduling system.
               </p>
-              
+
               <h2>Setting Up Your Calendar</h2>
               <p>
                 The first step is connecting your existing calendar to ClientComm:
               </p>
-              
+
               <h3>Connecting Calendar Services</h3>
               <ol>
-                <li>Go to Settings > Integrations > Calendar</li>
+                <li>Go to Settings &gt; Integrations &gt; Calendar</li>
                 <li>Click "Connect Calendar"</li>
                 <li>Choose your calendar provider:
                   <ul>
@@ -59,14 +59,14 @@ export default function SchedulingGuidePage() {
                 <li>Select which calendars to sync (you can choose multiple calendars)</li>
                 <li>Set the sync direction (two-way sync is recommended)</li>
               </ol>
-              
+
               <div className="my-8 rounded-xl overflow-hidden border border-border">
                 <div className="relative aspect-video">
-                  <Image 
-                    src="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?q=80&w=1200&auto=format&fit=crop" 
-                    alt="Calendar Integration" 
-                    fill 
-                    className="object-cover" 
+                  <Image
+                    src="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?q=80&w=1200&auto=format&fit=crop"
+                    alt="Calendar Integration"
+                    fill
+                    className="object-cover"
                   />
                 </div>
                 <div className="p-4 bg-card">
@@ -75,38 +75,38 @@ export default function SchedulingGuidePage() {
                   </p>
                 </div>
               </div>
-              
+
               <h3>Setting Your Availability</h3>
               <p>
                 Define when you're available for appointments:
               </p>
               <ol>
-                <li>Go to Settings > Scheduling > Availability</li>
+                <li>Go to Settings &gt; Scheduling &gt; Availability</li>
                 <li>Set your regular business hours for each day of the week</li>
                 <li>Add any recurring unavailability (e.g., lunch breaks, staff meetings)</li>
                 <li>Set your time zone</li>
                 <li>Configure how far in advance clients can book (e.g., 2 hours to 30 days)</li>
                 <li>Set how far into the future your calendar is visible</li>
               </ol>
-              
+
               <div className="not-prose bg-muted rounded-xl p-6 my-8 flex gap-4">
                 <Clock className="h-6 w-6 text-primary flex-shrink-0 mt-1" />
                 <div>
                   <h3 className="text-xl font-semibold mb-2">Pro Tip</h3>
                   <p className="mb-0">
-                    Create buffer times between appointments to give yourself breathing room. Go to Settings > Scheduling > Buffer Times and set time before and after appointments (e.g., 15 minutes).
+                    Create buffer times between appointments to give yourself breathing room. Go to Settings &gt; Scheduling &gt; Buffer Times and set time before and after appointments (e.g., 15 minutes).
                   </p>
                 </div>
               </div>
-              
+
               <h2>Creating Appointment Types</h2>
               <p>
                 Appointment types define the different kinds of meetings clients can book:
               </p>
-              
+
               <h3>Basic Appointment Setup</h3>
               <ol>
-                <li>Go to Settings > Scheduling > Appointment Types</li>
+                <li>Go to Settings &gt; Scheduling &gt; Appointment Types</li>
                 <li>Click "Create New Appointment Type"</li>
                 <li>Configure the basic details:
                   <ul>
@@ -120,7 +120,7 @@ export default function SchedulingGuidePage() {
                 <li>Configure availability (use default or set custom availability for this type)</li>
                 <li>Save your appointment type</li>
               </ol>
-              
+
               <h3>Advanced Appointment Settings</h3>
               <p>
                 Fine-tune your appointment types with these additional options:
@@ -133,15 +133,15 @@ export default function SchedulingGuidePage() {
                 <li><strong>Cancellation Policy:</strong> Rules and deadlines for cancellations</li>
                 <li><strong>Booking Window:</strong> How far in the future clients can book this type</li>
               </ul>
-              
+
               <h2>AI-Assisted Scheduling</h2>
               <p>
                 ClientComm's AI can handle the back-and-forth of scheduling with clients:
               </p>
-              
+
               <h3>Enabling AI Scheduling</h3>
               <ol>
-                <li>Go to Settings > AI Assistant > Scheduling</li>
+                <li>Go to Settings &gt; AI Assistant &gt; Scheduling</li>
                 <li>Toggle "Enable AI Scheduling" to ON</li>
                 <li>Select which appointment types the AI can book</li>
                 <li>Configure scheduling preferences:
@@ -152,7 +152,7 @@ export default function SchedulingGuidePage() {
                   </ul>
                 </li>
               </ol>
-              
+
               <h3>How AI Scheduling Works</h3>
               <p>
                 When a client asks about booking an appointment via text:
@@ -167,14 +167,14 @@ export default function SchedulingGuidePage() {
                 <li>The appointment is added to your calendar</li>
                 <li>Reminders are automatically scheduled</li>
               </ol>
-              
+
               <div className="my-8 rounded-xl overflow-hidden border border-border">
                 <div className="relative aspect-video">
-                  <Image 
-                    src="https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?q=80&w=1200&auto=format&fit=crop" 
-                    alt="AI Scheduling Conversation" 
-                    fill 
-                    className="object-cover" 
+                  <Image
+                    src="https://images.unsplash.com/photo-1517245386807-bb43f82c33c4?q=80&w=1200&auto=format&fit=crop"
+                    alt="AI Scheduling Conversation"
+                    fill
+                    className="object-cover"
                   />
                 </div>
                 <div className="p-4 bg-card">
@@ -183,15 +183,15 @@ export default function SchedulingGuidePage() {
                   </p>
                 </div>
               </div>
-              
+
               <h2>Booking Links and Widgets</h2>
               <p>
                 In addition to AI scheduling, you can provide direct booking options:
               </p>
-              
+
               <h3>Creating Booking Links</h3>
               <ol>
-                <li>Go to Settings > Scheduling > Booking Links</li>
+                <li>Go to Settings &gt; Scheduling &gt; Booking Links</li>
                 <li>Click "Create New Booking Link"</li>
                 <li>Choose which appointment types to include</li>
                 <li>Configure link settings:
@@ -205,17 +205,17 @@ export default function SchedulingGuidePage() {
                 <li>Customize the booking page appearance</li>
                 <li>Save and copy your booking link</li>
               </ol>
-              
+
               <p>
                 You can share this link directly with clients, include it in your email signature, or add it to your website.
               </p>
-              
+
               <h3>Embedding Booking Widgets</h3>
               <p>
                 Add scheduling functionality directly to your website:
               </p>
               <ol>
-                <li>Go to Settings > Scheduling > Booking Widgets</li>
+                <li>Go to Settings &gt; Scheduling &gt; Booking Widgets</li>
                 <li>Click "Create New Widget"</li>
                 <li>Choose the widget type:
                   <ul>
@@ -227,12 +227,12 @@ export default function SchedulingGuidePage() {
                 <li>Configure widget settings and appearance</li>
                 <li>Copy the generated code and add it to your website</li>
               </ol>
-              
+
               <h2>Managing Appointments</h2>
               <p>
                 Once appointments are booked, you'll need to manage them:
               </p>
-              
+
               <h3>Viewing Your Schedule</h3>
               <ul>
                 <li>Go to Calendar in the main navigation</li>
@@ -241,7 +241,7 @@ export default function SchedulingGuidePage() {
                 <li>Use the agenda view for a list-based view of upcoming appointments</li>
                 <li>Filter by appointment type or client</li>
               </ul>
-              
+
               <h3>Handling Changes and Cancellations</h3>
               <p>
                 When you need to modify appointments:
@@ -254,7 +254,7 @@ export default function SchedulingGuidePage() {
                 <li>Choose whether to notify the client</li>
                 <li>Confirm the change</li>
               </ol>
-              
+
               <p>
                 When clients need to change appointments, they can:
               </p>
@@ -263,15 +263,15 @@ export default function SchedulingGuidePage() {
                 <li>Click the reschedule/cancel link in their confirmation email</li>
                 <li>Text a request to reschedule (the AI can handle this)</li>
               </ul>
-              
+
               <h2>Automated Reminders</h2>
               <p>
                 Reduce no-shows with automated appointment reminders:
               </p>
-              
+
               <h3>Setting Up Reminders</h3>
               <ol>
-                <li>Go to Settings > Scheduling > Reminders</li>
+                <li>Go to Settings &gt; Scheduling &gt; Reminders</li>
                 <li>Click "Create New Reminder"</li>
                 <li>Configure when the reminder should be sent (e.g., 24 hours before appointment)</li>
                 <li>Create the reminder message (use variables like {"{appointment_time}"} and {"{appointment_type}"})</li>
@@ -279,48 +279,48 @@ export default function SchedulingGuidePage() {
                 <li>Set the delivery method (SMS, email, or both)</li>
                 <li>Save your reminder</li>
               </ol>
-              
+
               <p>
                 You can create multiple reminders for each appointment (e.g., 1 week before, 1 day before, and 1 hour before).
               </p>
-              
+
               <h3>Follow-up Messages</h3>
               <p>
                 You can also set up automatic messages after appointments:
               </p>
               <ol>
-                <li>Go to Settings > Scheduling > Follow-ups</li>
+                <li>Go to Settings &gt; Scheduling &gt; Follow-ups</li>
                 <li>Click "Create New Follow-up"</li>
                 <li>Configure when the message should be sent (e.g., 1 day after appointment)</li>
                 <li>Create the follow-up message (thank you, feedback request, etc.)</li>
                 <li>Choose which appointment types this follow-up applies to</li>
                 <li>Save your follow-up</li>
               </ol>
-              
+
               <div className="bg-secondary/20 rounded-xl p-6 my-8">
                 <h3 className="text-xl font-semibold mb-2">Scheduling Analytics</h3>
                 <p className="mb-4">
-                  Track your scheduling performance in Analytics > Appointments. Monitor metrics like booking rate, cancellation rate, and popular appointment times to optimize your availability.
+                  Track your scheduling performance in Analytics &gt; Appointments. Monitor metrics like booking rate, cancellation rate, and popular appointment times to optimize your availability.
                 </p>
                 <Button asChild>
                   <Link href="/help/guides/analytics">Learn About Analytics</Link>
                 </Button>
               </div>
-              
+
               <h2>Team Scheduling</h2>
               <p>
                 If you have multiple team members, you can set up team scheduling:
               </p>
-              
+
               <h3>Adding Team Members</h3>
               <ol>
-                <li>Go to Settings > Team</li>
+                <li>Go to Settings &gt; Team</li>
                 <li>Click "Add Team Member"</li>
                 <li>Enter their email address and set their role</li>
                 <li>Configure their permissions</li>
                 <li>Have them accept the invitation and connect their calendar</li>
               </ol>
-              
+
               <h3>Team Scheduling Options</h3>
               <p>
                 ClientComm offers several team scheduling configurations:
@@ -331,11 +331,11 @@ export default function SchedulingGuidePage() {
                 <li><strong>Skill-Based:</strong> Assign appointments based on service type and team member skills</li>
                 <li><strong>Availability-Based:</strong> Book with whoever has the next available slot</li>
               </ul>
-              
+
               <p>
-                To configure team scheduling, go to Settings > Scheduling > Team Scheduling and select your preferred option.
+                To configure team scheduling, go to Settings &gt; Scheduling &gt; Team Scheduling and select your preferred option.
               </p>
-              
+
               <h2>Scheduling Best Practices</h2>
               <ul>
                 <li>Block off preparation time before important appointments</li>
@@ -349,7 +349,7 @@ export default function SchedulingGuidePage() {
               </ul>
             </div>
           </motion.div>
-          
+
           {/* Navigation */}
           <div className="flex justify-between items-center mt-12 pt-8 border-t">
             <Button variant="outline" asChild>
