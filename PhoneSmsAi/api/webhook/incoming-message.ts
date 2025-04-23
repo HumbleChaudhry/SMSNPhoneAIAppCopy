@@ -241,8 +241,8 @@ async function storeAppointment(clientId: string, companyId: string, message: st
 
   // Create a mutable copy that we can modify
   let companyInfo = { 
-    city: companyResult?.city || 'Calgary', 
-    country: companyResult?.country || 'Canada' 
+    city: companyResult?.city || '', 
+    country: companyResult?.country || '' 
   };
 
   // Calculate appointment date/time
