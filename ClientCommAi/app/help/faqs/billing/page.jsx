@@ -10,10 +10,10 @@ import { useState } from 'react';
 // FAQ Item component with toggle functionality
 const FAQItem = ({ question, answer }) => {
   const [isOpen, setIsOpen] = useState(false);
-  
+
   return (
     <div className="border-b border-border py-4">
-      <button 
+      <button
         className="flex justify-between items-center w-full text-left font-semibold text-lg py-2"
         onClick={() => setIsOpen(!isOpen)}
       >
@@ -40,7 +40,7 @@ export default function BillingFAQsPage() {
             <ChevronRight className="h-4 w-4 mx-2" />
             <span>Billing & Subscription</span>
           </div>
-          
+
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -50,9 +50,9 @@ export default function BillingFAQsPage() {
             <p className="text-xl text-muted-foreground mb-12">
               Find answers to common questions about billing, subscriptions, and pricing for ClientComm.
             </p>
-            
+
             <div className="space-y-2 mb-12">
-              <FAQItem 
+              <FAQItem
                 question="What pricing plans does ClientComm offer?"
                 answer={
                   <div className="space-y-2">
@@ -67,8 +67,8 @@ export default function BillingFAQsPage() {
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="How does message billing work?"
                 answer={
                   <div className="space-y-2">
@@ -80,12 +80,12 @@ export default function BillingFAQsPage() {
                       <li>Media messages (MMS) count as 3 message segments</li>
                       <li>AI-generated responses count toward your message limit</li>
                     </ul>
-                    <p>If you exceed your monthly message limit, additional messages are billed at $0.015 per message. You can monitor your usage in Settings > Billing > Usage.</p>
+                    <p>If you exceed your monthly message limit, additional messages are billed at $0.015 per message. You can monitor your usage in Settings &gt; Billing &gt; Usage.</p>
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="How am I billed for ClientComm?"
                 answer={
                   <div className="space-y-2">
@@ -99,8 +99,8 @@ export default function BillingFAQsPage() {
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="What payment methods do you accept?"
                 answer={
                   <div className="space-y-2">
@@ -115,14 +115,14 @@ export default function BillingFAQsPage() {
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="How do I upgrade or downgrade my plan?"
                 answer={
                   <div className="space-y-2">
                     <p>You can change your subscription plan at any time:</p>
                     <ol className="list-decimal pl-5 space-y-1">
-                      <li>Go to Settings > Billing > Subscription</li>
+                      <li>Go to Settings &gt; Billing &gt; Subscription</li>
                       <li>Click "Change Plan"</li>
                       <li>Select your new plan</li>
                       <li>Review the changes and confirm</li>
@@ -132,14 +132,14 @@ export default function BillingFAQsPage() {
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="Can I add more messages to my plan?"
                 answer={
                   <div className="space-y-2">
                     <p>Yes, you can purchase additional message packs without upgrading your entire plan:</p>
                     <ol className="list-decimal pl-5 space-y-1">
-                      <li>Go to Settings > Billing > Usage</li>
+                      <li>Go to Settings &gt; Billing &gt; Usage</li>
                       <li>Click "Add Message Pack"</li>
                       <li>Select the size of the message pack you want to purchase</li>
                       <li>Complete the payment</li>
@@ -154,14 +154,14 @@ export default function BillingFAQsPage() {
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="How do I update my billing information?"
                 answer={
                   <div className="space-y-2">
                     <p>To update your payment method or billing details:</p>
                     <ol className="list-decimal pl-5 space-y-1">
-                      <li>Go to Settings > Billing > Payment Methods</li>
+                      <li>Go to Settings &gt; Billing &gt; Payment Methods</li>
                       <li>To add a new payment method, click "Add Payment Method"</li>
                       <li>To update an existing method, click "Edit" next to the payment method</li>
                       <li>To update your billing address or company information, go to the "Billing Details" tab</li>
@@ -170,14 +170,14 @@ export default function BillingFAQsPage() {
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="How do I get an invoice or receipt?"
                 answer={
                   <div className="space-y-2">
                     <p>All invoices and receipts are automatically generated and can be accessed in your account:</p>
                     <ol className="list-decimal pl-5 space-y-1">
-                      <li>Go to Settings > Billing > Invoices</li>
+                      <li>Go to Settings &gt; Billing &gt; Invoices</li>
                       <li>You'll see a list of all past invoices</li>
                       <li>Click "Download" to get a PDF copy of any invoice</li>
                       <li>Click "Send by Email" to have the invoice sent to your email address</li>
@@ -186,8 +186,8 @@ export default function BillingFAQsPage() {
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="What happens if I cancel my subscription?"
                 answer={
                   <div className="space-y-2">
@@ -199,12 +199,12 @@ export default function BillingFAQsPage() {
                       <li>In the free version, you can still access your data but can't send new messages or use premium features</li>
                       <li>Your data is retained for 90 days after cancellation, after which it may be deleted</li>
                     </ul>
-                    <p>To cancel your subscription, go to Settings > Billing > Subscription and click "Cancel Subscription."</p>
+                    <p>To cancel your subscription, go to Settings &gt; Billing &gt; Subscription and click "Cancel Subscription."</p>
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="Do you offer refunds?"
                 answer={
                   <div className="space-y-2">
@@ -219,8 +219,8 @@ export default function BillingFAQsPage() {
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="Do you offer discounts for nonprofits or educational institutions?"
                 answer={
                   <div className="space-y-2">
@@ -234,8 +234,8 @@ export default function BillingFAQsPage() {
                   </div>
                 }
               />
-              
-              <FAQItem 
+
+              <FAQItem
                 question="What are the costs for additional phone numbers?"
                 answer={
                   <div className="space-y-2">
@@ -245,13 +245,13 @@ export default function BillingFAQsPage() {
                       <li>Toll-free numbers: $10/month per number</li>
                       <li>Vanity numbers: $15/month per number (plus one-time setup fee)</li>
                     </ul>
-                    <p>To add a phone number, go to Settings > Phone Numbers > Add Number.</p>
+                    <p>To add a phone number, go to Settings &gt; Phone Numbers &gt; Add Number.</p>
                     <p>If you need to port an existing number to ClientComm, there's a one-time porting fee of $20 per number.</p>
                   </div>
                 }
               />
             </div>
-            
+
             <div className="bg-secondary/20 rounded-xl p-8 text-center">
               <h2 className="text-2xl font-bold mb-4">Still have questions?</h2>
               <p className="text-lg text-muted-foreground mb-6">

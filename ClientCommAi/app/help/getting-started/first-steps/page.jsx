@@ -20,7 +20,7 @@ export default function FirstStepsPage() {
             <ChevronRight className="h-4 w-4 mx-2" />
             <span>First Steps</span>
           </div>
-          
+
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -32,17 +32,17 @@ export default function FirstStepsPage() {
               <span className="mx-2">•</span>
               <span>7 min read</span>
             </div>
-            
+
             <div className="prose prose-lg max-w-none">
               <p className="lead">
                 Now that you've set up your ClientComm account, it's time to take your first steps with the platform. This guide will walk you through the essential actions to get the most out of ClientComm right from the start.
               </p>
-              
+
               <h2>Your First-Day Checklist</h2>
               <p>
                 Here's a quick checklist of tasks to complete on your first day with ClientComm:
               </p>
-              
+
               <div className="not-prose bg-card border border-border rounded-xl p-6 my-8">
                 <ul className="space-y-4">
                   <li className="flex items-start gap-3">
@@ -82,7 +82,7 @@ export default function FirstStepsPage() {
                   </li>
                 </ul>
               </div>
-              
+
               <h2>Sending Your First Message</h2>
               <p>
                 Let's start by sending your first message through ClientComm:
@@ -94,14 +94,14 @@ export default function FirstStepsPage() {
                 <li>Type your message in the text field</li>
                 <li>Click "Send" to deliver your message</li>
               </ol>
-              
+
               <div className="my-8 rounded-xl overflow-hidden border border-border">
                 <div className="relative aspect-video">
-                  <Image 
-                    src="https://images.unsplash.com/photo-1611746869696-d09bce200020?q=80&w=1200&auto=format&fit=crop" 
-                    alt="Sending a message in ClientComm" 
-                    fill 
-                    className="object-cover" 
+                  <Image
+                    src="https://images.unsplash.com/photo-1611746869696-d09bce200020?q=80&w=1200&auto=format&fit=crop"
+                    alt="Sending a message in ClientComm"
+                    fill
+                    className="object-cover"
                   />
                 </div>
                 <div className="p-4 bg-card">
@@ -110,78 +110,78 @@ export default function FirstStepsPage() {
                   </p>
                 </div>
               </div>
-              
+
               <h2>Creating Message Templates</h2>
               <p>
                 Message templates save time and ensure consistency in your communications:
               </p>
               <ol>
-                <li>Go to Settings > Message Templates</li>
+                <li>Go to Settings &gt; Message Templates</li>
                 <li>Click "Create New Template"</li>
                 <li>Give your template a name (e.g., "Appointment Confirmation")</li>
                 <li>Write your message, using variables like {"{client_name}"} or {"{appointment_time}"} where needed</li>
                 <li>Save your template</li>
               </ol>
-              
+
               <p>
                 Now when composing a message, you can select this template from the dropdown menu, and ClientComm will automatically fill in the variables with the appropriate information.
               </p>
-              
+
               <h2>Connecting Your Calendar</h2>
               <p>
                 Integrating your calendar enables scheduling features:
               </p>
               <ol>
-                <li>Go to Settings > Integrations</li>
+                <li>Go to Settings &gt; Integrations</li>
                 <li>Click on "Calendar"</li>
                 <li>Select your calendar provider (Google Calendar, Outlook, etc.)</li>
                 <li>Follow the authentication steps to connect your account</li>
                 <li>Set your availability preferences</li>
               </ol>
-              
+
               <div className="bg-muted rounded-xl p-6 my-8">
                 <h3 className="text-xl font-semibold mb-2">Pro Tip</h3>
                 <p className="mb-0">
-                  After connecting your calendar, create buffer times between appointments to give yourself breathing room. You can set this up in Settings > Scheduling > Buffer Times.
+                  After connecting your calendar, create buffer times between appointments to give yourself breathing room. You can set this up in Settings &gt; Scheduling &gt; Buffer Times.
                 </p>
               </div>
-              
+
               <h2>Setting Up Your AI Assistant</h2>
               <p>
                 ClientComm's AI can handle routine client inquiries:
               </p>
               <ol>
-                <li>Go to Settings > AI Assistant</li>
+                <li>Go to Settings &gt; AI Assistant</li>
                 <li>Click "Enable AI Assistant"</li>
                 <li>Complete the AI training by providing information about your business, services, and common client questions</li>
                 <li>Set up response rules (which messages the AI should handle vs. which should be escalated to you)</li>
                 <li>Test your AI by sending it sample questions</li>
               </ol>
-              
+
               <p>
                 The more information you provide during setup, the more effective your AI assistant will be. You can always refine its responses over time.
               </p>
-              
+
               <h2>Creating Your First Automation</h2>
               <p>
                 Automations help you stay in touch with clients without manual effort:
               </p>
               <ol>
-                <li>Go to Automation > Create New</li>
+                <li>Go to Automation &gt; Create New</li>
                 <li>Select "Follow-up Sequence" from the template options</li>
                 <li>Define your trigger event (e.g., "After appointment")</li>
                 <li>Create messages for your sequence (e.g., thank you message 1 day after, feedback request 3 days after)</li>
                 <li>Set conditions for when the automation should end</li>
                 <li>Save and activate your automation</li>
               </ol>
-              
+
               <div className="my-8 rounded-xl overflow-hidden border border-border">
                 <div className="relative aspect-video">
-                  <Image 
-                    src="https://images.unsplash.com/photo-1600880292203-757bb62b4baf?q=80&w=1200&auto=format&fit=crop" 
-                    alt="Automation workflow in ClientComm" 
-                    fill 
-                    className="object-cover" 
+                  <Image
+                    src="https://images.unsplash.com/photo-1600880292203-757bb62b4baf?q=80&w=1200&auto=format&fit=crop"
+                    alt="Automation workflow in ClientComm"
+                    fill
+                    className="object-cover"
                   />
                 </div>
                 <div className="p-4 bg-card">
@@ -190,7 +190,7 @@ export default function FirstStepsPage() {
                   </p>
                 </div>
               </div>
-              
+
               <h2>Next Steps</h2>
               <p>
                 After completing these first steps, you might want to explore:
@@ -202,7 +202,7 @@ export default function FirstStepsPage() {
                 <li>Exploring analytics to track client engagement</li>
                 <li>Setting up integrations with your other business tools</li>
               </ul>
-              
+
               <div className="bg-secondary/20 rounded-xl p-6 my-8">
                 <h3 className="text-xl font-semibold mb-2">Weekly Webinars</h3>
                 <p className="mb-4">
@@ -214,7 +214,7 @@ export default function FirstStepsPage() {
               </div>
             </div>
           </motion.div>
-          
+
           {/* Navigation */}
           <div className="flex justify-between items-center mt-12 pt-8 border-t">
             <Button variant="outline" asChild>

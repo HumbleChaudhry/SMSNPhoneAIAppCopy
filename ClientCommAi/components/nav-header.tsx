@@ -48,6 +48,9 @@ export function NavHeader() {
               <Link href="/features/companies" className="text-base font-medium text-foreground/90 hover:text-foreground hover:scale-105 transition-transform">
                 Companies
               </Link>
+              <Link href="/pricing" className="text-base font-medium text-foreground/90 hover:text-foreground hover:scale-105 transition-transform">
+                Pricing
+              </Link>
             </nav>
           </div>
 

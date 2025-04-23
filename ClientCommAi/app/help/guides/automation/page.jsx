@@ -20,7 +20,7 @@ export default function AutomationGuidePage() {
             <ChevronRight className="h-4 w-4 mx-2" />
             <span>Automation</span>
           </div>
-          
+
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -32,17 +32,17 @@ export default function AutomationGuidePage() {
               <span className="mx-2">•</span>
               <span>12 min read</span>
             </div>
-            
+
             <div className="prose prose-lg max-w-none">
               <p className="lead">
                 ClientComm's automation features allow you to create custom message generators for reminders, follow-ups, and promotions that keep your clients engaged without requiring manual effort. This guide will help you set up effective automated sequences.
               </p>
-              
+
               <h2>Understanding Automation Types</h2>
               <p>
                 ClientComm offers several types of automations to suit different business needs:
               </p>
-              
+
               <div className="not-prose bg-card border border-border rounded-xl p-6 my-8">
                 <ul className="space-y-6">
                   <li>
@@ -67,19 +67,19 @@ export default function AutomationGuidePage() {
                   </li>
                 </ul>
               </div>
-              
+
               <h2>Creating Your First Automation</h2>
               <p>
                 Let's walk through the process of creating a basic follow-up sequence:
               </p>
-              
+
               <h3>Step 1: Access the Automation Builder</h3>
               <ol>
                 <li>Go to Automation in the main navigation</li>
                 <li>Click "Create New Automation"</li>
                 <li>Choose "Follow-up Sequence" from the template options (or "Start from Scratch")</li>
               </ol>
-              
+
               <h3>Step 2: Define Your Trigger</h3>
               <p>
                 The trigger is the event that starts your automation:
@@ -98,14 +98,14 @@ export default function AutomationGuidePage() {
                 <li>Configure the trigger settings (e.g., which appointment types, which tags, etc.)</li>
                 <li>Set any conditions that must be met for the trigger to activate</li>
               </ol>
-              
+
               <div className="my-8 rounded-xl overflow-hidden border border-border">
                 <div className="relative aspect-video">
-                  <Image 
-                    src="https://images.unsplash.com/photo-1600880292203-757bb62b4baf?q=80&w=1200&auto=format&fit=crop" 
-                    alt="Automation Trigger Setup" 
-                    fill 
-                    className="object-cover" 
+                  <Image
+                    src="https://images.unsplash.com/photo-1600880292203-757bb62b4baf?q=80&w=1200&auto=format&fit=crop"
+                    alt="Automation Trigger Setup"
+                    fill
+                    className="object-cover"
                   />
                 </div>
                 <div className="p-4 bg-card">
@@ -114,7 +114,7 @@ export default function AutomationGuidePage() {
                   </p>
                 </div>
               </div>
-              
+
               <h3>Step 3: Build Your Message Sequence</h3>
               <p>
                 Now you'll create the series of messages to be sent:
@@ -133,7 +133,7 @@ export default function AutomationGuidePage() {
                 <li>Click "Add Step" again to add more messages to your sequence</li>
                 <li>For each additional message, set its content and timing relative to the previous step</li>
               </ol>
-              
+
               <div className="not-prose bg-muted rounded-xl p-6 my-8 flex gap-4">
                 <Lightbulb className="h-6 w-6 text-primary flex-shrink-0 mt-1" />
                 <div>
@@ -143,7 +143,7 @@ export default function AutomationGuidePage() {
                   </p>
                 </div>
               </div>
-              
+
               <h3>Step 4: Add Conditional Logic (Optional)</h3>
               <p>
                 Make your automation smarter with conditional branches:
@@ -154,11 +154,11 @@ export default function AutomationGuidePage() {
                 <li>Create different paths for different conditions</li>
                 <li>Add appropriate steps to each path</li>
               </ol>
-              
+
               <p>
                 For example, you might send one follow-up to clients who opened but didn't respond to your first message, and a different follow-up to those who didn't open it at all.
               </p>
-              
+
               <h3>Step 5: Set End Conditions</h3>
               <p>
                 Define when a client should exit the automation:
@@ -174,7 +174,7 @@ export default function AutomationGuidePage() {
                   </ul>
                 </li>
               </ol>
-              
+
               <h3>Step 6: Review and Activate</h3>
               <ol>
                 <li>Review your entire automation flow</li>
@@ -183,12 +183,12 @@ export default function AutomationGuidePage() {
                 <li>Name your automation and add a description</li>
                 <li>Click "Activate" to make it live</li>
               </ol>
-              
+
               <h2>Advanced Automation Features</h2>
               <p>
                 Once you're comfortable with basic automations, explore these advanced features:
               </p>
-              
+
               <h3>Action Steps</h3>
               <p>
                 Beyond sending messages, automations can perform various actions:
@@ -201,7 +201,7 @@ export default function AutomationGuidePage() {
                 <li><strong>Add to Group:</strong> Place the client in a specific group</li>
                 <li><strong>Webhook:</strong> Trigger an action in another system</li>
               </ul>
-              
+
               <h3>Complex Conditions</h3>
               <p>
                 Create sophisticated logic with multiple conditions:
@@ -212,14 +212,14 @@ export default function AutomationGuidePage() {
                 <li><strong>Interaction History:</strong> Consider past client behavior</li>
                 <li><strong>Time-Based Conditions:</strong> Factor in timing elements</li>
               </ul>
-              
+
               <div className="my-8 rounded-xl overflow-hidden border border-border">
                 <div className="relative aspect-video">
-                  <Image 
-                    src="https://images.unsplash.com/photo-1551288049-bebda4e38f71?q=80&w=1200&auto=format&fit=crop" 
-                    alt="Complex Automation Flow" 
-                    fill 
-                    className="object-cover" 
+                  <Image
+                    src="https://images.unsplash.com/photo-1551288049-bebda4e38f71?q=80&w=1200&auto=format&fit=crop"
+                    alt="Complex Automation Flow"
+                    fill
+                    className="object-cover"
                   />
                 </div>
                 <div className="p-4 bg-card">
@@ -228,7 +228,7 @@ export default function AutomationGuidePage() {
                   </p>
                 </div>
               </div>
-              
+
               <h3>A/B Testing</h3>
               <p>
                 Test different messages to see which performs better:
@@ -240,12 +240,12 @@ export default function AutomationGuidePage() {
                 <li>The system will automatically track which performs better</li>
                 <li>After sufficient data is collected, you can select "Use Winner" to automatically use the best-performing version</li>
               </ol>
-              
+
               <h2>Automation Templates</h2>
               <p>
                 ClientComm includes several pre-built templates you can customize:
               </p>
-              
+
               <div className="not-prose bg-card border border-border rounded-xl p-6 my-8">
                 <ul className="space-y-4">
                   <li className="flex items-start gap-3">
@@ -295,21 +295,21 @@ export default function AutomationGuidePage() {
                   </li>
                 </ul>
               </div>
-              
+
               <h2>Monitoring Automation Performance</h2>
               <p>
                 Track how your automations are performing:
               </p>
               <ul>
-                <li>Go to Automation > Analytics to view performance metrics</li>
+                <li>Go to Automation &gt; Analytics to view performance metrics</li>
                 <li>Monitor key stats like open rates, response rates, and goal completion</li>
                 <li>View the number of clients currently in each automation</li>
                 <li>Identify bottlenecks or drop-off points in your sequences</li>
                 <li>Compare performance across different automations</li>
               </ul>
-              
+
               <h2>Best Practices for Effective Automations</h2>
-              
+
               <h3>Timing Considerations</h3>
               <ul>
                 <li>Space out messages appropriately (not too frequent, not too sparse)</li>
@@ -317,7 +317,7 @@ export default function AutomationGuidePage() {
                 <li>Avoid sending messages outside of business hours</li>
                 <li>Allow sufficient time for clients to respond before following up</li>
               </ul>
-              
+
               <h3>Message Content Tips</h3>
               <ul>
                 <li>Keep messages concise and focused</li>
@@ -326,7 +326,7 @@ export default function AutomationGuidePage() {
                 <li>Vary your message types to maintain engagement</li>
                 <li>Ensure each message adds value (don't just send reminders)</li>
               </ul>
-              
+
               <h3>Automation Management</h3>
               <ul>
                 <li>Regularly review and update your automations</li>
@@ -335,7 +335,7 @@ export default function AutomationGuidePage() {
                 <li>Always provide an easy way for clients to opt out</li>
                 <li>Monitor performance and refine based on results</li>
               </ul>
-              
+
               <div className="bg-secondary/20 rounded-xl p-6 my-8">
                 <h3 className="text-xl font-semibold mb-2">Need Inspiration?</h3>
                 <p className="mb-4">
@@ -347,7 +347,7 @@ export default function AutomationGuidePage() {
               </div>
             </div>
           </motion.div>
-          
+
           {/* Navigation */}
           <div className="flex justify-between items-center mt-12 pt-8 border-t">
             <Button variant="outline" asChild>

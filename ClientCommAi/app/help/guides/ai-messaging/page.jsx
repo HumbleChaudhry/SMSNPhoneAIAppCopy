@@ -20,7 +20,7 @@ export default function AIMessagingGuidePage() {
             <ChevronRight className="h-4 w-4 mx-2" />
             <span>AI Messaging</span>
           </div>
-          
+
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -32,12 +32,12 @@ export default function AIMessagingGuidePage() {
               <span className="mx-2">•</span>
               <span>10 min read</span>
             </div>
-            
+
             <div className="prose prose-lg max-w-none">
               <p className="lead">
                 ClientComm's AI-powered messaging system can handle routine client inquiries, provide information, and even schedule appointments automatically. This guide will help you set up and optimize your AI assistant for maximum efficiency.
               </p>
-              
+
               <h2>How AI Messaging Works</h2>
               <p>
                 ClientComm's AI assistant uses advanced natural language processing to understand client messages and respond appropriately. The system:
@@ -49,14 +49,14 @@ export default function AIMessagingGuidePage() {
                 <li>Escalates complex questions to you when necessary</li>
                 <li>Learns from your corrections and feedback over time</li>
               </ul>
-              
+
               <div className="my-8 rounded-xl overflow-hidden border border-border">
                 <div className="relative aspect-video">
-                  <Image 
-                    src="https://images.unsplash.com/photo-1677442135136-760c813a6f14?q=80&w=1200&auto=format&fit=crop" 
-                    alt="AI Messaging Flow" 
-                    fill 
-                    className="object-cover" 
+                  <Image
+                    src="https://images.unsplash.com/photo-1677442135136-760c813a6f14?q=80&w=1200&auto=format&fit=crop"
+                    alt="AI Messaging Flow"
+                    fill
+                    className="object-cover"
                   />
                 </div>
                 <div className="p-4 bg-card">
@@ -65,15 +65,15 @@ export default function AIMessagingGuidePage() {
                   </p>
                 </div>
               </div>
-              
+
               <h2>Setting Up Your AI Assistant</h2>
               <p>
                 To get the most out of AI messaging, you'll need to properly train and configure your assistant:
               </p>
-              
+
               <h3>Step 1: Enable AI Messaging</h3>
               <ol>
-                <li>Go to Settings > AI Assistant</li>
+                <li>Go to Settings &gt; AI Assistant</li>
                 <li>Toggle "Enable AI Assistant" to ON</li>
                 <li>Choose your AI response mode:
                   <ul>
@@ -83,32 +83,32 @@ export default function AIMessagingGuidePage() {
                   </ul>
                 </li>
               </ol>
-              
+
               <h3>Step 2: Train Your AI</h3>
               <p>
                 The AI needs information about your business to provide accurate responses:
               </p>
               <ol>
-                <li>Go to Settings > AI Assistant > Training</li>
+                <li>Go to Settings &gt; AI Assistant &gt; Training</li>
                 <li>Complete the Business Profile section with details about your services, hours, pricing, etc.</li>
                 <li>Add FAQs that your clients commonly ask</li>
                 <li>Upload any documents (brochures, service menus, etc.) that contain relevant information</li>
                 <li>Review and approve the AI's knowledge summary</li>
               </ol>
-              
+
               <div className="bg-muted rounded-xl p-6 my-8">
                 <h3 className="text-xl font-semibold mb-2">Pro Tip</h3>
                 <p className="mb-0">
                   The more comprehensive information you provide during training, the more accurate your AI's responses will be. Be especially thorough with pricing, service details, and business policies.
                 </p>
               </div>
-              
+
               <h3>Step 3: Configure Response Rules</h3>
               <p>
                 Set guidelines for when the AI should handle messages vs. when to escalate to you:
               </p>
               <ol>
-                <li>Go to Settings > AI Assistant > Response Rules</li>
+                <li>Go to Settings &gt; AI Assistant &gt; Response Rules</li>
                 <li>Set up rules based on:
                   <ul>
                     <li><strong>Message Content:</strong> Keywords or topics the AI should or shouldn't handle</li>
@@ -120,31 +120,31 @@ export default function AIMessagingGuidePage() {
                 <li>Configure escalation settings (when and how to notify you)</li>
                 <li>Set up your away message for when you're unavailable</li>
               </ol>
-              
+
               <h3>Step 4: Customize AI Personality</h3>
               <p>
                 Adjust how your AI assistant communicates to match your brand voice:
               </p>
               <ol>
-                <li>Go to Settings > AI Assistant > Personality</li>
+                <li>Go to Settings &gt; AI Assistant &gt; Personality</li>
                 <li>Adjust tone settings (formal vs. casual, enthusiastic vs. reserved, etc.)</li>
                 <li>Set message length preference (concise vs. detailed)</li>
                 <li>Configure greeting and sign-off styles</li>
                 <li>Add any specific phrases to use or avoid</li>
               </ol>
-              
+
               <h2>Testing Your AI Assistant</h2>
               <p>
                 Before letting your AI interact with real clients, it's important to test it thoroughly:
               </p>
               <ol>
-                <li>Go to Settings > AI Assistant > Test Mode</li>
+                <li>Go to Settings &gt; AI Assistant &gt; Test Mode</li>
                 <li>Send test messages that mimic common client inquiries</li>
                 <li>Review the AI's responses for accuracy and tone</li>
                 <li>Make corrections and provide feedback to improve future responses</li>
                 <li>Test edge cases and complex scenarios</li>
               </ol>
-              
+
               <div className="not-prose bg-primary/10 border border-primary/20 rounded-xl p-6 my-8 flex gap-4">
                 <AlertCircle className="h-6 w-6 text-primary flex-shrink-0 mt-1" />
                 <div>
@@ -154,20 +154,20 @@ export default function AIMessagingGuidePage() {
                   </p>
                 </div>
               </div>
-              
+
               <h2>Managing AI Conversations</h2>
               <p>
                 Once your AI assistant is active, you'll want to monitor and manage its conversations:
               </p>
-              
+
               <h3>Monitoring AI Activity</h3>
               <ul>
-                <li>Go to Messages > AI Handled to see all conversations managed by the AI</li>
+                <li>Go to Messages &gt; AI Handled to see all conversations managed by the AI</li>
                 <li>Review conversation transcripts to ensure quality</li>
                 <li>Check the AI confidence score for each response</li>
                 <li>Monitor escalation frequency and reasons</li>
               </ul>
-              
+
               <h3>Providing Feedback</h3>
               <p>
                 Help your AI improve by providing feedback:
@@ -178,7 +178,7 @@ export default function AIMessagingGuidePage() {
                 <li>Add explanations for why certain responses are better than others</li>
                 <li>Regularly review the "Learning Opportunities" section to address common AI mistakes</li>
               </ol>
-              
+
               <h3>Taking Over Conversations</h3>
               <p>
                 Sometimes you'll need to step in:
@@ -189,21 +189,21 @@ export default function AIMessagingGuidePage() {
                 <li>The client will be notified that they're now speaking with a human (if you've enabled this setting)</li>
                 <li>You can return the conversation to AI handling by clicking "Hand Back to AI"</li>
               </ol>
-              
+
               <h2>AI Scheduling Features</h2>
               <p>
                 One of the most powerful features of ClientComm's AI is its ability to schedule appointments:
               </p>
-              
+
               <h3>Setting Up AI Scheduling</h3>
               <ol>
-                <li>Ensure your calendar is connected (Settings > Integrations > Calendar)</li>
-                <li>Go to Settings > AI Assistant > Scheduling</li>
+                <li>Ensure your calendar is connected (Settings &gt; Integrations &gt; Calendar)</li>
+                <li>Go to Settings &gt; AI Assistant &gt; Scheduling</li>
                 <li>Configure which appointment types the AI can book</li>
                 <li>Set buffer times and availability rules</li>
                 <li>Create confirmation and reminder message templates</li>
               </ol>
-              
+
               <h3>How AI Scheduling Works</h3>
               <p>
                 When a client asks about booking an appointment:
@@ -216,14 +216,14 @@ export default function AIMessagingGuidePage() {
                 <li>The AI sends a confirmation message with appointment details</li>
                 <li>The appointment is added to your calendar</li>
               </ol>
-              
+
               <div className="my-8 rounded-xl overflow-hidden border border-border">
                 <div className="relative aspect-video">
-                  <Image 
-                    src="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?q=80&w=1200&auto=format&fit=crop" 
-                    alt="AI Scheduling Example" 
-                    fill 
-                    className="object-cover" 
+                  <Image
+                    src="https://images.unsplash.com/photo-1506784983877-45594efa4cbe?q=80&w=1200&auto=format&fit=crop"
+                    alt="AI Scheduling Example"
+                    fill
+                    className="object-cover"
                   />
                 </div>
                 <div className="p-4 bg-card">
@@ -232,57 +232,57 @@ export default function AIMessagingGuidePage() {
                   </p>
                 </div>
               </div>
-              
+
               <h2>Advanced AI Features</h2>
               <p>
                 Beyond basic messaging and scheduling, ClientComm's AI offers several advanced capabilities:
               </p>
-              
+
               <h3>Multi-language Support</h3>
               <p>
                 The AI can detect and respond in multiple languages:
               </p>
               <ol>
-                <li>Go to Settings > AI Assistant > Languages</li>
+                <li>Go to Settings &gt; AI Assistant &gt; Languages</li>
                 <li>Select which languages your AI should support</li>
                 <li>Provide translations for key business terms and phrases</li>
                 <li>The AI will automatically detect the client's language and respond accordingly</li>
               </ol>
-              
+
               <h3>Sentiment Analysis</h3>
               <p>
                 The AI can detect client sentiment and adjust its responses:
               </p>
               <ol>
-                <li>Enable sentiment analysis in Settings > AI Assistant > Advanced</li>
+                <li>Enable sentiment analysis in Settings &gt; AI Assistant &gt; Advanced</li>
                 <li>Configure response adjustments based on detected sentiment</li>
                 <li>Set up alerts for strongly negative sentiment</li>
-                <li>View sentiment trends in Analytics > Client Sentiment</li>
+                <li>View sentiment trends in Analytics &gt; Client Sentiment</li>
               </ol>
-              
+
               <h3>Custom AI Actions</h3>
               <p>
                 You can create custom actions for your AI to perform:
               </p>
               <ol>
-                <li>Go to Settings > AI Assistant > Custom Actions</li>
+                <li>Go to Settings &gt; AI Assistant &gt; Custom Actions</li>
                 <li>Create triggers based on specific client requests or keywords</li>
                 <li>Configure the action (e.g., sending a specific document, adding the client to a group, etc.)</li>
                 <li>Test the action in the sandbox environment</li>
               </ol>
-              
+
               <h2>Analyzing AI Performance</h2>
               <p>
                 Track how well your AI assistant is performing:
               </p>
               <ul>
-                <li>Go to Analytics > AI Performance to view key metrics</li>
+                <li>Go to Analytics &gt; AI Performance to view key metrics</li>
                 <li>Monitor resolution rate (percentage of inquiries handled without human intervention)</li>
                 <li>Track average response time and client satisfaction</li>
                 <li>Identify common topics and questions</li>
                 <li>Review escalation reasons to identify improvement opportunities</li>
               </ul>
-              
+
               <div className="bg-secondary/20 rounded-xl p-6 my-8">
                 <h3 className="text-xl font-semibold mb-2">AI Optimization Service</h3>
                 <p className="mb-4">
@@ -294,7 +294,7 @@ export default function AIMessagingGuidePage() {
               </div>
             </div>
           </motion.div>
-          
+
           {/* Navigation */}
           <div className="flex justify-between items-center mt-12 pt-8 border-t">
             <Button variant="outline" asChild>
