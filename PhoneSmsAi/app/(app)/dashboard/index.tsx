@@ -53,7 +53,13 @@ function SettingsCard({ onPress }: { onPress: () => void }) {
             <Text variant="titleMedium" style={styles.metricTitle}>Settings</Text>
           </View>
           <View style={styles.settingsContent}>
-            <MaterialCommunityIcons name="chevron-right" size={30} color="#8F0B0B" />
+            <Text variant="displaySmall" style={[styles.metricValue, { opacity: 0 }]}>0</Text>
+            <MaterialCommunityIcons 
+              name="chevron-right" 
+              size={30} 
+              color="#8F0B0B"
+              style={styles.settingsIcon} 
+            />
           </View>
         </Card.Content>
       </Card>
@@ -427,8 +433,14 @@ const styles = StyleSheet.create({
     color: '#000',
   },
   settingsContent: {
-    alignItems: 'flex-end',
-    marginTop: 8,
+    position: 'relative',
+    height: 44,
+    justifyContent: 'center',
+  },
+  settingsIcon: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
   },
   activityContainer: {
     height: 260,
