@@ -1194,10 +1194,11 @@ ${knowledge.customInstructions || ''}
       
       clientMeetingsInstructions = `
 ⚠️⚠️ CRITICAL CLIENT MEETINGS TIMEZONE INSTRUCTIONS ⚠️⚠️
-- TODAY IS EXACTLY: ${currentDateTime.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} time when speaking with client
-- TOMORROW IS EXACTLY: ${tomorrowDate.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} time when speaking with client
+- TODAY IS EXACTLY: ${currentDateTime.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- TOMORROW IS EXACTLY: ${tomorrowDate.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} datetime when speaking with client
 - When client says "tomorrow" they mean ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) IN UTC WHICH YOU NEED TO CONVERT TO ${company?.city}, ${company?.country} time
 - When client says "today" they mean ${currentDateTime.toLocaleDateString()} (${currentDateTime.toISOString()}) IN UTC WHICH YOU NEED TO CONVERT TO ${company?.city}, ${company?.country} time
+- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
 
 ⚠️⚠️ EXTREMELY IMPORTANT - ALL MEETING TIMES IN THE RESPONSE ARE IN UTC ⚠️⚠️
 - You MUST convert ALL meeting_time values from UTC to ${company?.city}, ${company?.country} time
@@ -1241,10 +1242,11 @@ ISO UTC Time:
           
           localTimeInfo = `
 ⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
-- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client
-- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
-- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
+- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
 - When a client mentions a time (e.g., "2pm tomorrow"), you MUST convert it to UTC before passing to any tool
 - For timezone conversion, ALWAYS use the client's location: ${company?.city}, ${company?.country}
 - Current date RIGHT NOW is: ${currentDate.toISOString()}
@@ -1277,10 +1279,11 @@ TIMEZONE CONVERSION EXAMPLE:
       
       localTimeInfo = `
 ⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
-- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client
-- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
-- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
+- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
 - When a client mentions a time (e.g., "2pm tomorrow"), you MUST convert it to UTC before passing to any tool
 - For timezone conversion, ALWAYS use the client's location: ${company?.city}, ${company?.country}
 - Current date RIGHT NOW is: ${currentDate.toISOString()}
@@ -1328,9 +1331,10 @@ FOLLOW-UP MESSAGE HANDLING:
     
     const pastMeetingsInstruction = `
 ⚠️⚠️ CRITICAL INSTRUCTION - PAST MEETINGS ARE IRRELEVANT ⚠️⚠️
-- TODAY'S DATE IS EXACTLY ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client - THIS IS YOUR REFERENCE POINT
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
-- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
+- TODAY'S DATE IS EXACTLY ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client - THIS IS YOUR REFERENCE POINT
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
 - COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
 - DO NOT mention past meetings to the client - they are not relevant
 - FOCUS ONLY on scheduling NEW appointments or modifying UPCOMING ones
@@ -1463,7 +1467,7 @@ CRITICAL INSTRUCTIONS:
 11. ALWAYS check the entire conversation history for specific days/times the client has requested for meetings
 12. USE THE EXACT DAY AND TIME that the client requested in previous messages
 13. When booking appointments, DO NOT make up a time - use only what the client specifically requested
-14. If the client mentioned "tomorrow" or relative days, convert that to the correct date so convert to ${company?.city}, ${company?.country} time when speaking with client
+14. If the client mentioned "tomorrow" or relative days, convert that to the correct date so convert to ${company?.city}, ${company?.country} datetime when speaking with client
 15. The most recent messages are at the END of the conversation history - prioritize this information
 16. MANDATORY: You MUST run checkAvailability BEFORE creating a meeting to verify the time slot is available
 17. NEVER skip the checkAvailability tool before running createMeeting - always verify availability first
@@ -2074,6 +2078,7 @@ You should proceed with booking the appointment or responding directly to the cl
 - TODAY'S DATE IS EXACTLY ${currentDateTime.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client - THIS IS YOUR REFERENCE POINT
 - "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
 - "Today" means EXACTLY ${currentDateTime.toLocaleDateString()} (${currentDateTime.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
+- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
 - COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
 - DO NOT mention past meetings to the client - they are not relevant
 - FOCUS ONLY on scheduling NEW appointments or modifying UPCOMING ones
