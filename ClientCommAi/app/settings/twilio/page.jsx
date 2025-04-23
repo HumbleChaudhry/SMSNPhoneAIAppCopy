@@ -6,6 +6,9 @@ import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 
+// Tell Next.js this page should be dynamically rendered
+export const dynamic = 'force-dynamic';
+
 export default function TwilioConnectPage() {
   const [isConnecting, setIsConnecting] = useState(false);
 

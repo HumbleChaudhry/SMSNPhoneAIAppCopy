@@ -6,6 +6,9 @@ import { useSearchParams } from 'next/navigation';
 import { AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
+// Tell Next.js this page should be dynamically rendered
+export const dynamic = 'force-dynamic';
+
 export default function TwilioConnectErrorPage() {
   const searchParams = useSearchParams();
   const [error, setError] = useState('');

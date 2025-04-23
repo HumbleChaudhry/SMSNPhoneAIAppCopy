@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { exchangeCodeForToken, storeTokenForUser } from '@/lib/twilio';
 
+// Tell Next.js this route should be dynamically rendered
+export const dynamic = 'force-dynamic';
+
 /**
  * This route handles the callback from Twilio Connect after a user authorizes your application.
  * Twilio will redirect to this URL with authorization code or error information.
