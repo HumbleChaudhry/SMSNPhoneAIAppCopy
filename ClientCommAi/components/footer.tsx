@@ -9,23 +9,23 @@ export function Footer() {
           <div className="flex flex-col gap-6">
             <Link href="/" className="flex items-center gap-2">
               <MessageSquareText className="h-8 w-8 text-primary" />
-              <span className="text-xl font-semibold">ClientComm AI</span>
+              <span className="text-xl font-semibold">ClientComm</span>
             </Link>
-            
+
             <Link href="/download" className="font-medium hover:text-primary">
               Download
             </Link>
           </div>
-          
+
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
             <div className="flex flex-col gap-4">
-              <h3 className="font-semibold mb-2">What we do</h3>
-              <Link href="/features" className="text-muted-foreground hover:text-foreground">Features</Link>
-              <Link href="/blog" className="text-muted-foreground hover:text-foreground">Blog</Link>
-              <Link href="/security" className="text-muted-foreground hover:text-foreground">Security</Link>
-              <Link href="/business" className="text-muted-foreground hover:text-foreground">For Business</Link>
+              <h3 className="font-semibold mb-2">Key Features</h3>
+              <Link href="/features/ai-messaging" className="text-muted-foreground hover:text-foreground">AI Messaging</Link>
+              <Link href="/features/automation" className="text-muted-foreground hover:text-foreground">Automated Follow-ups</Link>
+              <Link href="/features/scheduling" className="text-muted-foreground hover:text-foreground">Smart Scheduling</Link>
+              <Link href="/features/companies" className="text-muted-foreground hover:text-foreground">Manage Companies</Link>
             </div>
-            
+
             <div className="flex flex-col gap-4">
               <h3 className="font-semibold mb-2">Who we are</h3>
               <Link href="/about" className="text-muted-foreground hover:text-foreground">About us</Link>
@@ -33,7 +33,7 @@ export function Footer() {
               <Link href="/brand" className="text-muted-foreground hover:text-foreground">Brand Center</Link>
               <Link href="/privacy" className="text-muted-foreground hover:text-foreground">Privacy</Link>
             </div>
-            
+
             <div className="flex flex-col gap-4">
               <h3 className="font-semibold mb-2">Use ClientComm</h3>
               <Link href="/download/android" className="text-muted-foreground hover:text-foreground">Android</Link>
@@ -41,7 +41,7 @@ export function Footer() {
               <Link href="/download/mac-pc" className="text-muted-foreground hover:text-foreground">Mac/PC</Link>
               <Link href="/web" className="text-muted-foreground hover:text-foreground">ClientComm Web</Link>
             </div>
-            
+
             <div className="flex flex-col gap-4">
               <h3 className="font-semibold mb-2">Need help?</h3>
               <Link href="/contact" className="text-muted-foreground hover:text-foreground">Contact Us</Link>
@@ -51,17 +51,20 @@ export function Footer() {
             </div>
           </div>
         </div>
-        
+
         <div className="border-t border-border/10 pt-8">
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">
-              2025 © ClientComm LLC
+              2025 © ClientComm
             </p>
             <div className="flex items-center gap-4">
               <Link href="/terms" className="text-sm text-muted-foreground hover:text-foreground">
-                Terms & Privacy Policy
+                Terms of Service
               </Link>
-              <Link href="/sitemap" className="text-sm text-muted-foreground hover:text-foreground">
+              <Link href="/privacy" className="text-sm text-muted-foreground hover:text-foreground">
+                Privacy Policy
+              </Link>
+              <Link href="/sitemap-page" className="text-sm text-muted-foreground hover:text-foreground">
                 Sitemap
               </Link>
             </div>
@@ -70,4 +73,4 @@ export function Footer() {
       </div>
     </footer>
   )
-} 
+}

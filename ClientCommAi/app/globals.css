@@ -10,7 +10,7 @@
     --card-foreground: 0 0% 98%;
     --popover: 220 20% 14%;
     --popover-foreground: 0 0% 98%;
-    --primary: 12 76% 61%;  /* Klaviyo's coral color */
+    --primary: 0 85% 30%;  /* #8F0B0B - Dark red */
     --primary-foreground: 0 0% 98%;
     --secondary: 220 18% 16%;
     --secondary-foreground: 0 0% 98%;
@@ -22,7 +22,7 @@
     --destructive-foreground: 0 0% 98%;
     --border: 220 18% 20%;
     --input: 220 18% 20%;
-    --ring: 12 76% 61%;
+    --ring: 0 85% 30%;
     --radius: 0.5rem;
   }
 

@@ -1,29 +1,14 @@
 import './globals.css'
-import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import { ThemeProvider } from "@/components/theme-provider"
 import { Toaster } from "@/components/ui/toaster"
 import { NavHeader } from "@/components/nav-header"
 import { Footer } from "@/components/footer"
+import { defaultMetadata } from './metadata'
 
 const inter = Inter({ subsets: ['latin'] })
 
-export const metadata: Metadata = {
-  title: 'ClientComm AI - Simple, private messaging',
-  description: 'Simple, reliable, private messaging and calling for free, available all over the world.',
-  keywords: [
-    'messaging',
-    'private messaging',
-    'secure messaging',
-    'video calls',
-    'voice calls',
-    'free calls',
-    'encrypted messages',
-    'business messaging',
-    'client communication',
-    'message privacy'
-  ],
-}
+export const metadata = defaultMetadata
 
 export default function RootLayout({
   children,
