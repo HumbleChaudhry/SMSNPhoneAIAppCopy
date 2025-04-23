@@ -14,6 +14,9 @@ interface SendMessageParams {
 interface SendMessageProps {
   content: string;
   clientIds: string[];
+  is_ai_response?: boolean;
+  intent?: string;
+  messageType?: string;
 }
 
 class MessageService {
@@ -34,11 +37,16 @@ class MessageService {
         
         // Extract the response string from the AIResponse object
         const responseText = typeof aiResponse === 'object' ? aiResponse.response : aiResponse;
+        const intent = typeof aiResponse === 'object' ? aiResponse.intent : 'auto';
+        const messageType = typeof aiResponse === 'object' ? aiResponse.messageType : 'normal';
         
         if (context.clientId) {
           await this.sendMessage({
             content: responseText,
-            clientIds: [context.clientId]
+            clientIds: [context.clientId],
+            is_ai_response: true,
+            intent: intent,
+            messageType: messageType
           });
         }
         
@@ -61,7 +69,7 @@ class MessageService {
     }
   }
 
-  async sendMessage({ content, clientIds }: SendMessageProps) {
+  async sendMessage({ content, clientIds, is_ai_response, intent, messageType }: SendMessageProps) {
     try {
       // First check if client exists
       if (!clientIds?.length) {
@@ -80,7 +88,10 @@ class MessageService {
           },
           body: JSON.stringify({
             body: content,
-            client_id: clientId
+            client_id: clientId,
+            is_ai_response: is_ai_response || false,
+            intent: intent || 'auto',
+            messageType: messageType || 'normal'
           }),
         });
         

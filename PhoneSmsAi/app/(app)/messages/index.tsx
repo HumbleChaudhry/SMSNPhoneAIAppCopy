@@ -44,6 +44,7 @@ interface Conversation {
   unreadCount: number;
   lastReadAt: string | null;
   messages: Message[];
+  aiEnabled?: boolean;
 }
 
 export default function MessagesScreen() {
@@ -131,6 +132,27 @@ export default function MessagesScreen() {
 
     // First pass: collect all messages by phone number
     const conversationMap = new Map<string, Conversation>();
+
+    // Process function to check if AI should be disabled for a conversation based on messages
+    const checkAiEnabled = (messages: Message[]): boolean => {
+      // Sort messages by creation time (newest first)
+      const sortedMessages = [...messages].sort((a, b) => 
+        new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      );
+      
+      // Find the last outbound message
+      const lastOutboundMessage = sortedMessages.find(msg => msg.direction === 'outbound');
+      
+      // Check if the last outbound message contains a human attention flag
+      if (lastOutboundMessage && 
+          (lastOutboundMessage.body.includes("human assistant will help you") || 
+           (lastOutboundMessage.metadata && 'intent' in lastOutboundMessage.metadata && 
+            lastOutboundMessage.metadata.intent === 'needs_human'))) {
+        return false; // AI disabled
+      }
+      
+      return true; // AI enabled by default
+    };
 
     // SPECIAL HANDLING: First process messages with null client_id
     // to ensure they're included in conversations
@@ -363,7 +385,15 @@ export default function MessagesScreen() {
       conversation.messages.push(msg);
     });
 
-    const result = Array.from(conversationMap.values()).sort(
+    const result = Array.from(conversationMap.values());
+    
+    // Check AI enabled status for each conversation
+    result.forEach(conversation => {
+      conversation.aiEnabled = checkAiEnabled(conversation.messages);
+    });
+    
+    // Sort conversations by last message timestamp
+    result.sort(
       (a, b) =>
         new Date(b.lastMessage.created_at).getTime() -
         new Date(a.lastMessage.created_at).getTime()
@@ -531,6 +561,8 @@ export default function MessagesScreen() {
   const renderItem = ({ item }: { item: any }) => {
     const hasUnread = item.unreadCount > 0;
     const isUnknownClient = !item.client;
+    // Default AI to enabled unless explicitly set to false
+    const aiEnabled = item.aiEnabled !== false;
 
     return (
       <TouchableOpacity
@@ -593,6 +625,12 @@ export default function MessagesScreen() {
               {item.lastMessage.direction === 'outbound' && '↑ '}
               {item.lastMessage.body}
             </Text>
+
+            {aiEnabled && (
+              <View style={styles.aiIndicator}>
+                <Text style={styles.aiText}>AI</Text>
+              </View>
+            )}
 
             {hasUnread && (
               <View style={styles.unreadBadge}>
@@ -845,5 +883,19 @@ const styles = StyleSheet.create({
   loadingText: {
     marginTop: 16,
     color: '#8F8F8F',
+  },
+  aiIndicator: {
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    backgroundColor: 'rgba(200, 200, 200, 0.3)',
+    marginRight: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiText: {
+    fontSize: 10,
+    color: 'rgba(80, 80, 80, 0.7)',
+    fontWeight: '600',
   },
 });

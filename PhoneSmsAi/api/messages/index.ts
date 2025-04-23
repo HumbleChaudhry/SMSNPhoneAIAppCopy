@@ -108,7 +108,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         status: 'pending',
         from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
         to_number: clientData.phone,
-        created_at: new Date().toISOString()
+        created_at: new Date().toISOString(),
+        metadata: {
+          // Include AI response flag and intent if provided
+          is_ai_response: reqBody.is_ai_response || false, 
+          intent: reqBody.intent || null,
+          message_type: reqBody.messageType || null
+        }
       })
       .select()
       .single();

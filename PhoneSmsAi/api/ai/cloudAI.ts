@@ -1535,6 +1535,29 @@ OR
   }
 
   private async executeToolAndGetResponse(parsedToolFeedback: ParsedAIResponse, prompt: string, company: any, messageHistory: MessageHistoryItem[] = []): Promise<AIResponse> {
+    // Check if there's no valid tool or parameters
+    if (!parsedToolFeedback.tool || !parsedToolFeedback.parameters) {
+      console.log('No valid tool or parameters in parsed feedback');
+      
+      // If there's a message, return it
+      if (parsedToolFeedback.message) {
+        return {
+          response: parsedToolFeedback.message,
+          intent: 'auto',
+          messageType: 'normal',
+          newTone: company?.tone || 'casual'
+        };
+      }
+      
+      // No message and no tool - flag for human attention
+      return {
+        response: "I'm having trouble understanding your request. A human assistant will help you shortly.",
+        intent: 'needs_human',
+        messageType: 'error',
+        newTone: company?.tone || 'casual'
+      };
+    }
+
     // Call the appropriate tool based on parsedToolFeedback
     if (parsedToolFeedback.tool && parsedToolFeedback.parameters && toolHandlers[parsedToolFeedback.tool]) {
       const toolResult = await toolHandlers[parsedToolFeedback.tool](parsedToolFeedback.parameters, {});
@@ -1552,6 +1575,8 @@ OR
       );
       
       // Generate AI content to decide the next step based on the tool result
+      let parsedFeedback: ParsedAIResponse = { message: "" };
+      
       try {
         const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
         
@@ -1593,7 +1618,6 @@ NEVER leave the client hanging without a response after tool execution!`;
         console.log(`Loop #${loopCount} feedback response:`, toolFeedbackText);
         
         // Parse the response with enhanced error handling for markdown and explanatory text
-        let parsedFeedback;
         try {
           // First try to extract JSON from code blocks
           let cleanedText = toolFeedbackText.replace(/```json\s*|\s*```/g, '');
@@ -1622,16 +1646,31 @@ NEVER leave the client hanging without a response after tool execution!`;
           }
         }
         
-        // Update the current response for next loop
-        currentResponse = parsedFeedback;
       } catch (toolFeedbackError) {
         console.error('Error getting tool feedback:', toolFeedbackError);
         // Fall back to a generic response if feedback generation fails
+        return {
+          response: "I'm having trouble processing your request. A human assistant will help you shortly.",
+          intent: 'needs_human',
+          messageType: 'error',
+          newTone: company?.tone || 'casual'
+        };
+      }
+      
+      // Check if parsedFeedback exists and has a valid message
+      if (!parsedFeedback || !parsedFeedback.message || parsedFeedback.message.trim() === '') {
+        console.log('Empty response from tool execution feedback');
+        return {
+          response: "I'm having trouble generating a response. A human assistant will help you shortly.",
+          intent: 'needs_human',
+          messageType: 'error',
+          newTone: company?.tone || 'casual'
+        };
       }
       
       // Return a response based on the tool result
       return {
-        response: parsedToolFeedback.message || `I've completed that for you.`,
+        response: parsedFeedback.message || `I've completed that for you.`,
         intent: 'scheduling',
         messageType: 'normal',
         newTone: 'casual'
@@ -1639,8 +1678,18 @@ NEVER leave the client hanging without a response after tool execution!`;
     }
     
     // Default response if no tool execution
+    if (!parsedToolFeedback.message || parsedToolFeedback.message.trim() === '') {
+      console.log('Empty response from parsedToolFeedback');
+      return {
+        response: "I'm having trouble understanding your request. A human assistant will help you shortly.",
+        intent: 'needs_human',
+        messageType: 'error',
+        newTone: company?.tone || 'casual'
+      };
+    }
+    
     return {
-      response: parsedToolFeedback.message || "I'll help you with that.",
+      response: parsedToolFeedback.message,
       intent: 'auto',
       messageType: 'normal',
       newTone: 'casual'
