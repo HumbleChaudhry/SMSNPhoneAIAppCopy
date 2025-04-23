@@ -8,14 +8,14 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // Feature item with optional tooltip
-const FeatureItem = ({ feature, tooltip }) => {
+const FeatureItem = ({ feature, tooltip, textColor = "inherit" }) => {
   if (tooltip) {
     return (
       <TooltipProvider>
         <div className="flex items-start gap-2">
           <Check className="h-5 w-5 text-[#8F0B0B] flex-shrink-0 mt-0.5" />
           <div className="flex items-center gap-1">
-            <span>{feature}</span>
+            <span style={{ color: textColor }}>{feature}</span>
             <Tooltip>
               <TooltipTrigger asChild>
                 <HelpCircle className="h-4 w-4 text-muted-foreground cursor-help" />
@@ -33,7 +33,7 @@ const FeatureItem = ({ feature, tooltip }) => {
   return (
     <div className="flex items-start gap-2">
       <Check className="h-5 w-5 text-[#8F0B0B] flex-shrink-0 mt-0.5" />
-      <span>{feature}</span>
+      <span style={{ color: textColor }}>{feature}</span>
     </div>
   );
 };
@@ -57,7 +57,7 @@ export default function PricingPage() {
         <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto">
           {/* Free Plan */}
           <motion.div
-            className="bg-secondary/10 rounded-xl p-8 border border-border"
+            className="bg-secondary/10 rounded-xl p-8 border border-border flex flex-col h-full"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.2 }}
@@ -86,14 +86,16 @@ export default function PricingPage() {
               </div>
             </div>
 
-            <Button className="w-full bg-white hover:bg-gray-100 text-[#8F0B0B] border border-[#8F0B0B]" size="lg" asChild>
-              <Link href="/signup">Get Started</Link>
-            </Button>
+            <div className="mt-auto pt-4">
+              <Button className="w-full bg-white hover:bg-gray-100 text-[#8F0B0B] border border-[#8F0B0B]" size="lg" asChild>
+                <Link href="/signup">Get Started</Link>
+              </Button>
+            </div>
           </motion.div>
 
           {/* Pro Plan */}
           <motion.div
-            className="bg-white rounded-xl p-8 border border-[#8F0B0B] shadow-lg relative"
+            className="bg-white rounded-xl p-8 border border-[#8F0B0B] shadow-lg relative flex flex-col h-full"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5, delay: 0.4 }}
@@ -116,22 +118,24 @@ export default function PricingPage() {
             <div className="mb-8">
               <h3 className="font-semibold text-lg mb-4 text-[#8F0B0B]">Pro Plan Benefits</h3>
               <div className="space-y-3">
-                <FeatureItem feature="Unlimited messaging" tooltip="No limits on the number of messages you can send" />
-                <FeatureItem feature="Advanced AI capabilities" tooltip="Full access to our AI assistant with custom training" />
-                <FeatureItem feature="Priority support" tooltip="Email and chat support with 4-hour response time" />
-                <FeatureItem feature="Custom company knowledge base" tooltip="Train the AI with your specific business information" />
-                <FeatureItem feature="Additional team members" tooltip="Add up to 5 team members to your account" />
-                <FeatureItem feature="Unlimited contacts" />
-                <FeatureItem feature="Multi-company management" tooltip="Manage up to 3 different company profiles" />
-                <FeatureItem feature="Advanced automation" tooltip="Create complex automated sequences and workflows" />
-                <FeatureItem feature="Custom branding" />
-                <FeatureItem feature="API access" />
+                <FeatureItem feature="Unlimited messaging" tooltip="No limits on the number of messages you can send" textColor="#8F0B0B" />
+                <FeatureItem feature="Advanced AI capabilities" tooltip="Full access to our AI assistant with custom training" textColor="#8F0B0B" />
+                <FeatureItem feature="Priority support" tooltip="Email and chat support with 4-hour response time" textColor="#8F0B0B" />
+                <FeatureItem feature="Custom company knowledge base" tooltip="Train the AI with your specific business information" textColor="#8F0B0B" />
+                <FeatureItem feature="Additional team members" tooltip="Add up to 5 team members to your account" textColor="#8F0B0B" />
+                <FeatureItem feature="Unlimited contacts" textColor="#8F0B0B" />
+                <FeatureItem feature="Multi-company management" tooltip="Manage up to 3 different company profiles" textColor="#8F0B0B" />
+                <FeatureItem feature="Advanced automation" tooltip="Create complex automated sequences and workflows" textColor="#8F0B0B" />
+                <FeatureItem feature="Custom branding" textColor="#8F0B0B" />
+                <FeatureItem feature="API access" textColor="#8F0B0B" />
               </div>
             </div>
 
-            <Button className="w-full bg-[#8F0B0B] hover:bg-[#7a0909] text-white" size="lg" asChild>
-              <Link href="/signup">Upgrade to Pro</Link>
-            </Button>
+            <div className="mt-auto pt-4">
+              <Button className="w-full bg-[#8F0B0B] hover:bg-[#7a0909] text-white" size="lg" asChild>
+                <Link href="/signup">Upgrade to Pro</Link>
+              </Button>
+            </div>
           </motion.div>
         </div>
 
