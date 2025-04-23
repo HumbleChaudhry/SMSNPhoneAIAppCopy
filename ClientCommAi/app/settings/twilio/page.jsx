@@ -91,6 +91,13 @@ export default function TwilioConnectPage() {
                   </p>
                 </div>
 
+                <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 my-4">
+                  <h3 className="font-medium text-yellow-800 mb-2">Important Note:</h3>
+                  <p className="text-sm text-yellow-700">
+                    This integration requires a Twilio Connect application to be approved by Twilio. If you're testing this feature, you may see errors from Twilio about the Connect application not being available.
+                  </p>
+                </div>
+
                 <div className="flex items-center">
                   <a
                     href="https://www.twilio.com/docs/sms/tutorials"

@@ -56,6 +56,7 @@ export async function GET(request) {
     }
   }
 
-  // If we don't have a code or an error, something went wrong
-  return NextResponse.redirect(new URL('/settings/twilio/error?error=missing_parameters', request.url));
+  // If we don't have a code or an error, the user is probably trying to access this URL directly
+  // Redirect them to an explanation page
+  return NextResponse.redirect(new URL('/connect/twilio/error', request.url));
 }
