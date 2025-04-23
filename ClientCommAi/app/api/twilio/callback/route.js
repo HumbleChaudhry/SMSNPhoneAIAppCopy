@@ -57,6 +57,45 @@ export async function GET(request) {
   }
 
   // If we don't have a code or an error, the user is probably trying to access this URL directly
-  // Redirect them to an explanation page
-  return NextResponse.redirect(new URL('/connect/twilio/error', request.url));
+  // Return a simple HTML response with information
+  return new NextResponse(
+    `<!DOCTYPE html>
+    <html>
+      <head>
+        <title>Twilio Connect Callback</title>
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <style>
+          body { font-family: system-ui, sans-serif; line-height: 1.5; padding: 2rem; max-width: 800px; margin: 0 auto; }
+          h1 { color: #8F0B0B; }
+          .card { border: 1px solid #ddd; border-radius: 8px; padding: 1.5rem; margin: 1.5rem 0; background-color: #f9f9f9; }
+          .warning { background-color: #fff5f5; border-color: #feb2b2; }
+          .button { display: inline-block; background-color: #8F0B0B; color: white; padding: 0.5rem 1rem; text-decoration: none; border-radius: 4px; margin-top: 1rem; }
+        </style>
+      </head>
+      <body>
+        <h1>Twilio Connect Callback</h1>
+        <div class="card warning">
+          <h2>Direct Access Detected</h2>
+          <p>This URL is meant to be accessed by Twilio during the OAuth flow, not directly by users.</p>
+          <p>If you're trying to connect your Twilio account, please go to the Twilio settings page and click the "Connect Twilio" button.</p>
+          <a href="/settings/twilio" class="button">Go to Twilio Settings</a>
+        </div>
+        <div class="card">
+          <h2>For Developers</h2>
+          <p>This endpoint expects the following query parameters from Twilio:</p>
+          <ul>
+            <li><code>code</code> - The authorization code</li>
+            <li><code>state</code> - The state parameter for CSRF protection</li>
+          </ul>
+          <p>If you're setting up a Twilio Connect application, use this URL as your Authorize URL.</p>
+        </div>
+      </body>
+    </html>`,
+    {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html',
+      },
+    }
+  );
 }
