@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView } from 'react-native';
+import { View, StyleSheet, ScrollView, Linking } from 'react-native';
 import { Text, Button, Surface, Switch, List, Divider } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -155,7 +155,8 @@ export default function PrivacySecurityScreen() {
               left={props => <List.Icon {...props} icon="file-document" color="#8F0B0B" />}
               right={props => <List.Icon {...props} icon="chevron-right" />}
               onPress={() => {
-                // Navigate to privacy policy
+                // Navigate to privacy policy on the homepage
+                Linking.openURL('https://clientcomm.app/privacy');
               }}
             />
             <Divider />
@@ -165,7 +166,8 @@ export default function PrivacySecurityScreen() {
               left={props => <List.Icon {...props} icon="gavel" color="#8F0B0B" />}
               right={props => <List.Icon {...props} icon="chevron-right" />}
               onPress={() => {
-                // Navigate to terms of service
+                // Navigate to terms of service on the homepage
+                Linking.openURL('https://clientcomm.app/terms');
               }}
             />
           </Surface>

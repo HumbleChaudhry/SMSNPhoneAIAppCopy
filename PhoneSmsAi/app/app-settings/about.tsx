@@ -14,15 +14,15 @@ export default function AboutScreen() {
   };
 
   const openWebsite = () => {
-    Linking.openURL('https://yourcompany.com');
+    Linking.openURL('https://clientcomm.app');
   };
 
   const openPrivacyPolicy = () => {
-    Linking.openURL('https://yourcompany.com/privacy');
+    Linking.openURL('https://clientcomm.app/privacy');
   };
 
   const openTermsOfService = () => {
-    Linking.openURL('https://yourcompany.com/terms');
+    Linking.openURL('https://clientcomm.app/terms');
   };
 
   return (
@@ -89,7 +89,7 @@ export default function AboutScreen() {
           </Text>
           
           <Text style={styles.copyrightText}>
-            © {new Date().getFullYear()} Your Company. All rights reserved.
+            © {new Date().getFullYear()} ClientComm. All rights reserved.
           </Text>
         </View>
       </ScrollView>
