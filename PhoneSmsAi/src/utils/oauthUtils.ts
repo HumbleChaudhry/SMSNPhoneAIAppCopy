@@ -34,9 +34,9 @@ const providerConfigs: Record<OAuthProviderType, OAuthConfig> = {
     redirectPath: '/oauth/google'
   },
   [OAuthProviderType.SETMORE]: {
-    authorizationEndpoint: 'https://my.setmore.com/oauth/authorize',
-    tokenEndpoint: 'https://my.setmore.com/oauth/token',
-    scopes: ['appointments'],
+    authorizationEndpoint: 'https://developer.setmore.com/api/v1/o/oauth2/authorize',
+    tokenEndpoint: 'https://developer.setmore.com/api/v1/o/oauth2/token',
+    scopes: ['profile', 'appointments'],
     redirectPath: '/oauth/setmore'
   },
   [OAuthProviderType.SQUIRE]: {

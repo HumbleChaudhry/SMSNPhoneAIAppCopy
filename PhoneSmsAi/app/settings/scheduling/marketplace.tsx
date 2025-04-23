@@ -9,6 +9,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { initiateOAuth } from '../../../src/utils/oauthUtils';
 import { OAuthProviderType } from '../../../src/services/auth/OAuthTokenManager';
 import SchedulingService, { SchedulingProviderType } from '../../../src/services/scheduling/SchedulingService';
+import { EXPO_PUBLIC_SETMORE_REFRESH_TOKEN } from '@env';
 
 interface ProviderInfo {
   id: string;
@@ -18,6 +19,7 @@ interface ProviderInfo {
   providerType: OAuthProviderType;
   connected: boolean;
   loading: boolean;
+  isComingSoon: boolean;
 }
 
 export default function SchedulingMarketplace() {
@@ -50,7 +52,8 @@ export default function SchedulingMarketplace() {
           icon: 'google',
           providerType: OAuthProviderType.GOOGLE_CALENDAR,
           connected: false,
-          loading: false
+          loading: false,
+          isComingSoon: false
         },
         {
           id: 'setmore',
@@ -59,16 +62,18 @@ export default function SchedulingMarketplace() {
           icon: 'calendar-clock',
           providerType: OAuthProviderType.SETMORE,
           connected: false,
-          loading: false
+          loading: false,
+          isComingSoon: false
         },
         {
           id: 'squire',
-          name: 'Squire',
+          name: 'Squire (Coming Soon)',
           description: 'Connect your Squire appointment system.',
           icon: 'calendar-account',
           providerType: OAuthProviderType.SQUIRE,
           connected: false,
-          loading: false
+          loading: false,
+          isComingSoon: true
         },
         // Coming soon providers
         {
@@ -78,7 +83,8 @@ export default function SchedulingMarketplace() {
           icon: 'microsoft',
           providerType: OAuthProviderType.OUTLOOK,
           connected: false,
-          loading: false
+          loading: false,
+          isComingSoon: true
         },
         {
           id: 'calendly',
@@ -87,7 +93,8 @@ export default function SchedulingMarketplace() {
           icon: 'calendar-check',
           providerType: OAuthProviderType.CALENDLY,
           connected: false,
-          loading: false
+          loading: false,
+          isComingSoon: true
         },
         {
           id: 'square',
@@ -96,7 +103,8 @@ export default function SchedulingMarketplace() {
           icon: 'square',
           providerType: OAuthProviderType.SQUARE,
           connected: false,
-          loading: false
+          loading: false,
+          isComingSoon: true
         }
       ];
       
@@ -130,6 +138,13 @@ export default function SchedulingMarketplace() {
       );
       
       console.log(`Connecting to ${provider.name}...`);
+      
+      // Special case for Setmore which requires user setup
+      if (provider.id === 'setmore') {
+        // Redirect to Setmore setup page
+        router.push('/settings/scheduling/setmore-setup');
+        return;
+      }
       
       // For Android, always use direct mode for Google Calendar 
       const useDirectMode = Platform.OS === 'android' && provider.providerType === OAuthProviderType.GOOGLE_CALENDAR;
@@ -356,8 +371,9 @@ export default function SchedulingMarketplace() {
                   <Button 
                     mode="contained" 
                     onPress={() => handleConnect(provider)}
+                    disabled={provider.isComingSoon}
                   >
-                    Connect
+                    {provider.isComingSoon ? 'Coming Soon' : 'Connect'}
                   </Button>
                 )}
               </Card.Actions>

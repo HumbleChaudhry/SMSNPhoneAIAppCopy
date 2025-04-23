@@ -3,6 +3,7 @@ import GoogleCalendarService from './GoogleCalendarService';
 import OutlookCalendarService from './OutlookCalendarService';
 import CalendlyService from './CalendlyService';
 import OAuthTokenManager, { OAuthProviderType } from '../auth/OAuthTokenManager';
+import SetmoreClient from './SetmoreService';
 
 export enum SchedulingProviderType {
   INTERNAL = 'internal',
@@ -46,12 +47,14 @@ export class SchedulingService {
   private googleCalendarService: GoogleCalendarService;
   private outlookCalendarService: OutlookCalendarService;
   private calendlyService: CalendlyService;
+  private setmoreClient: SetmoreClient;
 
   constructor(companyId: string) {
     this.companyId = companyId;
     this.googleCalendarService = new GoogleCalendarService(companyId);
     this.outlookCalendarService = new OutlookCalendarService(companyId);
     this.calendlyService = new CalendlyService(companyId);
+    this.setmoreClient = new SetmoreClient(companyId);
   }
 
   /**
@@ -565,6 +568,11 @@ export class SchedulingService {
     }
   ): Promise<boolean> {
     try {
+      // Special case for Setmore which uses a refresh token from env
+      if (providerType === OAuthProviderType.SETMORE) {
+        return await this.connectSetmoreProvider();
+      }
+      
       // Store the OAuth tokens
       const tokenManager = OAuthTokenManager;
       const success = await tokenManager.storeTokens(
@@ -733,6 +741,74 @@ export class SchedulingService {
         return 'Square';
       default:
         return 'Unknown Provider';
+    }
+  }
+
+  /**
+   * Connect Setmore provider using refresh token
+   */
+  private async connectSetmoreProvider(): Promise<boolean> {
+    try {
+      // Get the refresh token from environment variables
+      const refreshToken = process.env.EXPO_PUBLIC_SETMORE_REFRESH_TOKEN;
+      if (!refreshToken) {
+        console.error('Setmore refresh token not found in environment variables');
+        return false;
+      }
+
+      // Use the refresh token to get an access token
+      const setmoreClient = new SetmoreClient(this.companyId);
+      
+      // This will automatically refresh and store the token
+      await setmoreClient.getAccessToken();
+      
+      // Check if we already have a provider record
+      const { data: existingProvider } = await supabase
+        .from('scheduling_providers')
+        .select('id')
+        .eq('company_id', this.companyId)
+        .eq('provider_type', SchedulingProviderType.SETMORE)
+        .single();
+      
+      if (existingProvider) {
+        // Update the existing provider
+        await supabase
+          .from('scheduling_providers')
+          .update({
+            is_active: true,
+            config: {
+              connected: true,
+              refreshToken: refreshToken
+            },
+            updated_at: new Date().toISOString()
+          })
+          .eq('id', existingProvider.id);
+      } else {
+        // Create a new provider
+        await supabase
+          .from('scheduling_providers')
+          .insert({
+            company_id: this.companyId,
+            provider_type: SchedulingProviderType.SETMORE,
+            name: 'Setmore',
+            is_active: true,
+            is_default: false,
+            config: {
+              connected: true,
+              refreshToken: refreshToken
+            },
+            field_mapping: {
+              title: 'label',
+              description: 'comment',
+              location: 'location'
+            }
+          });
+      }
+      
+      return true;
+    } catch (error) {
+      console.error('Error connecting Setmore provider:', error);
+      return false;
     }
   }
 }
