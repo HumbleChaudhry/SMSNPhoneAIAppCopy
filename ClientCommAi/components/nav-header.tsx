@@ -2,12 +2,14 @@
 
 import { useState, useEffect } from "react"
 import Link from "next/link"
+import { usePathname } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { MessageSquareText } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 export function NavHeader() {
   const [isScrolled, setIsScrolled] = useState(false)
+  const pathname = usePathname()
 
   useEffect(() => {
     const handleScroll = () => {
@@ -17,6 +19,10 @@ export function NavHeader() {
     window.addEventListener("scroll", handleScroll)
     return () => window.removeEventListener("scroll", handleScroll)
   }, [])
+
+  const isActive = (path: string) => {
+    return pathname === path || pathname?.startsWith(path + '/')
+  }
 
   return (
     <header className={cn(
@@ -36,19 +42,59 @@ export function NavHeader() {
             </Link>
 
             <nav className="hidden md:flex items-center gap-6">
-              <Link href="/features/ai-messaging" className="text-base font-medium text-foreground/90 hover:text-foreground hover:scale-105 transition-transform">
+              <Link
+                href="/features/ai-messaging"
+                className={cn(
+                  "text-base font-medium hover:scale-105 transition-transform",
+                  isActive('/features/ai-messaging')
+                    ? "text-[#8F0B0B] font-semibold"
+                    : "text-foreground/90 hover:text-foreground"
+                )}
+              >
                 AI Messaging
               </Link>
-              <Link href="/features/automation" className="text-base font-medium text-foreground/90 hover:text-foreground hover:scale-105 transition-transform">
+              <Link
+                href="/features/automation"
+                className={cn(
+                  "text-base font-medium hover:scale-105 transition-transform",
+                  isActive('/features/automation')
+                    ? "text-[#8F0B0B] font-semibold"
+                    : "text-foreground/90 hover:text-foreground"
+                )}
+              >
                 Automation
               </Link>
-              <Link href="/features/scheduling" className="text-base font-medium text-foreground/90 hover:text-foreground hover:scale-105 transition-transform">
+              <Link
+                href="/features/scheduling"
+                className={cn(
+                  "text-base font-medium hover:scale-105 transition-transform",
+                  isActive('/features/scheduling')
+                    ? "text-[#8F0B0B] font-semibold"
+                    : "text-foreground/90 hover:text-foreground"
+                )}
+              >
                 Scheduling
               </Link>
-              <Link href="/features/companies" className="text-base font-medium text-foreground/90 hover:text-foreground hover:scale-105 transition-transform">
+              <Link
+                href="/features/companies"
+                className={cn(
+                  "text-base font-medium hover:scale-105 transition-transform",
+                  isActive('/features/companies')
+                    ? "text-[#8F0B0B] font-semibold"
+                    : "text-foreground/90 hover:text-foreground"
+                )}
+              >
                 Companies
               </Link>
-              <Link href="/pricing" className="text-base font-medium text-foreground/90 hover:text-foreground hover:scale-105 transition-transform">
+              <Link
+                href="/pricing"
+                className={cn(
+                  "text-base font-medium hover:scale-105 transition-transform",
+                  isActive('/pricing')
+                    ? "text-[#8F0B0B] font-semibold"
+                    : "text-foreground/90 hover:text-foreground"
+                )}
+              >
                 Pricing
               </Link>
             </nav>
