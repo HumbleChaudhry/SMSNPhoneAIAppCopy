@@ -7,12 +7,12 @@ import { ScrollReveal } from '@/components/scroll-reveal';
 import { Card3D } from '@/components/card-3d';
 import { GradientText, ShimmerText } from '@/components/gradient-text';
 import { AnimatedButton } from '@/components/animated-button';
-import { Download, CheckCircle, Monitor, Shield, Zap, Laptop } from 'lucide-react';
+import { Download, CheckCircle, Monitor, Shield, Zap, Laptop, Smartphone } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export default function MacPcDownloadPage() {
   const [activeTab, setActiveTab] = useState('windows');
-  
+
   const features = [
     {
       icon: <Monitor className="h-8 w-8 text-primary" />,
@@ -77,8 +77,8 @@ export default function MacPcDownloadPage() {
   const currentPlatform = platforms[activeTab as keyof typeof platforms];
 
   return (
-    <PageLayout 
-      title="ClientComm for Desktop" 
+    <PageLayout
+      title="ClientComm for Desktop"
       subtitle="Download our desktop application for Windows, Mac, or Linux and enjoy the full ClientComm experience."
     >
       {/* Platform Tabs */}
@@ -125,30 +125,30 @@ export default function MacPcDownloadPage() {
                 <span>Size: {currentPlatform.size}</span>
               </div>
             </div>
-            
+
             <div className="mt-8">
-              <AnimatedButton 
-                href={currentPlatform.downloadUrl} 
-                variant="glow" 
+              <AnimatedButton
+                href={currentPlatform.downloadUrl}
+                variant="glow"
                 size="lg"
                 icon={<Download className="h-5 w-5" />}
                 className="text-lg px-8"
               >
                 Download for {currentPlatform.name}
               </AnimatedButton>
-              
+
               <p className="mt-4 text-sm text-muted-foreground">
                 By downloading, you agree to our <a href="/terms" className="text-primary hover:underline">Terms of Service</a> and <a href="/privacy" className="text-primary hover:underline">Privacy Policy</a>.
               </p>
             </div>
           </div>
-          
+
           <Card3D className="relative aspect-video rounded-xl overflow-hidden">
-            <Image 
-              src={`https://images.unsplash.com/photo-${activeTab === 'windows' ? '1537498425277-c283d32ef9db' : activeTab === 'mac' ? '1517336714731-489689fd1ca8' : '1629654297299-c8a68631ff5e'}?q=80&w=800&auto=format&fit=crop`} 
-              alt={`ClientComm on ${currentPlatform.name}`} 
-              fill 
-              className="object-cover" 
+            <Image
+              src={`https://images.unsplash.com/photo-${activeTab === 'windows' ? '1537498425277-c283d32ef9db' : activeTab === 'mac' ? '1517336714731-489689fd1ca8' : '1629654297299-c8a68631ff5e'}?q=80&w=800&auto=format&fit=crop`}
+              alt={`ClientComm on ${currentPlatform.name}`}
+              fill
+              className="object-cover"
             />
           </Card3D>
         </div>
@@ -162,7 +162,7 @@ export default function MacPcDownloadPage() {
             Our desktop application offers enhanced features for power users.
           </p>
         </div>
-        
+
         <div className="grid md:grid-cols-3 gap-8">
           {features.map((feature, index) => (
             <ScrollReveal key={feature.title} delay={index * 0.1}>
@@ -201,7 +201,7 @@ export default function MacPcDownloadPage() {
             Follow these steps to install ClientComm on your {currentPlatform.name} computer.
           </p>
         </div>
-        
+
         <div className="bg-card border border-border rounded-xl p-8">
           {activeTab === 'windows' && (
             <ol className="space-y-6">
@@ -235,7 +235,7 @@ export default function MacPcDownloadPage() {
               </li>
             </ol>
           )}
-          
+
           {activeTab === 'mac' && (
             <ol className="space-y-6">
               <li className="flex items-start gap-4">
@@ -268,7 +268,7 @@ export default function MacPcDownloadPage() {
               </li>
             </ol>
           )}
-          
+
           {activeTab === 'linux' && (
             <ol className="space-y-6">
               <li className="flex items-start gap-4">
@@ -310,7 +310,7 @@ export default function MacPcDownloadPage() {
           <div className="absolute inset-0 opacity-30">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,#8F0B0B_0%,transparent_70%)]" />
           </div>
-          
+
           <div className="relative z-10">
             <div className="text-center mb-12">
               <h2 className="text-3xl font-bold mb-4">
@@ -320,7 +320,7 @@ export default function MacPcDownloadPage() {
                 ClientComm works seamlessly across all your devices. Download our apps for every platform.
               </p>
             </div>
-            
+
             <div className="grid md:grid-cols-3 gap-8 max-w-4xl mx-auto">
               <div className="bg-card border border-border rounded-xl p-6 text-center">
                 <div className="mb-4 flex justify-center">
@@ -329,16 +329,16 @@ export default function MacPcDownloadPage() {
                 <h3 className="text-xl font-semibold mb-2">Mobile Apps</h3>
                 <p className="text-muted-foreground mb-6">Take ClientComm with you on your smartphone or tablet.</p>
                 <div className="space-y-3">
-                  <AnimatedButton 
-                    href="/download/android" 
+                  <AnimatedButton
+                    href="/download/android"
                     variant="outline"
                     size="sm"
                     className="w-full justify-center"
                   >
                     Android
                   </AnimatedButton>
-                  <AnimatedButton 
-                    href="/download/iphone" 
+                  <AnimatedButton
+                    href="/download/iphone"
                     variant="outline"
                     size="sm"
                     className="w-full justify-center"
@@ -347,7 +347,7 @@ export default function MacPcDownloadPage() {
                   </AnimatedButton>
                 </div>
               </div>
-              
+
               <div className="bg-card border border-border rounded-xl p-6 text-center">
                 <div className="mb-4 flex justify-center">
                   <Laptop className="h-12 w-12 text-primary" />
@@ -355,16 +355,16 @@ export default function MacPcDownloadPage() {
                 <h3 className="text-xl font-semibold mb-2">Desktop Apps</h3>
                 <p className="text-muted-foreground mb-6">Get the full-featured experience on your computer.</p>
                 <div className="space-y-3">
-                  <AnimatedButton 
-                    href="/download/mac-pc?platform=windows" 
+                  <AnimatedButton
+                    href="/download/mac-pc?platform=windows"
                     variant="outline"
                     size="sm"
                     className="w-full justify-center"
                   >
                     Windows
                   </AnimatedButton>
-                  <AnimatedButton 
-                    href="/download/mac-pc?platform=mac" 
+                  <AnimatedButton
+                    href="/download/mac-pc?platform=mac"
                     variant="outline"
                     size="sm"
                     className="w-full justify-center"
@@ -373,15 +373,15 @@ export default function MacPcDownloadPage() {
                   </AnimatedButton>
                 </div>
               </div>
-              
+
               <div className="bg-card border border-border rounded-xl p-6 text-center">
                 <div className="mb-4 flex justify-center">
                   <Monitor className="h-12 w-12 text-primary" />
                 </div>
                 <h3 className="text-xl font-semibold mb-2">Web App</h3>
                 <p className="text-muted-foreground mb-6">Use ClientComm in any modern web browser, no installation required.</p>
-                <AnimatedButton 
-                  href="/web" 
+                <AnimatedButton
+                  href="/web"
                   variant="outline"
                   size="sm"
                   className="w-full justify-center"
