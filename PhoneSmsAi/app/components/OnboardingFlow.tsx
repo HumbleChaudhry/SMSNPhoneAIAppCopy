@@ -8,6 +8,7 @@ import {
   Platform,
   ScrollView,
   TouchableOpacity,
+  FlatList,
 } from 'react-native';
 import {
   Text,
@@ -16,6 +17,8 @@ import {
   ActivityIndicator,
   Chip,
   useTheme,
+  List,
+  Surface,
 } from 'react-native-paper';
 import { FontAwesome, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -26,6 +29,7 @@ import { CountryPicker } from 'react-native-country-codes-picker';
 import type { CountryItem } from 'react-native-country-codes-picker/types/Types';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { supabase } from '../../lib/supabase';
+import axios from 'axios';
 
 const { width } = Dimensions.get('window');
 
@@ -131,6 +135,21 @@ export default function OnboardingFlow({
   // State for country picker
   const [showCountryPicker, setShowCountryPicker] = useState(false);
 
+  // New state for address suggestions
+  const [addressSuggestions, setAddressSuggestions] = useState<string[]>([]);
+  const [addressInputValue, setAddressInputValue] = useState('');
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [addressSelected, setAddressSelected] = useState(false);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+
+  // Add a new state to track extracted location info
+  const [addressLocation, setAddressLocation] = useState<{
+    city?: string;
+    region?: string;
+    country?: string;
+    countryCode?: string;
+  }>({});
+
   const translateX = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(1)).current;
 
@@ -159,7 +178,19 @@ export default function OnboardingFlow({
         inputRef.current?.focus();
       }, 400);
     }
-  }, [currentStep]);
+    
+    // Initialize address input value if we're on the address step
+    if (currentStepData?.inputType === 'address') {
+      const existingAddress = formData[currentStepData.inputKey];
+      if (existingAddress) {
+        setAddressInputValue(existingAddress);
+        setAddressSelected(true);
+      } else {
+        setAddressInputValue('');
+        setAddressSelected(false);
+      }
+    }
+  }, [currentStep, formData]);
 
   // Add a new useEffect to fetch numbers when country code is selected
   useEffect(() => {
@@ -181,6 +212,9 @@ export default function OnboardingFlow({
               name: formData.name,
               phone: formData.phone || undefined,
               address: formData.address || undefined,
+              city: formData.city || undefined,
+              region: formData.region || undefined,
+              country: formData.country || undefined,
               business_hours: formData.businessHours || '9am-5pm Monday to Friday',
             };
             
@@ -191,12 +225,13 @@ export default function OnboardingFlow({
                 companyId: company.id,
               }));
               
-              // Get available numbers
+              // Get available numbers - use address-derived area code if available
+              const areaCode = formData.city ? undefined : undefined; // You might need to implement a function to determine area code from city
               const { success, availableNumbers: numbers, error } = 
                 await getAvailableTwilioNumbers(
                   company.id,
-                  undefined, // no area code, just use country
-                  formData.countryCode
+                  areaCode,
+                  formData.countryCode // Use country code from dial codes or from address
                 );
               
               if (success && numbers && numbers.length > 0) {
@@ -207,11 +242,12 @@ export default function OnboardingFlow({
             }
           } else {
             // Company already created, just get available numbers
+            const areaCode = formData.city ? undefined : undefined; // You might need to implement a function to determine area code from city
             const { success, availableNumbers: numbers, error } = 
               await getAvailableTwilioNumbers(
                 formData.companyId,
-                undefined,
-                formData.countryCode
+                areaCode,
+                formData.countryCode // Use country code from dial codes or from address
               );
             
             if (success && numbers && numbers.length > 0) {
@@ -233,27 +269,147 @@ export default function OnboardingFlow({
     fetchAvailableNumbers();
   }, [currentStep, formData.countryCode, formData.companyId]);
 
-  const moveToNextStep = async () => {
-    const currentStepData = steps[currentStep];
+  // Add debounce function to limit API calls
+  const debounce = (func: (...args: any[]) => void, delay: number) => {
+    let timer: NodeJS.Timeout;
+    return (...args: any[]) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => func(...args), delay);
+    };
+  };
 
-    if (currentStepData.isRequired) {
-      const value = formData[currentStepData.inputKey] || '';
+  // Function to fetch address suggestions
+  const fetchAddressSuggestions = async (input: string) => {
+    if (!input || input.length < 3) {
+      setAddressSuggestions([]);
+      return;
+    }
 
-      if (!value) {
-        setError('This field is required');
+    setLoadingSuggestions(true);
+    try {
+      // Use Google Maps Places API to get address suggestions
+      const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
+      if (!googleMapsApiKey) {
+        console.error('No Google Maps API key found');
         return;
       }
 
-      if (currentStepData.validator) {
-        const validatorResult = currentStepData.validator(value);
-        if (typeof validatorResult === 'string') {
-          setError(validatorResult);
-          return;
-        } else if (validatorResult === false) {
-          setError('Please enter a valid value');
-          return;
-        }
+      const response = await axios.get(
+        `https://maps.googleapis.com/maps/api/place/autocomplete/json?input=${encodeURIComponent(input)}&types=address&key=${googleMapsApiKey}`
+      );
+
+      if (response.data.predictions) {
+        const suggestions = response.data.predictions.map((prediction: any) => prediction.description);
+        setAddressSuggestions(suggestions);
+        setShowSuggestions(true);
       }
+    } catch (error) {
+      console.error('Error fetching address suggestions:', error);
+    } finally {
+      setLoadingSuggestions(false);
+    }
+  };
+
+  // Create debounced version of fetchAddressSuggestions
+  const debouncedFetchSuggestions = useRef(
+    debounce(fetchAddressSuggestions, 500)
+  ).current;
+
+  // Function to handle address input change
+  const handleAddressInputChange = (text: string) => {
+    setAddressInputValue(text);
+    setAddressSelected(false);
+    debouncedFetchSuggestions(text);
+    
+    // Clear error when user types
+    if (error) setError(null);
+  };
+
+  // Function to handle suggestion selection
+  const handleSelectSuggestion = async (suggestion: string) => {
+    setAddressInputValue(suggestion);
+    setFormData({
+      ...formData,
+      address: suggestion,
+    });
+    setAddressSuggestions([]);
+    setShowSuggestions(false);
+    setAddressSelected(true);
+    
+    // Extract location information from the selected address
+    try {
+      const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
+      if (!googleMapsApiKey) {
+        console.error('No Google Maps API key found');
+        return;
+      }
+      
+      // Use Geocoding API to get details about the address
+      const response = await axios.get(
+        `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(suggestion)}&key=${googleMapsApiKey}`
+      );
+      
+      if (response.data.results && response.data.results.length > 0) {
+        const addressComponents = response.data.results[0].address_components;
+        
+        // Extract city, region, and country
+        let city: string | undefined;
+        let region: string | undefined;
+        let country: string | undefined;
+        let countryCode: string | undefined;
+        
+        for (const component of addressComponents) {
+          const types = component.types;
+          
+          if (types.includes('locality')) {
+            city = component.long_name;
+          } else if (types.includes('administrative_area_level_1')) {
+            region = component.long_name;
+          } else if (types.includes('country')) {
+            country = component.long_name;
+            countryCode = component.short_name;
+          }
+        }
+        
+        // Update state with extracted location data
+        const locationData = { 
+          city, 
+          region, 
+          country, 
+          countryCode 
+        };
+        setAddressLocation(locationData);
+        
+        // Update formData with the extracted location data
+        setFormData(prev => ({
+          ...prev,
+          city: city || '',
+          region: region || '',
+          country: country || '',
+          countryCode: countryCode || '',
+        }));
+        
+        console.log('Extracted location data:', locationData);
+      }
+    } catch (error) {
+      console.error('Error extracting location data:', error);
+    }
+  };
+
+  const moveToNextStep = async () => {
+    // Save current step data to form data
+    const currentStepData = steps[currentStep];
+
+    // Do basic validation
+    const isValidStep = validateStep(currentStepData);
+    if (!isValidStep) {
+      return;
+    }
+
+    // Special validation for address
+    if (currentStepData?.inputType === 'address' && !addressSelected) {
+      setError('Please select a valid address from the suggestions');
+      return;
     }
 
     // Check if we're at the final step
@@ -273,6 +429,9 @@ export default function OnboardingFlow({
               name: formData.name,
               phone: formData.phone || undefined,
               address: formData.address || undefined,
+              city: formData.city || undefined,
+              region: formData.region || undefined,
+              country: formData.country || undefined,
               business_hours: formData.businessHours || '9am-5pm Monday to Friday',
             };
 
@@ -495,17 +654,57 @@ export default function OnboardingFlow({
           )}
 
           {currentStepData.inputType === 'address' && (
-            <TextInput
-              ref={inputRef}
-              style={styles.input}
-              mode="outlined"
-              placeholder={currentStepData.inputPlaceholder}
-              value={userValue}
-              onChangeText={handleInputChange}
-              multiline
-              numberOfLines={3}
-              error={!!error}
-            />
+            <View style={styles.addressInputContainer}>
+              <TextInput
+                ref={inputRef}
+                style={styles.input}
+                mode="outlined"
+                placeholder={currentStepData.inputPlaceholder}
+                value={addressInputValue}
+                onChangeText={handleAddressInputChange}
+                onFocus={() => {
+                  if (addressInputValue.length >= 3) {
+                    setShowSuggestions(true);
+                  }
+                }}
+                multiline
+                numberOfLines={3}
+                error={!!error}
+              />
+              
+              {loadingSuggestions && (
+                <ActivityIndicator style={styles.suggestionLoader} size="small" color="#8f0b0b" />
+              )}
+              
+              {showSuggestions && addressSuggestions.length > 0 && (
+                <Surface style={styles.suggestionsContainer}>
+                  <FlatList
+                    data={addressSuggestions}
+                    keyExtractor={(item, index) => `suggestion-${index}`}
+                    renderItem={({ item }) => (
+                      <TouchableOpacity
+                        style={styles.suggestionItem}
+                        onPress={() => handleSelectSuggestion(item)}
+                      >
+                        <List.Item
+                          title={item}
+                          left={props => <List.Icon {...props} icon="map-marker" />}
+                        />
+                      </TouchableOpacity>
+                    )}
+                    keyboardShouldPersistTaps="handled"
+                    nestedScrollEnabled={true}
+                  />
+                </Surface>
+              )}
+              
+              {addressSelected && (
+                <View style={styles.validAddressIndicator}>
+                  <MaterialCommunityIcons name="check-circle" size={20} color="green" />
+                  <Text style={styles.validAddressText}>Valid address selected</Text>
+                </View>
+              )}
+            </View>
           )}
 
           {currentStepData.inputType === 'email' && (
@@ -596,55 +795,61 @@ export default function OnboardingFlow({
             )}
 
           {currentStepData.inputType === 'phone_number_select' && (
-            <View style={styles.phoneNumbersContainer}>
-              {loadingNumbers ? (
-                <ActivityIndicator size="large" color="#8f0b0b" />
-              ) : numbersError ? (
-                <View style={styles.errorContainer}>
-                  <Text style={styles.errorText}>{numbersError}</Text>
-                  <Button 
-                    mode="contained" 
-                    onPress={moveToPreviousStep}
-                    style={[styles.button, { marginTop: 16 }]}
-                  >
-                    Try different country
-                  </Button>
-                </View>
-              ) : (
-                <>
-                  {availableNumbers.map((number) => (
-                    <TouchableOpacity
-                      key={number.phoneNumber}
-                      style={[
-                        styles.phoneNumberItem,
-                        userValue === number.phoneNumber && styles.phoneNumberItemSelected,
-                      ]}
-                      onPress={() => handleInputChange(number.phoneNumber)}
+            <View style={styles.phoneNumbersContainerWrapper}>
+              <View style={styles.phoneNumbersContainer}>
+                {loadingNumbers ? (
+                  <ActivityIndicator size="large" color="#8f0b0b" />
+                ) : numbersError ? (
+                  <View style={styles.errorContainer}>
+                    <Text style={styles.errorText}>{numbersError}</Text>
+                    <Button 
+                      mode="contained" 
+                      onPress={moveToPreviousStep}
+                      style={[styles.button, { marginTop: 16 }]}
                     >
-                      <View style={styles.phoneNumberInfo}>
-                        <Text style={styles.phoneNumberText}>
-                          {number.friendlyName}
-                        </Text>
-                        {(number.locality || number.region) && (
-                          <Text style={styles.phoneNumberLocation}>
-                            {[number.locality, number.region]
-                              .filter(Boolean)
-                              .join(', ')}
+                      Try different country
+                    </Button>
+                  </View>
+                ) : (
+                  <FlatList
+                    data={availableNumbers}
+                    keyExtractor={(item) => item.phoneNumber}
+                    renderItem={({item: number}) => (
+                      <TouchableOpacity
+                        key={number.phoneNumber}
+                        style={[
+                          styles.phoneNumberItem,
+                          formData[currentStepData.inputKey] === number.phoneNumber && styles.phoneNumberItemSelected,
+                        ]}
+                        onPress={() => handleInputChange(number.phoneNumber)}
+                      >
+                        <View style={styles.phoneNumberInfo}>
+                          <Text style={styles.phoneNumberText}>
+                            {number.friendlyName}
                           </Text>
+                          {(number.locality || number.region) && (
+                            <Text style={styles.phoneNumberLocation}>
+                              {[number.locality, number.region]
+                                .filter(Boolean)
+                                .join(', ')}
+                            </Text>
+                          )}
+                        </View>
+                        
+                        {formData[currentStepData.inputKey] === number.phoneNumber && (
+                          <MaterialCommunityIcons
+                            name="check-circle"
+                            size={24}
+                            color="#8f0b0b"
+                          />
                         )}
-                      </View>
-                      
-                      {userValue === number.phoneNumber && (
-                        <MaterialCommunityIcons
-                          name="check-circle"
-                          size={24}
-                          color="#8f0b0b"
-                        />
-                      )}
-                    </TouchableOpacity>
-                  ))}
-                </>
-              )}
+                      </TouchableOpacity>
+                    )}
+                    showsVerticalScrollIndicator={true}
+                    contentContainerStyle={styles.phoneNumbersListContent}
+                  />
+                )}
+              </View>
             </View>
           )}
 
@@ -693,6 +898,30 @@ export default function OnboardingFlow({
     );
   };
 
+  // Function to validate current step
+  function validateStep(step: any) {
+    if (step.isRequired) {
+      const value = formData[step.inputKey] || '';
+      
+      if (!value) {
+        setError('This field is required');
+        return false;
+      }
+      
+      if (step.validator) {
+        const validatorResult = step.validator(value);
+        if (typeof validatorResult === 'string') {
+          setError(validatorResult);
+          return false;
+        } else if (validatorResult === false) {
+          setError('Please enter a valid value');
+          return false;
+        }
+      }
+    }
+    return true;
+  }
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -702,6 +931,7 @@ export default function OnboardingFlow({
       <View style={styles.progressIndicatorContainer}>
         {renderProgressIndicator()}
       </View>
+      
       <ScrollView
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
@@ -851,20 +1081,30 @@ const styles = StyleSheet.create({
     color: '#8F0B0B',
     fontWeight: '500',
   },
-  phoneNumbersContainer: {
+  phoneNumbersContainerWrapper: {
     width: '100%',
     marginTop: 16,
-    maxHeight: 300,
+    marginBottom: 16,
+    flex: 1,
+  },
+  phoneNumbersContainer: {
+    width: '100%',
+    height: 300, // Fixed height to ensure scrolling works
+    borderWidth: 1,
+    borderColor: '#ddd',
+    borderRadius: 8,
+    backgroundColor: '#f9f9f9',
+  },
+  phoneNumbersListContent: {
+    paddingVertical: 8,
   },
   phoneNumberItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     padding: 16,
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    marginBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee',
     backgroundColor: '#f9f9f9',
   },
   phoneNumberItemSelected: {
@@ -889,5 +1129,44 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffeeee',
     borderRadius: 8,
     alignItems: 'center',
+  },
+  addressInputContainer: {
+    width: '100%',
+    position: 'relative',
+    zIndex: 100,
+  },
+  suggestionsContainer: {
+    position: 'absolute',
+    top: '100%',
+    left: 0,
+    right: 0,
+    maxHeight: 200,
+    elevation: 5,
+    borderRadius: 4,
+    backgroundColor: '#fff',
+    zIndex: 1000,
+    marginTop: 4,
+  },
+  suggestionItem: {
+    borderBottomWidth: 1,
+    borderBottomColor: '#eee',
+  },
+  suggestionLoader: {
+    position: 'absolute',
+    right: 12,
+    top: 24,
+  },
+  validAddressIndicator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  validAddressText: {
+    marginLeft: 4,
+    color: 'green',
+    fontSize: 14,
+  },
+  button: {
+    marginVertical: 8,
   },
 });

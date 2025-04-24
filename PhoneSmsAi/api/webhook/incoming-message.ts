@@ -366,6 +366,55 @@ async function generateAIResponseForMessage(
   // rest of requirements...
   `;
 
+  // Create a function to send interim messages to the client
+  const sendInterimMessage = async (response: any) => {
+    if (!response || !response.response) return;
+    
+    console.log('Sending interim message to client:', response.response);
+    
+    try {
+      // Create Twilio client
+      const twilioClient = twilio(
+        process.env.TWILIO_ACCOUNT_SID!,
+        process.env.TWILIO_AUTH_TOKEN!
+      );
+      
+      // Send the message
+      const messageOptions = {
+        to: fromNumber,
+        from: toNumber,
+        body: response.response
+      };
+      
+      // Send the message via Twilio
+      const twilioResponse = await twilioClient.messages.create(messageOptions);
+      console.log('✅ Twilio interim message sent:', twilioResponse.sid);
+      
+      // Store the outgoing message in the database
+      const { data: storedMessage, error: storeError } = await supabase
+        .from('messages')
+        .insert({
+          body: response.response,
+          client_id: clientId,
+          company_id: company.id,
+          direction: 'outbound',
+          message_id: twilioResponse.sid,
+          status: 'sent',
+          from_number: toNumber,
+          to_number: fromNumber,
+          created_at: new Date().toISOString()
+        })
+        .select()
+        .single();
+      
+      if (storeError) {
+        console.error('Error storing interim outgoing message:', storeError);
+      }
+    } catch (error) {
+      console.error('Error sending interim message:', error);
+    }
+  };
+
   // Build the context with the properly defined clientId
   const context = {
     clientId,  // This will now be properly defined
@@ -378,7 +427,9 @@ async function generateAIResponseForMessage(
     fromCity: 'unknown',
     client: clientData,
     company: company,
-    messageHistory: messageHistory
+    messageHistory: messageHistory,
+    // Add the sendInterimMessage function to the context
+    sendInterimMessage
   };
 
   // Generate AI response
@@ -815,6 +866,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   } catch (error: any) {
     console.error('Webhook Error:', error);
     console.error('Error stack:', error.stack);
-    res.status(500).json({ error: error.message || 'Unknown error occurred' });
+    res.status(500).json({ error: 'Internal server error' });
   }
 }

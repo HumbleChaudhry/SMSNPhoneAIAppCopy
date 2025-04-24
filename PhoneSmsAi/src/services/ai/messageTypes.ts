@@ -38,6 +38,8 @@ export interface MessageContext {
     color?: string;
   };
   last_run?: Date;
+  /** Optional function to send an interim message to the client while continuing to execute tools */
+  sendInterimMessage?: (response: any) => Promise<void>;
 }
 
 interface MessageHistoryItem {

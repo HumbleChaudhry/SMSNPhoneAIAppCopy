@@ -1,6 +1,7 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 import { supabase } from '../../lib/supabase-api';
+import { validateAddress, getAreaCodesForLocation } from '../utils/address-validator';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Set CORS headers
@@ -11,7 +12,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   console.log('=== AVAILABLE NUMBERS API START ===');
   console.log('Request method:', req.method);
-  
+
   if (req.method === 'OPTIONS') {
     console.log('Handling OPTIONS request');
     return res.status(200).end();
@@ -24,9 +25,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     console.log('Request body:', JSON.stringify(req.body, null, 2));
-    const { companyId, userId, areaCode = '415', countryCode = '1', callbackUrl } = req.body;
+    const { companyId, userId, areaCode, countryCode = '1', callbackUrl, address } = req.body;
 
-    console.log('Parsed parameters:', { companyId, userId, areaCode, countryCode });
+    console.log('Parsed parameters:', { companyId, userId, areaCode, countryCode, address });
 
     if (!companyId || !userId) {
       console.log('Missing required parameters');
@@ -64,7 +65,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { data: company, error: companyError } = await supabase
       .rpc('find_company_by_id', { company_id_param: companyId })
       .single();
-    
+
     console.log('Security definer company result:', company);
     console.log('Security definer company error:', companyError);
     
@@ -106,7 +107,51 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
     );
 
-    console.log(`Searching for numbers with areaCode: ${areaCode}, countryCode: ${countryCode}`);
+    // Get the area codes to search for
+    let areaCodesToTry: string[] = [];
+    let validatedAddressInfo = null;
+    
+    // First, try to validate the company address to get relevant area codes
+    if (company.address || address) {
+      console.log('Validating address to get area codes...');
+      validatedAddressInfo = await validateAddress(address || company.address);
+      
+      if (validatedAddressInfo) {
+        console.log('Address validation successful:', validatedAddressInfo);
+        
+        // Update company with validated geo data if needed
+        if (!company.city || !company.country) {
+          console.log('Updating company with validated geo data...');
+          await supabase
+            .from('companies')
+            .update({
+              city: validatedAddressInfo.city,
+              country: validatedAddressInfo.countryCode,
+              // Store any other useful data
+            })
+            .eq('id', companyId);
+        }
+        
+        // Use the area codes from the validated address
+        if (validatedAddressInfo.areaCodes && validatedAddressInfo.areaCodes.length > 0) {
+          areaCodesToTry = validatedAddressInfo.areaCodes;
+          console.log('Using area codes from validated address:', areaCodesToTry);
+        }
+      } else {
+        console.log('Address validation failed, falling back to defaults');
+      }
+    }
+    
+    // If we don't have area codes from the address or a manually specified one, use defaults
+    if (areaCodesToTry.length === 0) {
+      if (areaCode) {
+        console.log(`Using manually specified area code: ${areaCode}`);
+        areaCodesToTry = [areaCode];
+      } else {
+        console.log('No area codes from address and no manual specification, using popular area codes');
+        areaCodesToTry = ['415', '212', '305', '213', '312'];
+      }
+    }
 
     // Map dialing code to ISO country code
     const countryCodeMap: Record<string, string> = {
@@ -120,35 +165,87 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const isoCountryCode = countryCodeMap[countryCode] || "US";
     console.log(`Using ISO country code: ${isoCountryCode} for dialing code: ${countryCode}`);
 
-    // Search for available phone numbers - get up to 10
-    console.log('Making Twilio API call...');
-    const availableNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
+    // Try each area code until we find numbers
+    console.log('Searching for numbers with area codes:', areaCodesToTry);
+    let allAvailableNumbers: any[] = [];
+    
+    for (const areaCodeToTry of areaCodesToTry) {
+      if (allAvailableNumbers.length >= 20) break; // Stop once we have enough numbers
+      
+      try {
+        console.log(`Trying area code: ${areaCodeToTry}`);
+        // Search for available phone numbers
+        const newNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
       .local
-      .list({ areaCode, limit: 10 });
+          .list({ 
+            areaCode: areaCodeToTry, 
+            limit: 20 - allAvailableNumbers.length,
+            smsEnabled: true
+          });
+          
+        if (newNumbers && newNumbers.length > 0) {
+          console.log(`Found ${newNumbers.length} numbers with area code ${areaCodeToTry}`);
+          allAvailableNumbers = [...allAvailableNumbers, ...newNumbers];
+        }
+      } catch (error) {
+        console.error(`Error searching for numbers with area code ${areaCodeToTry}:`, error);
+        // Continue to the next area code
+      }
+    }
+    
+    // If we still don't have enough numbers, try toll-free
+    if (allAvailableNumbers.length < 10) {
+      try {
+        console.log('Searching for toll-free numbers as fallback');
+        const tollFreeNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
+          .tollFree
+          .list({ 
+            limit: 10,
+            smsEnabled: true
+          });
+          
+        if (tollFreeNumbers && tollFreeNumbers.length > 0) {
+          console.log(`Found ${tollFreeNumbers.length} toll-free numbers`);
+          allAvailableNumbers = [...allAvailableNumbers, ...tollFreeNumbers];
+        }
+      } catch (error) {
+        console.error('Error searching for toll-free numbers:', error);
+      }
+    }
 
-    console.log(`Found ${availableNumbers?.length || 0} available numbers`);
+    console.log(`Total available numbers found: ${allAvailableNumbers.length}`);
 
-    if (!availableNumbers || availableNumbers.length === 0) {
+    if (allAvailableNumbers.length === 0) {
       console.log('No available numbers found');
       return res.status(404).json({ 
         error: 'No available phone numbers found',
-        message: `No phone numbers found with area code ${areaCode} in country code ${countryCode}`
+        message: `No phone numbers found with any of the area codes: ${areaCodesToTry.join(', ')}`
       });
     }
 
-    // Map the numbers to a simpler format
-    const formattedNumbers = availableNumbers.map(num => ({
+    // Map the numbers to a simpler format with pricing info
+    const formattedNumbers = allAvailableNumbers.map(num => ({
       phoneNumber: num.phoneNumber,
       friendlyName: num.friendlyName,
       locality: num.locality,
-      region: num.region
+      region: num.region,
+      capabilities: num.capabilities,
+      isTollFree: num.phoneNumber.startsWith('+18') && ['00', '33', '44', '55', '66', '77', '88'].some(prefix => num.phoneNumber.includes(prefix)),
+      price: {
+        monthly: num.phoneNumber.startsWith('+18') && ['00', '33', '44', '55', '66', '77', '88'].some(prefix => num.phoneNumber.includes(prefix)) 
+          ? '5.00' // Higher price for toll-free
+          : '1.00', // Standard price
+        purchase: '1.00' // One-time purchase fee
+      }
     }));
 
     console.log('Returning success response with available numbers');
-    // Return the available numbers
+    
+    // Return the available numbers along with address validation info
     return res.status(200).json({
       success: true,
-      availableNumbers: formattedNumbers
+      availableNumbers: formattedNumbers,
+      addressInfo: validatedAddressInfo
     });
   } catch (error) {
     console.error('Error searching for phone numbers:', error);

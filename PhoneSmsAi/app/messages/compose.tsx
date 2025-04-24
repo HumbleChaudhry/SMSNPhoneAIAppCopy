@@ -11,11 +11,11 @@ import {
   List,
   Searchbar,
 } from 'react-native-paper';
-import { useClientStore } from '../../../src/stores/ClientStore';
+import { useClientStore } from '../../src/stores/ClientStore';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useMessageStore } from '../../../src/stores/MessageStore';
-import { Client } from '../../../src/stores/ClientStore';
+import { useMessageStore } from '../../src/stores/MessageStore';
+import { Client } from '../../src/stores/ClientStore';
 
 export default function MessageComposition() {
   const [message, setMessage] = useState('');

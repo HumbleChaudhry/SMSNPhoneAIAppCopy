@@ -64,6 +64,8 @@ export const safeCreateCompany = async (data: Partial<Company>): Promise<Company
       p_settings: data.settings || {},
       p_phone: data.phone,
       p_address: data.address,
+      p_city: data.city,
+      p_country: data.country,
       p_business_hours: data.business_hours
     });
 

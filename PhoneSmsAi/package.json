@@ -21,6 +21,7 @@
     "@react-navigation/native": "^7.0.14",
     "@supabase/supabase-js": "^2.48.1",
     "@types/luxon": "^3.4.2",
+    "axios": "^1.8.4",
     "date-fns": "^4.1.0",
     "expo": "~52.0.42",
     "expo-application": "~6.0.2",
