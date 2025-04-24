@@ -7,7 +7,8 @@ import { ScrollReveal } from '@/components/scroll-reveal';
 import { Card3D } from '@/components/card-3d';
 import { GradientText, ShimmerText } from '@/components/gradient-text';
 import { AnimatedButton } from '@/components/animated-button';
-import { ArrowRight, CheckCircle, Globe, Shield, Zap, Chrome, Firefox, Safari, Edge } from 'lucide-react';
+import { ArrowRight, CheckCircle, Globe, Shield, Zap } from 'lucide-react';
+import { Chrome, Firefox, Safari, Edge } from '@/components/browser-icons';
 
 export default function WebAppPage() {
   const features = [
@@ -63,8 +64,8 @@ export default function WebAppPage() {
   ];
 
   return (
-    <PageLayout 
-      title="ClientComm Web App" 
+    <PageLayout
+      title="ClientComm Web App"
       subtitle="Access the full power of ClientComm directly from your web browser, no installation required."
     >
       {/* Hero Section */}
@@ -85,30 +86,30 @@ export default function WebAppPage() {
                 <span>No installation required</span>
               </div>
             </div>
-            
+
             <div className="mt-8">
-              <AnimatedButton 
-                href="https://app.clientcomm.ai" 
-                variant="glow" 
+              <AnimatedButton
+                href="https://app.clientcomm.ai"
+                variant="glow"
                 size="lg"
                 icon={<ArrowRight />}
                 className="text-lg px-8"
               >
                 Launch Web App
               </AnimatedButton>
-              
+
               <p className="mt-4 text-sm text-muted-foreground">
                 By using the web app, you agree to our <a href="/terms" className="text-primary hover:underline">Terms of Service</a> and <a href="/privacy" className="text-primary hover:underline">Privacy Policy</a>.
               </p>
             </div>
           </div>
-          
+
           <Card3D className="relative aspect-video rounded-xl overflow-hidden">
-            <Image 
-              src="https://images.unsplash.com/photo-1551288049-bebda4e38f71?q=80&w=800&auto=format&fit=crop" 
-              alt="ClientComm Web App" 
-              fill 
-              className="object-cover" 
+            <Image
+              src="https://images.unsplash.com/photo-1551288049-bebda4e38f71?q=80&w=800&auto=format&fit=crop"
+              alt="ClientComm Web App"
+              fill
+              className="object-cover"
             />
           </Card3D>
         </div>
@@ -122,7 +123,7 @@ export default function WebAppPage() {
             Our web app offers the complete ClientComm experience right in your browser.
           </p>
         </div>
-        
+
         <div className="grid md:grid-cols-3 gap-8">
           {features.map((feature, index) => (
             <ScrollReveal key={feature.title} delay={index * 0.1}>
@@ -146,7 +147,7 @@ export default function WebAppPage() {
             ClientComm works on all modern web browsers.
           </p>
         </div>
-        
+
         <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
           {browsers.map((browser) => (
             <div key={browser.name} className="bg-card border border-border rounded-xl p-6 text-center">
@@ -164,14 +165,14 @@ export default function WebAppPage() {
       <ScrollReveal className="mb-24">
         <div className="grid md:grid-cols-2 gap-12 items-center">
           <Card3D className="relative aspect-square rounded-xl overflow-hidden">
-            <Image 
-              src="https://images.unsplash.com/photo-1551434678-e076c223a692?q=80&w=800&auto=format&fit=crop" 
-              alt="ClientComm Web Features" 
-              fill 
-              className="object-cover" 
+            <Image
+              src="https://images.unsplash.com/photo-1551434678-e076c223a692?q=80&w=800&auto=format&fit=crop"
+              alt="ClientComm Web Features"
+              fill
+              className="object-cover"
             />
           </Card3D>
-          
+
           <div>
             <ShimmerText className="text-3xl font-bold mb-6">Everything You Need</ShimmerText>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -195,7 +196,7 @@ export default function WebAppPage() {
               <p className="text-muted-foreground mb-6">
                 ClientComm is a Progressive Web App (PWA), which means you can install it on your desktop for quick access, just like a native app.
               </p>
-              
+
               <div className="space-y-4">
                 <div className="flex items-start gap-3">
                   <div className="bg-primary/10 text-primary rounded-full w-6 h-6 flex items-center justify-center flex-shrink-0 mt-0.5">1</div>
@@ -211,13 +212,13 @@ export default function WebAppPage() {
                 </div>
               </div>
             </div>
-            
+
             <div className="relative h-64">
-              <Image 
-                src="https://images.unsplash.com/photo-1517430816045-df4b7de11d1d?q=80&w=800&auto=format&fit=crop" 
-                alt="ClientComm as PWA" 
-                fill 
-                className="object-cover rounded-lg" 
+              <Image
+                src="https://images.unsplash.com/photo-1517430816045-df4b7de11d1d?q=80&w=800&auto=format&fit=crop"
+                alt="ClientComm as PWA"
+                fill
+                className="object-cover rounded-lg"
               />
             </div>
           </div>
@@ -230,7 +231,7 @@ export default function WebAppPage() {
           <div className="absolute inset-0 opacity-30">
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,#8F0B0B_0%,transparent_70%)]" />
           </div>
-          
+
           <div className="relative z-10 text-center">
             <h2 className="text-4xl font-bold mb-6">
               Ready to <GradientText>Get Started</GradientText>?
@@ -239,18 +240,18 @@ export default function WebAppPage() {
               Launch the ClientComm web app now and start managing your client communications more effectively.
             </p>
             <div className="flex flex-col sm:flex-row justify-center gap-4">
-              <AnimatedButton 
-                href="https://app.clientcomm.ai" 
-                variant="glow" 
+              <AnimatedButton
+                href="https://app.clientcomm.ai"
+                variant="glow"
                 size="lg"
                 icon={<ArrowRight />}
                 className="text-lg px-8"
               >
                 Launch Web App
               </AnimatedButton>
-              <AnimatedButton 
-                href="/help/getting-started" 
-                variant="outline" 
+              <AnimatedButton
+                href="/help/getting-started"
+                variant="outline"
                 size="lg"
                 className="text-lg px-8"
               >
