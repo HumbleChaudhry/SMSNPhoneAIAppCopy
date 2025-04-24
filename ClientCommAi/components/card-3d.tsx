@@ -1,12 +1,26 @@
-'use client';
-
 import React, { useState, useRef, ReactNode } from 'react';
 import { motion, useMotionValue, useSpring, useTransform } from 'framer-motion';
 
 interface Card3DProps {
   children: ReactNode;
+  /**
+   * Tailwind / custom classes applied to the outer perspective wrapper
+   */
   className?: string;
+  /**
+   * Tailwind / custom classes applied to the visible “face” (the part you actually see)
+   */
+  faceClassName?: string;
+  /**
+   * Max rotation in degrees along each axis when hovered
+   * @default 20
+   */
   depth?: number;
+  /**
+   * Fallback background‑colour for the wrapper (inline styles override classes).
+   * If you prefer to style purely with classes, leave this **undefined** and set
+   * `faceClassName` instead.
+   */
   backgroundColor?: string;
   borderColor?: string;
   glareColor?: string;
@@ -16,11 +30,12 @@ interface Card3DProps {
 export function Card3D({
   children,
   className = '',
+  faceClassName = '',
   depth = 20,
-  backgroundColor = 'rgba(30, 30, 30, 0.8)',
+  backgroundColor, // no default any more – lets Tailwind classes win
   borderColor = 'rgba(255, 255, 255, 0.1)',
   glareColor = '#ffffff',
-  glareOpacity = 0.1
+  glareOpacity = 0.1,
 }: Card3DProps) {
   const [isHovered, setIsHovered] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -28,21 +43,17 @@ export function Card3D({
 
   // Check for mobile on client-side only
   React.useEffect(() => {
-    setIsMobile(window.matchMedia('(max-width: 768px)').matches);
-
-    // Add listener for screen size changes
     const mediaQuery = window.matchMedia('(max-width: 768px)');
+    setIsMobile(mediaQuery.matches);
+
     const handleMediaChange = (e: MediaQueryListEvent) => {
       setIsMobile(e.matches);
     };
 
-    // Modern browsers
     if (mediaQuery.addEventListener) {
       mediaQuery.addEventListener('change', handleMediaChange);
       return () => mediaQuery.removeEventListener('change', handleMediaChange);
     }
-
-    return undefined;
   }, []);
 
   // Motion values for tracking mouse position
@@ -58,25 +69,19 @@ export function Card3D({
   const rotateY = useTransform(springX, [-0.5, 0.5], [-depth, depth]);
 
   // Transform for the 3D content inside the card
-  const contentTranslateZ = useTransform(
-    springY,
-    [-0.5, 0.5],
-    [depth / 4, -depth / 4]
-  );
+  const contentTranslateZ = useTransform(springY, [-0.5, 0.5], [depth / 4, -depth / 4]);
 
   // Glare effect position
   const glareX = useTransform(mouseX, [-0.5, 0.5], ['30%', '70%']);
   const glareY = useTransform(mouseY, [-0.5, 0.5], ['30%', '70%']);
 
-  // Handle mouse movement over the card
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current || isMobile) return; // Disable effect on mobile
+    if (!cardRef.current || isMobile) return;
 
     const rect = cardRef.current.getBoundingClientRect();
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
 
-    // Calculate normalized mouse position (-0.5 to 0.5)
     const normalizedX = (e.clientX - centerX) / rect.width;
     const normalizedY = (e.clientY - centerY) / rect.height;
 
@@ -91,7 +96,7 @@ export function Card3D({
       style={{
         perspective: '1200px',
         transformStyle: 'preserve-3d',
-        backgroundColor,
+        ...(backgroundColor ? { backgroundColor } : {}), // only apply if provided
         borderRadius: '16px',
         border: `1px solid ${borderColor}`,
       }}
@@ -115,9 +120,9 @@ export function Card3D({
         }}
         transition={{ type: 'spring', stiffness: 400, damping: 30 }}
       >
-        {/* Card content with 3D effect */}
+        {/* Visible face */}
         <motion.div
-          className="w-full h-full"
+          className={`w-full h-full ${faceClassName}`}
           style={{
             translateZ: isHovered ? contentTranslateZ : 0,
             transformStyle: 'preserve-3d',

@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import Link from 'next/link';
 import { Check, HelpCircle, ArrowRight } from 'lucide-react';
 import { ParticlesBackground } from '@/components/particles-background';
 import { ScrollReveal } from '@/components/scroll-reveal';
@@ -12,7 +11,13 @@ import { CursorSpotlight } from '@/components/cursor-spotlight';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // Feature item with optional tooltip
-const FeatureItem = ({ feature, tooltip, textColor = "inherit" }) => {
+interface FeatureItemProps {
+  feature: string;
+  tooltip?: string;
+  textColor?: string;
+}
+
+const FeatureItem = ({ feature, tooltip, textColor = "inherit" }: FeatureItemProps) => {
   if (tooltip) {
     return (
       <TooltipProvider>
@@ -62,8 +67,9 @@ export default function PricingPage() {
         <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto">
           {/* Free Plan */}
           <ScrollReveal delay={0.1}>
-            <Card3D className="bg-secondary/10 rounded-xl p-8 border border-border flex flex-col h-full">
-              <div className="mb-8">
+            <Card3D className="bg-black/40 backdrop-blur-sm rounded-xl p-8 border border-border flex flex-col h-full"
+                    faceClassName=" flex flex-col h-full">
+              <div>
                 <h2 className="text-3xl font-bold text-[#8F0B0B] mb-2">Free</h2>
                 <div className="flex items-end gap-1 mb-4">
                   <span className="text-4xl font-bold">$0</span>
@@ -74,7 +80,7 @@ export default function PricingPage() {
                 </p>
               </div>
 
-              <div className="mb-8">
+              <div className="flex-grow">
                 <h3 className="font-semibold text-lg mb-4">Included Features</h3>
                 <div className="space-y-3">
                   <FeatureItem feature="Basic messaging" tooltip="Send and receive text messages with clients" />
@@ -87,11 +93,12 @@ export default function PricingPage() {
                 </div>
               </div>
 
-              <div className="mt-auto pt-4">
-                <AnimatedButton 
-                  href="/signup" 
-                  variant="outline" 
+              <div className="mt-auto pt-8">
+                <AnimatedButton
+                  href="/signup"
+                  variant="outline"
                   size="lg"
+                  icon={<ArrowRight />}
                   className="w-full text-[#8F0B0B] border-[#8F0B0B]"
                 >
                   Get Started
@@ -101,26 +108,26 @@ export default function PricingPage() {
           </ScrollReveal>
 
           {/* Pro Plan */}
-          <ScrollReveal delay={0.2}>
-            <Card3D className="bg-white rounded-xl p-8 border border-[#8F0B0B] shadow-lg relative flex flex-col h-full">
+          <ScrollReveal delay={0.2} className="relative z-10">
+            <Card3D className="bg-white rounded-xl p-8 border border-[#8F0B0B] flex flex-col h-full relative">
               <div className="absolute -top-4 right-8 bg-[#8F0B0B] text-white px-4 py-1 rounded-full text-sm font-medium">
                 MOST POPULAR
               </div>
 
-              <div className="mb-8">
+              <div>
                 <h2 className="text-3xl font-bold text-[#8F0B0B] mb-2">Pro</h2>
                 <div className="flex items-end gap-1 mb-4">
                   <span className="text-4xl font-bold text-[#8F0B0B]">$5</span>
-                  <span className="text-muted-foreground mb-1">/month</span>
+                  <span className="text-muted-foreground mb-2 text-black">/month</span>
                 </div>
-                <p className="text-muted-foreground">
+                <p className="text-muted-foreground text-black">
                   Unlock all features with our Pro plan!
                 </p>
               </div>
 
-              <div className="mb-8">
+              <div className="my-8">
                 <h3 className="font-semibold text-lg mb-4 text-[#8F0B0B]">Pro Plan Benefits</h3>
-                <div className="space-y-3">
+                <div className="space-y-3" >
                   <FeatureItem feature="Unlimited messaging" tooltip="No limits on the number of messages you can send" textColor="#8F0B0B" />
                   <FeatureItem feature="Advanced AI capabilities" tooltip="Full access to our AI assistant with custom training" textColor="#8F0B0B" />
                   <FeatureItem feature="Priority support" tooltip="Email and chat support with 4-hour response time" textColor="#8F0B0B" />
@@ -135,9 +142,9 @@ export default function PricingPage() {
               </div>
 
               <div className="mt-auto pt-4">
-                <AnimatedButton 
-                  href="/signup" 
-                  variant="glow" 
+                <AnimatedButton
+                  href="/signup"
+                  variant="glow"
                   size="lg"
                   icon={<ArrowRight />}
                   className="w-full bg-[#8F0B0B] hover:bg-[#7a0909] text-white"
@@ -159,9 +166,9 @@ export default function PricingPage() {
                   Contact our sales team to discuss custom pricing, dedicated support, and tailored features for your enterprise.
                 </p>
               </div>
-              <AnimatedButton 
-                href="/contact" 
-                variant="glow" 
+              <AnimatedButton
+                href="/contact"
+                variant="glow"
                 size="lg"
                 className="whitespace-nowrap bg-[#8F0B0B] hover:bg-[#7a0909] text-white"
               >
@@ -241,18 +248,18 @@ export default function PricingPage() {
               Get started with ClientComm today and experience the power of AI-assisted client communication.
             </p>
             <div className="flex flex-col sm:flex-row justify-center gap-4">
-              <AnimatedButton 
-                href="/signup" 
-                variant="glow" 
+              <AnimatedButton
+                href="/signup"
+                variant="glow"
                 size="lg"
                 icon={<ArrowRight />}
                 className="text-lg px-8 bg-[#8F0B0B] hover:bg-[#7a0909] text-white"
               >
                 Get Started for Free
               </AnimatedButton>
-              <AnimatedButton 
-                href="/demo" 
-                variant="outline" 
+              <AnimatedButton
+                href="/demo"
+                variant="outline"
                 size="lg"
                 className="text-lg px-8"
               >
