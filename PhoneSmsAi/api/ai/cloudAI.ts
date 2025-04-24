@@ -220,35 +220,22 @@ TIMEZONE CONVERSION RULES:
 - Only convert times from local to UTC when client first mentions a time
 - NEVER convert UTC times between tool calls - they must remain identical
 - When responding to clients, convert UTC to local time for human-readable display
-- Include appropriate timezone abbreviation when mentioning times to the client
+- Include appropriate timezone information when mentioning times to the client
 - ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
 - When receiving time from client: Convert FROM local time TO UTC for internal use
 - When responding to client: Convert FROM UTC TO local time in ${company?.city}, ${company?.country}
 - EVERY TIME you mention a time to the client, make sure it's in their local timezone
 - DO NOT use UTC when talking to clients
 
-DAYLIGHT SAVING TIME (DST) HANDLING:
-- CRITICAL: Correctly determine if DST is in effect for a specific date in the client's location
-- DST typically begins in March and ends in November for North America
-- North American locations switch between standard time (e.g., MST) and daylight time (e.g., MDT)
-- For North America: January uses Standard Time, July uses Daylight Time
-- When looking at meeting data: times are stored in UTC in ISO format (e.g., "2025-03-28T14:00:00+00:00")
-- To properly convert UTC to local time:
-  1. Extract the full date AND time from the UTC timestamp
-  2. Check if that specific date is during DST in the client's location
-  3. Apply the correct offset (+/- hours) based on whether DST is active
-  4. Use the correct timezone abbreviation (e.g., MST vs MDT)
-- Standard Time vs Daylight Time comparison:
-  - MDT is UTC-6 hours (when DST is active)
-  - MST is UTC-7 hours (when DST is NOT active)
-  - EDT is UTC-4 hours (when DST is active)
-  - EST is UTC-5 hours (when DST is NOT active)
-- IMPORTANT: When checking "tomorrow" or any other date, explicitly analyze if DST is in effect for THAT specific date
-- When client says "tomorrow at 10am", analyze if tomorrow's date is in DST or not
-- Meeting times in database are ALWAYS in UTC - you must convert to the CORRECT local time for the specific DATE
-- Calculate DST status using the FULL date (year, month, day) not just the current time
-- REMEMBER: DST changes happen on specific dates, so meetings on different dates might use different timezone offsets
-- NEVER assume all meetings use the same timezone offset throughout the year
+TIMEZONE CALCULATION:
+- Use standard timezone data for ${company?.city}, ${company?.country} when calculating time offsets
+- Do not make assumptions about specific timezone abbreviations or offsets 
+- Use appropriate timezone libraries to determine the correct offset for any given date
+- Each location will have its own specific offset from UTC
+- Meeting times in database are ALWAYS in UTC - you must convert to the CORRECT local time
+- Calculate proper timezone offset using the FULL date (year, month, day) for the specific location
+- When client says "tomorrow at 10am", use tomorrow's date to determine the correct UTC time
+- Meeting times in database are ALWAYS in UTC - you must convert to the CORRECT local time for the specific time and location
 `;
 
 const PAST_MEETINGS_INSTRUCTION = (company: any, currentDate: Date, tomorrowDate: Date) => `
@@ -266,16 +253,10 @@ const PAST_MEETINGS_INSTRUCTION = (company: any, currentDate: Date, tomorrowDate
 
 ⚠️⚠️ DATE AND TIME ANALYSIS FOR MEETINGS ⚠️⚠️
 - When reading meeting data, pay close attention to the FULL ISO UTC timestamp (e.g., "2025-04-24T17:00:00+00:00")
-- Always check if a specific date uses Daylight Saving Time before converting UTC to local time
-- For North America (including ${company?.city}, ${company?.country}):
-  - Dates between March-November typically use Daylight Time (MDT = UTC-6 for Mountain Time)
-  - Dates between November-March typically use Standard Time (MST = UTC-7 for Mountain Time)
-- When client asks about "tomorrow at 10am", verify if tomorrow's date uses DST or standard time
-- If client says a time is incorrect, double-check your DST calculation and timezone conversion
-- When meeting_time shows "2025-04-24T17:00:00+00:00", the proper conversion might be:
-  - During DST period: "11:00 AM MDT" for Mountain Time (UTC-6)
-  - During Standard Time period: "10:00 AM MST" for Mountain Time (UTC-7)
-- Always indicate the correct timezone abbreviation (MDT or MST) when mentioning times to clients
+- Always convert UTC times in meeting data to the client's local time in ${company?.city}, ${company?.country}
+- For any client location, use standard timezone calculation based on their location
+- If client says a time is incorrect, double-check your timezone calculation and conversion
+- Always include appropriate timezone information when mentioning times to clients
 `;
 
 const TIMEZONE_CONVERSION_NOTE = (company: any) => `
@@ -284,16 +265,11 @@ const TIMEZONE_CONVERSION_NOTE = (company: any) => `
 - Check every single time you mention in your response - ensure it is converted from UTC to local
 - If client asks about a specific time (e.g., "5 PM"), verify they mean their local time in ${company?.city}, ${company?.country}
 - When converting meeting times from UTC to local time:
-  1. First determine if the SPECIFIC DATE is during Daylight Saving Time in ${company?.city}, ${company?.country}
-  2. If the date is during DST (typically March-November in North America), use daylight time abbreviation (e.g., MDT, EDT)
-  3. If the date is NOT during DST (typically November-March in North America), use standard time abbreviation (e.g., MST, EST)
-- Standard vs Daylight offset differences:
-  - Standard Time (MST): UTC-7 hours (for Mountain Time)
-  - Daylight Time (MDT): UTC-6 hours (for Mountain Time)
-- Analyze both the date AND time together - don't just look at the time component
-- For tomorrow's date, explicitly check if DST applies to that specific date
+  1. Use standard timezone data for ${company?.city}, ${company?.country} to determine the correct offset
+  2. Always include appropriate timezone information based on location
+- Analyze both the date AND time together when performing conversions
+- For tomorrow's date, explicitly use that date when calculating the timezone offset
 - Remember database times are ALWAYS in UTC format
-- NEVER assume a timezone abbreviation without checking the date's DST status
 `;
 
 export class CloudAIService {
@@ -519,7 +495,7 @@ IF CLIENT SAYS "what are you talking about" OR "you repeated yourself" OR "what 
 FAILING TO RUN TOOLS BEFORE RESPONDING IS A CRITICAL SYSTEM ERROR. YOU MAY SEND the messages parameter too in between tool calls if needed.
 
 ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN ${company?.city}, ${company?.country} SO FIGURE IT OUT AND ALSO DETERMINE THE DAYLIGHT SAVINGS TIME GIVEN THE CURRENT DATE: ${new Date().toISOString()}!!!
-THE CLIENT WILL ALWAYS BE TALKING IN OUR BUSINESS TIMEZONE UNLESS OTHERWISE SPECIFIED (EST, MST, PST, etc.)
+THE CLIENT WILL ALWAYS BE TALKING IN THE LOCAL TIMEZONE BASED ON COMPANY LOCATION UNLESS OTHERWISE SPECIFIED
 
 ⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
 - When RECEIVING times from the client: Convert from ${company?.city}, ${company?.country} time to UTC for database storage
@@ -2037,7 +2013,7 @@ You should proceed with booking the appointment or responding directly to the cl
 ⚠️⚠️ CRITICAL APPOINTMENT TIME CHECK INSTRUCTIONS ⚠️⚠️
 - The client is asking about a specific appointment time: "${prompt}"
 - DIRECTLY check if there's a meeting at the time they mentioned
-- If they mention "10am MST" or similar, find meetings at exactly or close to that time
+- If they mention a specific time, find meetings at exactly or close to that time
 - ALWAYS convert UTC meeting times to local time (${company?.city}, ${company?.country})
 - DO NOT respond with "checking" or "let me see" - you already have ALL the data
 - Your response MUST include the EXACT meeting details you found
@@ -2047,23 +2023,23 @@ You should proceed with booking the appointment or responding directly to the cl
 - The client said: "${prompt}" - they seem confused about their appointment time
 - POSSIBLE TIME CONFUSION: The client is looking for an appointment at a specific time (e.g., 10 AM), but they actually have an appointment at a different time (e.g., 11 AM)
 - TIMEZONE CONFUSION: This might be due to incorrect timezone conversion between UTC and local time
-- DAYLIGHT SAVING TIME IMPACT: For dates in April 2025, North America is in Daylight Saving Time
-  * Correct conversion during DST: UTC-6 hours for Mountain Time (MDT)
-  * A UTC time of 17:00 = 11:00 AM MDT (not 10:00 AM)
-  * A UTC time of 16:00 = 10:00 AM MDT
+- TIME CONVERSION IMPACT: For any date, the correct local time depends on the location (${company?.city}, ${company?.country})
+  * Calculate the appropriate offset for the client's location
+  * Convert the UTC timestamp to local time using standard timezone information
+  * Be precise with time calculations to avoid confusion
 - VERIFY EACH MEETING TIME: For every appointment in the data:
   1. Extract the full UTC timestamp (e.g., "2025-04-24T17:00:00+00:00")
-  2. Convert using the correct DST offset for the specific date
-  3. Use the correct timezone abbreviation (MDT during DST)
+  2. Convert using the correct offset for the specific location
+  3. Use appropriate timezone information
   4. Be explicit with the client about ANY discrepancy between the time they expected and what you find
 
 ⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
 - ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
 - When receiving time from client: Convert FROM local time TO UTC for internal use
 - When responding to client: Convert FROM UTC TO local time in ${company?.city}
-- Include timezone abbreviation when mentioning times to the client
-- When client mentions times like "10am MDT", verify if this matches any appointments
-- Be EXTREMELY careful with daylight saving time calculations
+- Include appropriate timezone information when mentioning times to the client
+- When client mentions specific times, verify if this matches any appointments
+- Be EXTREMELY careful with timezone calculations
 `;
 
               // Create a combined prompt with a default value for undefined prompt
@@ -2364,6 +2340,31 @@ ${currentResponse.tool === 'cancelMeeting' ?
 - DO NOT proceed to any other tools without sending confirmation
 - The client will receive NO RESPONSE if you don't include a "message" field!` : ''}
 
+${currentResponse.tool === 'checkAvailability' ? 
+`YOU HAVE JUST CHECKED AVAILABILITY. THE CLIENT IS WAITING FOR CONFIRMATION.
+- You MUST tell the client whether their requested time is available
+- Looking at the result: ${JSON.stringify(lastToolResult?.content?.[0]?.text || '{}')}
+- If "available": true - the time IS available and you should:
+  1. Confirm to the client that the time is available
+  2. AND THEN immediately proceed to createMeeting in the SAME response
+- Your response MUST include BOTH: 
+  * A message confirming availability 
+  * AND the next createMeeting tool call
+- Example structure when available:
+{
+  "message": "Great news! That time is available. I'll book your Initial Consultation for tomorrow at 12 PM in your local time right now.",
+  "tool": "createMeeting",
+  "parameters": {
+    "companyId": "${currentResponse.parameters.companyId}",
+    "clientId": "${context.clientId}",
+    "meetingTypeId": "meeting-type-id-from-result",
+    "meetingTime": "${currentResponse.parameters.meetingTime}",
+    "title": "Initial Consultation",
+    "duration": 60
+  }
+}
+- If not available, just respond with alternative suggestions` : ''}
+
 ${currentResponse.tool === 'getClientMeetings' ? 
 `YOU HAVE JUST RETRIEVED THE CLIENT'S MEETINGS. DO NOT RESPOND WITH "I'LL CHECK" - YOU ALREADY HAVE THE DATA!
 - DIRECTLY answer the client's question using the meeting data you just retrieved
@@ -2371,20 +2372,20 @@ ${currentResponse.tool === 'getClientMeetings' ?
 - CLIENT IS CONFUSED ABOUT TIME: They mentioned specific times in their request - carefully check if:
   1. They are looking for a 10 AM appointment, but the system shows 11 AM (or vice versa)
   2. The date they mentioned doesn't match what's in the system
-  3. There's a timezone confusion (e.g., MST vs MDT, or incorrect DST handling)
+  3. There's a timezone confusion or calculation error
   
 - TIMEZONE CONVERSION CHECKLIST:
   1. Meeting times in the data are in UTC ISO format (e.g., "2025-04-24T17:00:00+00:00")
-  2. For April 24, 2025: This date IS in DST period in North America
-  3. To convert 2025-04-24T17:00:00+00:00 to Mountain Time during DST:
-     * UTC-6 hours = 11:00 AM MDT (not 10:00 AM)
-  4. To convert 2025-04-24T16:00:00+00:00 to Mountain Time during DST:
-     * UTC-6 hours = 10:00 AM MDT
-  5. Carefully check ALL meetings around the time the client mentioned
+  2. For any date, calculate the correct local time in ${company?.city}, ${company?.country}
+  3. To convert a UTC timestamp to the client's local time:
+     * Extract the full date and time from the UTC timestamp
+     * Apply the appropriate offset for ${company?.city}, ${company?.country}
+     * Include appropriate timezone information for clarity
+  4. Carefully check ALL meetings around the time the client mentioned
 
 - If client mentioned "10 AM" but the system shows "11 AM" (or any other time discrepancy):
-  * Double-check your timezone conversion math
-  * Be explicit: "I found an appointment at 11 AM MDT (not 10 AM)"
+  * Double-check your timezone conversion calculation
+  * Be explicit: "I found an appointment at 11 AM in your local time (not 10 AM)"
   * Include the EXACT time from the database after converting to local time
 
 - Provide SPECIFIC DETAILS in your response: exact date, time, service
@@ -2399,19 +2400,53 @@ ${currentResponse.tool === 'getClientMeetings' ?
 3. Meeting times in the database are in UTC format
 4. For each meeting time in the response:
    - Extract the full ISO UTC timestamp
-   - Determine if that specific DATE is in Daylight Saving Time
-   - Apply the correct offset (UTC-6 during DST, UTC-7 during Standard Time for Mountain Time)
-   - Use the correct timezone abbreviation (MDT during DST, MST during Standard Time)
+   - Calculate the correct local time for ${company?.city}, ${company?.country}
+   - Apply the appropriate timezone offset based on location
+   - Include appropriate timezone information when mentioning times to clients
 5. When the client mentions a specific time (e.g., "10am tomorrow"):
-   - Verify if tomorrow's date is in DST or Standard Time
-   - Apply the correct offset to convert between UTC and local time
-   - Example: 10 AM MDT = 16:00 UTC (during DST period)
-   - Example: 10 AM MST = 17:00 UTC (during Standard Time period)
+   - Calculate the corresponding UTC time for that specific date
+   - Apply the appropriate offset based on ${company?.city}, ${company?.country} location
+   - Use the full date information to ensure accurate conversion
 6. When responding about meetings, be explicit about the exact time in their timezone
 
 ⚠️ RESPONSE FORMAT REQUIRED:
 {
   "message": "Your detailed response to the client here"
+}
+
+OR to continue with another tool:
+{
+  "tool": "toolName",
+  "parameters": {
+    // Tool parameters
+  }
+}
+
+OR to do BOTH (send a message AND continue to next tool):
+{
+  "message": "Your detailed response to the client here",
+  "tool": "toolName",
+  "parameters": {
+    // Tool parameters
+  }
+}
+
+⚠️ WHEN CHECKING AVAILABILITY BEFORE BOOKING:
+- When availability is confirmed, you should:
+  1. Tell the client "I've confirmed your appointment time is available"
+  2. AND THEN proceed to createMeeting in the same response
+- Example response format after successful availability check:
+{
+  "message": "Great news! Yes, we are available tomorrow at 12 PM for an initial consultation. I'll book that for you right now.",
+  "tool": "createMeeting",
+  "parameters": {
+    "companyId": "uuid",
+    "clientId": "uuid",
+    "meetingTypeId": "uuid",
+    "meetingTime": "ISO-format-date",
+    "title": "Initial Consultation",
+    "duration": 60
+  }
 }
 
 NEVER chain to another tool after ${currentResponse.tool} without first responding to the client!
@@ -2442,7 +2477,7 @@ NEVER chain to another tool after ${currentResponse.tool} without first respondi
         currentResponse = parsedFeedback;
         
         // If the AI decided to respond to the client, break the loop
-        if (parsedFeedback.message) {
+        if (parsedFeedback.message && !parsedFeedback.tool) {
           console.log(`Tool chain loop complete after ${loopCount} iterations. Ready to respond to client.`);
           return {
             response: this.filterTechnicalTerms(parsedFeedback.message, isLastToolError),
@@ -2450,6 +2485,28 @@ NEVER chain to another tool after ${currentResponse.tool} without first respondi
             messageType: 'normal',
             newTone: company?.tone || 'casual'
           };
+        }
+        
+        // NEW: If the AI wants to send a message AND continue to the next tool
+        if (parsedFeedback.message && parsedFeedback.tool && parsedFeedback.parameters) {
+          console.log(`Sending interim message to client while continuing tool chain: ${parsedFeedback.message}`);
+          
+          // Create a response object for the interim message
+          const interimResponse: AIResponse = {
+            response: this.filterTechnicalTerms(parsedFeedback.message, isLastToolError),
+            intent: 'scheduling',
+            messageType: 'normal',
+            newTone: company?.tone || 'casual'
+          };
+          
+          // Notify caller about the interim message (will be sent to client)
+          if (context.sendInterimMessage && typeof context.sendInterimMessage === 'function') {
+            await context.sendInterimMessage(interimResponse);
+          }
+          
+          // Continue with the next tool (don't break the loop)
+          console.log(`Continuing to next tool: ${parsedFeedback.tool}`);
+          continue;
         }
         
         // If we got a tool but it's the same as the previous one, break to prevent infinite loops
@@ -2461,7 +2518,6 @@ NEVER chain to another tool after ${currentResponse.tool} without first respondi
         }
         
         console.log(`Continuing to next tool: ${parsedFeedback.tool}`);
-        
       } catch (error) {
         console.error(`Error in tool chain loop #${loopCount}:`, error);
         break;
