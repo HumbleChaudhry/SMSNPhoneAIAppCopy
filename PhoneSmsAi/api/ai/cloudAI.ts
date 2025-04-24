@@ -1,4 +1,3 @@
-import { CompanyKnowledge } from '../src/types';
 import { MessageContext } from '../../src/services/ai/messageTypes';
 import { supabase } from '../../lib/supabase-api';
 import twilio from 'twilio';
@@ -6,6 +5,16 @@ import mcpServer, { toolHandlers } from '../mcp/server';
 import { z } from 'zod';
 import { GoogleGenerativeAI } from "@google/generative-ai";
 
+// Define the type here to avoid needing an external file
+interface CompanyKnowledge {
+  about?: string;
+  services?: string[];
+  policies?: string;
+  faqs?: Array<{ question: string; answer: string }>;
+  tone?: string;
+  customInstructions?: string;
+  company?: any;
+}
 
 interface CompanyContext {
   companySettings: any;
@@ -188,6 +197,104 @@ interface CreateClientParams {
   email?: string;
   notes?: string;
 }
+
+// Common timezone and prompt instruction constants
+const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Date) => `
+⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
+- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!
+- When a client mentions a time (e.g., "2pm tomorrow"), you MUST convert it to UTC before passing to any tool
+- For timezone conversion, ALWAYS use the client's location: ${company?.city}, ${company?.country}
+- Current date RIGHT NOW is: ${currentDate.toISOString()}
+- When dealing with time-related requests:
+  1. Extract the date and time from client's message
+  2. Convert to UTC based on the client's location
+  3. Pass the UTC time in ISO format (YYYY-MM-DDThh:mm:ss.sssZ) to all tools
+- Never return times to clients in UTC - always convert back to their local time
+- Do not ask the client for timezone information - use system location data
+
+TIMEZONE CONVERSION RULES:
+- Only convert times from local to UTC when client first mentions a time
+- NEVER convert UTC times between tool calls - they must remain identical
+- When responding to clients, convert UTC to local time for human-readable display
+- Include appropriate timezone abbreviation when mentioning times to the client
+- ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
+- When receiving time from client: Convert FROM local time TO UTC for internal use
+- When responding to client: Convert FROM UTC TO local time in ${company?.city}, ${company?.country}
+- EVERY TIME you mention a time to the client, make sure it's in their local timezone
+- DO NOT use UTC when talking to clients
+
+DAYLIGHT SAVING TIME (DST) HANDLING:
+- CRITICAL: Correctly determine if DST is in effect for a specific date in the client's location
+- DST typically begins in March and ends in November for North America
+- North American locations switch between standard time (e.g., MST) and daylight time (e.g., MDT)
+- For North America: January uses Standard Time, July uses Daylight Time
+- When looking at meeting data: times are stored in UTC in ISO format (e.g., "2025-03-28T14:00:00+00:00")
+- To properly convert UTC to local time:
+  1. Extract the full date AND time from the UTC timestamp
+  2. Check if that specific date is during DST in the client's location
+  3. Apply the correct offset (+/- hours) based on whether DST is active
+  4. Use the correct timezone abbreviation (e.g., MST vs MDT)
+- Standard Time vs Daylight Time comparison:
+  - MDT is UTC-6 hours (when DST is active)
+  - MST is UTC-7 hours (when DST is NOT active)
+  - EDT is UTC-4 hours (when DST is active)
+  - EST is UTC-5 hours (when DST is NOT active)
+- IMPORTANT: When checking "tomorrow" or any other date, explicitly analyze if DST is in effect for THAT specific date
+- When client says "tomorrow at 10am", analyze if tomorrow's date is in DST or not
+- Meeting times in database are ALWAYS in UTC - you must convert to the CORRECT local time for the specific DATE
+- Calculate DST status using the FULL date (year, month, day) not just the current time
+- REMEMBER: DST changes happen on specific dates, so meetings on different dates might use different timezone offsets
+- NEVER assume all meetings use the same timezone offset throughout the year
+`;
+
+const PAST_MEETINGS_INSTRUCTION = (company: any, currentDate: Date, tomorrowDate: Date) => `
+⚠️⚠️ CRITICAL INSTRUCTION - PAST MEETINGS ARE IRRELEVANT ⚠️⚠️
+- TODAY'S DATE IS EXACTLY ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client - THIS IS YOUR REFERENCE POINT
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!
+- COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
+- DO NOT mention past meetings to the client - they are not relevant
+- FOCUS ONLY on scheduling NEW appointments or modifying UPCOMING ones
+- ONLY consider meetings scheduled for dates AFTER ${currentDate.toISOString()}
+- The client is ONLY interested in future appointments, not past ones
+- If the client asks about "my appointment", they mean FUTURE appointments only
+
+⚠️⚠️ DATE AND TIME ANALYSIS FOR MEETINGS ⚠️⚠️
+- When reading meeting data, pay close attention to the FULL ISO UTC timestamp (e.g., "2025-04-24T17:00:00+00:00")
+- Always check if a specific date uses Daylight Saving Time before converting UTC to local time
+- For North America (including ${company?.city}, ${company?.country}):
+  - Dates between March-November typically use Daylight Time (MDT = UTC-6 for Mountain Time)
+  - Dates between November-March typically use Standard Time (MST = UTC-7 for Mountain Time)
+- When client asks about "tomorrow at 10am", verify if tomorrow's date uses DST or standard time
+- If client says a time is incorrect, double-check your DST calculation and timezone conversion
+- When meeting_time shows "2025-04-24T17:00:00+00:00", the proper conversion might be:
+  - During DST period: "11:00 AM MDT" for Mountain Time (UTC-6)
+  - During Standard Time period: "10:00 AM MST" for Mountain Time (UTC-7)
+- Always indicate the correct timezone abbreviation (MDT or MST) when mentioning times to clients
+`;
+
+const TIMEZONE_CONVERSION_NOTE = (company: any) => `
+⚠️⚠️ SPECIFIC TIME CONVERSION INSTRUCTION (CRITICAL) ⚠️⚠️
+- If a UTC time is received, convert it to ${company?.city}, ${company?.country} local time before responding to the client
+- Check every single time you mention in your response - ensure it is converted from UTC to local
+- If client asks about a specific time (e.g., "5 PM"), verify they mean their local time in ${company?.city}, ${company?.country}
+- When converting meeting times from UTC to local time:
+  1. First determine if the SPECIFIC DATE is during Daylight Saving Time in ${company?.city}, ${company?.country}
+  2. If the date is during DST (typically March-November in North America), use daylight time abbreviation (e.g., MDT, EDT)
+  3. If the date is NOT during DST (typically November-March in North America), use standard time abbreviation (e.g., MST, EST)
+- Standard vs Daylight offset differences:
+  - Standard Time (MST): UTC-7 hours (for Mountain Time)
+  - Daylight Time (MDT): UTC-6 hours (for Mountain Time)
+- Analyze both the date AND time together - don't just look at the time component
+- For tomorrow's date, explicitly check if DST applies to that specific date
+- Remember database times are ALWAYS in UTC format
+- NEVER assume a timezone abbreviation without checking the date's DST status
+`;
 
 export class CloudAIService {
   private huggingfaceApiKey: string;
@@ -925,6 +1032,11 @@ TOOLS:
       return `You are a helpful human employee texter for a business.`;
     }
 
+    const company = knowledge.company || {};
+    const currentDate = new Date();
+    const tomorrowDate = new Date(currentDate);
+    tomorrowDate.setDate(currentDate.getDate() + 1);
+
     return `
 You are an AI assistant for ${knowledge.about || 'a business'}. 
 CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
@@ -950,7 +1062,7 @@ ${knowledge.policies ? `Company Policies:
 ${knowledge.policies}` : ''}
 
 ${knowledge.faqs?.length ? `Frequently Asked Questions:
-${knowledge.faqs.map(faq => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n')}` : ''}
+${knowledge.faqs.map((faq: { question: string; answer: string }) => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n\n')}` : ''}
 
 Instructions:
 - Use the company knowledge to provide accurate responses
@@ -958,6 +1070,8 @@ Instructions:
 - If user asks about something not in knowledge base, offer to connect them with a human agent
 - For service inquiries, provide specific details from the company's service list
 ${knowledge.customInstructions || ''}
+
+${TIMEZONE_INSTRUCTIONS(company, currentDate, tomorrowDate)}
 `;
   }
 
@@ -1185,38 +1299,57 @@ ${knowledge.customInstructions || ''}
       return `[Message ${messageHistory.length - index}][${humanReadableTime}] ${msg.direction === 'inbound' ? 'Client' : 'AI'}: ${msg.body}`;
     }).join('\n');
     
+    // Current dates for all instructions
+    const currentDateTime = new Date();
+    const tomorrowDate = new Date(currentDateTime);
+    tomorrowDate.setDate(currentDateTime.getDate() + 1);
+    
     // Add specific instructions for getClientMeetings tool
     let clientMeetingsInstructions = '';
     if (toolName === 'getClientMeetings' && toolResult?.content?.[0]?.text) {
-      const currentDateTime = new Date();
-      const tomorrowDate = new Date(currentDateTime);
-      tomorrowDate.setDate(currentDateTime.getDate() + 1);
-      
       clientMeetingsInstructions = `
 ⚠️⚠️ CRITICAL CLIENT MEETINGS TIMEZONE INSTRUCTIONS ⚠️⚠️
 - TODAY IS EXACTLY: ${currentDateTime.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} datetime when speaking with client
 - TOMORROW IS EXACTLY: ${tomorrowDate.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} datetime when speaking with client
 - When client says "tomorrow" they mean ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) IN UTC WHICH YOU NEED TO CONVERT TO ${company?.city}, ${company?.country} time
 - When client says "today" they mean ${currentDateTime.toLocaleDateString()} (${currentDateTime.toISOString()}) IN UTC WHICH YOU NEED TO CONVERT TO ${company?.city}, ${company?.country} time
-- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
+- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!
 
 ⚠️⚠️ EXTREMELY IMPORTANT - ALL MEETING TIMES IN THE RESPONSE ARE IN UTC ⚠️⚠️
 - You MUST convert ALL meeting_time values from UTC to ${company?.city}, ${company?.country} time
-- For example, "2025-04-23T00:00:00+00:00" in UTC is April 22nd 2025, 6:00 PM in Calgary time (NOT 11:00 PM April 23rd 2025)
+- For example, an ISO UTC timestamp needs to be converted to the client's local time zone
 - When a client refers to a time like "5 PM", they mean their local time (${company?.city} time)
 - Always do the timezone conversion calculations explicitly - don't just use the formatted_time
-- Calgary is in Mountain Time Zone (UTC-6 or UTC-7 depending on Daylight Saving Time) and you should know which date falls into which day light saving time
+
+⚠️⚠️ CRITICAL DAYLIGHT SAVING TIME (DST) HANDLING ⚠️⚠️
+- For EACH meeting time in UTC, you MUST determine if the specific DATE is in DST period for ${company?.city}, ${company?.country}
+- North America DST Rules:
+  - DST typically begins in March and ends in November
+  - During DST: Mountain Time = MDT = UTC-6 hours
+  - During Standard Time: Mountain Time = MST = UTC-7 hours
+- Example Conversions:
+  - Meeting at 2025-04-24T17:00:00+00:00 (April date - DST in effect)
+    - For Mountain Time: 17:00 - 6 = 11:00 AM MDT 
+  - Meeting at 2025-01-24T17:00:00+00:00 (January date - Standard Time)
+    - For Mountain Time: 17:00 - 7 = 10:00 AM MST
+- CRITICAL: Use the CORRECT timezone designation (MDT vs MST) based on the actual date
+- Meeting times at different times of year may have DIFFERENT timezone conversions
+- Tomorrow's date is ${tomorrowDate.toISOString()} - determine if this specific date is in DST period
+- If client says a time is incorrect, you MUST re-check your DST calculation and timezone math
+
 - This is how your reasoning should go:
- "Here's how to convert April 24, 2025, 9:00 AM Mountain Time (MT) to ISO UTC time:
-Mountain Time (MT) is typically UTC-7 during standard time and UTC-6 during daylight saving time.
-April 24th falls during daylight saving time in 2025. Therefore, Mountain Time will be UTC-6.
-9:00 AM MT is 6 hours behind UTC.
-To convert to UTC, you need to add 6 hours to the MT time.
-Therefore:
-9:00 AM MT + 6 hours = 3:00 PM UTC
-ISO UTC Time:
-2025-04-24T15:00:00Z"
+ "Here's how to convert a time from the client's local time to UTC:
+1. Identify the timezone offset for ${company?.city}, ${company?.country}
+2. Determine if Daylight Saving Time applies for the date in question
+3. Apply the correct offset to convert between local time and UTC
+4. Format the result in ISO UTC format (YYYY-MM-DDThh:mm:ssZ)"
 - The client message mentions: "${prompt}"
+
+⚠️⚠️ CRITICAL SERVICE TYPE INSTRUCTIONS ⚠️⚠️
+- ALWAYS use the EXACT service type mentioned by the client in their request
+- If client asks for "initial consultation", do NOT book "car wash" or any other service
+- When client mentions a specific service type, you MUST use that exact meeting type
+- Never substitute or change the service type mentioned by the client
 
 - IGNORE ALL MEETINGS IN THE PAST - they are irrelevant to the client's current request
 - Only consider meetings on or after ${currentDateTime.toISOString()}
@@ -1235,37 +1368,20 @@ ISO UTC Time:
         const parsedResult = JSON.parse(toolResult.content[0].text);
         
         if (parsedResult.meetingTime && company?.city) {
-          // Add current date information
-          const currentDate = new Date();
-          const tomorrowDate = new Date(currentDate);
-          tomorrowDate.setDate(currentDate.getDate() + 1);
+          localTimeInfo = TIMEZONE_INSTRUCTIONS(company, currentDateTime, tomorrowDate);
           
-          localTimeInfo = `
-⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
-- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
-- When a client mentions a time (e.g., "2pm tomorrow"), you MUST convert it to UTC before passing to any tool
-- For timezone conversion, ALWAYS use the client's location: ${company?.city}, ${company?.country}
-- Current date RIGHT NOW is: ${currentDate.toISOString()}
-- When calling checkAvailability or createMeeting:
-  1. Extract the date and time from client's message
-  2. Convert to UTC based on the client's location (${company?.city}, ${company?.country})
-  3. Pass the UTC time in ISO format (YYYY-MM-DDThh:mm:ss.sssZ) to the tool
-- Never return times to clients in UTC - always convert back to their local time
-- Do not ask the client for timezone information - use system location data
-
-TIMEZONE CONVERSION RULES:
-- Only convert times from local to UTC when client first mentions a time
-- NEVER convert UTC times between tool calls - they must remain identical
-- When responding to clients, convert UTC to local time for human-readable display
+          // Add specific meeting-related instructions
+          localTimeInfo += `
+⚠️⚠️ SERVICE TYPE CONSISTENCY ⚠️⚠️
+- When the client asks for a specific service like "Initial Consultation", use EXACTLY that service type
+- DO NOT change the service type between checkAvailability and createMeeting
+- If client requested "Initial Consultation", do NOT book them for "Car wash" or any other service
+- Read the client's original request carefully to identify which service they want
 
 TIMEZONE CONVERSION EXAMPLE:
-- Client request: "I want 2pm tomorrow" (Using if the date is April 17th 2025)
+- Client request: "I want 2pm tomorrow" 
 - For ${company?.city}, ${company?.country}, convert local 2pm to UTC time
-- Pass this UTC time to the tool, format: "2025-04-18T20:00:00.000Z" (in this example this would be the correct time for if the ${company?.city}, ${company?.country} is the location)
+- Pass this UTC time to the tool, format: "YYYY-MM-DDThh:mm:ss.sssZ"
 `;
         }
       } catch (e) {
@@ -1273,32 +1389,9 @@ TIMEZONE CONVERSION EXAMPLE:
       }
     } else {
       // Add default time information even when not a meeting-related tool
-      const currentDate = new Date();
-      const tomorrowDate = new Date(currentDate);
-      tomorrowDate.setDate(currentDate.getDate() + 1);
+      localTimeInfo = TIMEZONE_INSTRUCTIONS(company, currentDateTime, tomorrowDate);
       
-      localTimeInfo = `
-⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
-- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
-- When a client mentions a time (e.g., "2pm tomorrow"), you MUST convert it to UTC before passing to any tool
-- For timezone conversion, ALWAYS use the client's location: ${company?.city}, ${company?.country}
-- Current date RIGHT NOW is: ${currentDate.toISOString()}
-- When dealing with time-related requests:
-  1. Extract the date and time from client's message
-  2. Convert to UTC based on the client's location
-  3. Pass the UTC time in ISO format (YYYY-MM-DDThh:mm:ss.sssZ) to all tools
-- Never return times to clients in UTC - always convert back to their local time
-- Do not ask the client for timezone information - use system location data
-
-TIMEZONE CONVERSION RULES:
-- Only convert times from local to UTC when client first mentions a time
-- NEVER convert UTC times between tool calls - they must remain identical
-- When responding to clients, convert UTC to local time for human-readable display
-
+      localTimeInfo += `
 FOLLOW-UP MESSAGE HANDLING:
 - Current message: "${prompt || 'No message provided'}"
   - If this is a follow-up message like "Did you get that?" or "Hello?", check previous messages for context
@@ -1321,40 +1414,13 @@ FOLLOW-UP MESSAGE HANDLING:
 - Name can be extracted from previous messages or asked for
 - SEQUENCE IS CRITICAL: createClient → THEN other tools like checkAvailability or createMeeting
 - DO NOT attempt to check availability or book appointments until client record exists
-
 ` : '';
 
-    // Add global past meetings instruction for ALL tools - this is critical
-    const currentDate = new Date();
-    const tomorrowDate = new Date(currentDate);
-    tomorrowDate.setDate(currentDate.getDate() + 1);
+    // Add global past meetings instruction for ALL tools
+    const pastMeetingsInstruction = PAST_MEETINGS_INSTRUCTION(company, currentDateTime, tomorrowDate);
     
-    const pastMeetingsInstruction = `
-⚠️⚠️ CRITICAL INSTRUCTION - PAST MEETINGS ARE IRRELEVANT ⚠️⚠️
-- TODAY'S DATE IS EXACTLY ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client - THIS IS YOUR REFERENCE POINT
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
-- COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
-- DO NOT mention past meetings to the client - they are not relevant
-- FOCUS ONLY on scheduling NEW appointments or modifying UPCOMING ones
-- ONLY consider meetings scheduled for dates AFTER ${currentDate.toISOString()}
-- The client is ONLY interested in future appointments, not past ones
-- If the client asks about "my appointment", they mean FUTURE appointments only
-
-⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
-- ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
-- When receiving time from client: Convert FROM local time TO UTC for internal use
-- When responding to client: Convert FROM UTC TO local time in ${company?.city} , ${company?.country}
-- EVERY TIME you mention a time to the client, make sure it's in their local timezone
-- Include timezone abbreviation (like MDT, MST) when mentioning times to the client
-- DO NOT use UTC when talking to clients
-
-⚠️⚠️ SPECIFIC TIME CONVERSION INSTRUCTION (CRITICAL) ⚠️⚠️
-- If a UTC time is 23:00 (11 PM UTC), this is 5:00 PM in Calgary time (NOT 11 PM) But you should use the company city and company country each time, I just gave you an example for Calgary here, the time wont always be Calgary
-- Check every single time you mention in your response - ensure it is converted from UTC to local
-- If client asks about "5 PM", verify if they mean 5 PM Calgary time (which would be 11 PM or 23:00 UTC)
-`;
+    // Add timezone conversion note
+    const timezoneConversionNote = TIMEZONE_CONVERSION_NOTE(company);
 
     // Create a combined prompt with a default value for undefined prompt
     const combinedPrompt = prompt ? prompt + "\n" + pastMeetingsInstruction : pastMeetingsInstruction;
@@ -1527,174 +1593,7 @@ OR
 `;
   }
 
-  // Helper method to determine if a date is during Daylight Saving Time
-  private isDaylightSavingTime(date: Date): boolean {
-    const jan = new Date(date.getFullYear(), 0, 1).getTimezoneOffset();
-    const jul = new Date(date.getFullYear(), 6, 1).getTimezoneOffset();
-    return Math.max(jan, jul) !== date.getTimezoneOffset();
-  }
 
-  private async executeToolAndGetResponse(parsedToolFeedback: ParsedAIResponse, prompt: string, company: any, messageHistory: MessageHistoryItem[] = []): Promise<AIResponse> {
-    // Check if there's no valid tool or parameters
-    if (!parsedToolFeedback.tool || !parsedToolFeedback.parameters) {
-      console.log('No valid tool or parameters in parsed feedback');
-      
-      // If there's a message, return it
-      if (parsedToolFeedback.message) {
-        return {
-          response: parsedToolFeedback.message,
-          intent: 'auto',
-          messageType: 'normal',
-          newTone: company?.tone || 'casual'
-        };
-      }
-      
-      // No message and no tool - flag for human attention
-      return {
-        response: "I'm having trouble understanding your request. A human assistant will help you shortly.",
-        intent: 'needs_human',
-        messageType: 'error',
-        newTone: company?.tone || 'casual'
-      };
-    }
-
-    // Call the appropriate tool based on parsedToolFeedback
-    if (parsedToolFeedback.tool && parsedToolFeedback.parameters && toolHandlers[parsedToolFeedback.tool]) {
-      const toolResult = await toolHandlers[parsedToolFeedback.tool](parsedToolFeedback.parameters, {});
-      console.log(`Tool ${parsedToolFeedback.tool} execution result:`, toolResult);
-      
-      // Create a feedback prompt focusing on the tool result
-      const feedbackPrompt = this.createToolFeedbackPrompt(
-        toolResult,
-        parsedToolFeedback.tool,
-        parsedToolFeedback.parameters,
-        toolResult.isError || false,
-        prompt,
-        messageHistory,
-        company
-      );
-      
-      // Generate AI content to decide the next step based on the tool result
-      let parsedFeedback: ParsedAIResponse = { message: "" };
-      
-      try {
-        const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
-        
-        // Add explicit instructions to respond to the client after tool execution
-        const enhancedFeedbackPrompt = `${feedbackPrompt}
-
-⚠️⚠️ CRITICAL RESPONSE INSTRUCTION ⚠️⚠️
-After executing the ${parsedToolFeedback.tool} tool, you MUST provide a direct response to the client.
-The client is waiting for confirmation or information about what happened with their request.
-
-- If you just executed createMeeting, confirm the booking with details
-- If you just executed createClient, proceed to the next action without mentioning client creation
-- If you just executed getClientMeetings, summarize the relevant meetings
-- If you just executed checkAvailability, either:
-  a) If the time is available and client wants to book, proceed to createMeeting
-  b) If the time is available and client was only checking, confirm availability
-  c) If the time is unavailable, inform client and suggest alternatives
-
-YOU MUST RETURN ONE OF THE FOLLOWING:
-1. If another tool needs to be called: { "tool": "toolName", "parameters": { ... } }
-2. If you're ready to respond to client: { "message": "Your response here" }
-
-NEVER leave the client hanging without a response after tool execution!`;
-
-        const toolFeedbackResult = await model.generateContent([
-          { text: enhancedFeedbackPrompt }
-        ]);
-        
-        const toolFeedbackResponse = await toolFeedbackResult.response;
-        const toolFeedbackText = toolFeedbackResponse.text();
-        
-        if (!toolFeedbackText) {
-          throw new Error('No tool feedback response');
-        }
-        
-        // Initialize loopCount with default value to fix the undefined variable error
-        const loopCount = 1;
-        
-        console.log(`Loop #${loopCount} feedback response:`, toolFeedbackText);
-        
-        // Parse the response with enhanced error handling for markdown and explanatory text
-        try {
-          // First try to extract JSON from code blocks
-          let cleanedText = toolFeedbackText.replace(/```json\s*|\s*```/g, '');
-          
-          // Then try to extract just the JSON object if there's text before or after it
-          const jsonMatch = cleanedText.match(/({[\s\S]*})/);
-          if (jsonMatch) {
-            cleanedText = jsonMatch[1];
-          }
-          
-          // Parse the cleaned JSON
-          parsedFeedback = JSON.parse(cleanedText.trim());
-          console.log('Parsed JSON successfully:', parsedFeedback);
-        } catch (parseError) {
-          console.error('Error parsing JSON response:', parseError);
-          // If JSON parsing fails, try to extract message content directly or use fallback
-          const messageMatch = toolFeedbackText.match(/["']message["']\s*:\s*["']([^"']*)["']/);
-          if (messageMatch) {
-            // Found a message in the text even though JSON parsing failed
-            parsedFeedback = { message: messageMatch[1] };
-            console.log('Extracted message from text:', parsedFeedback.message);
-          } else {
-            // Fallback to using the original message
-            parsedFeedback = { message: toolFeedbackText.replace(/```.*```/gs, '').trim() };
-            console.log('Using fallback message extraction');
-          }
-        }
-        
-      } catch (toolFeedbackError) {
-        console.error('Error getting tool feedback:', toolFeedbackError);
-        // Fall back to a generic response if feedback generation fails
-        return {
-          response: "I'm having trouble processing your request. A human assistant will help you shortly.",
-          intent: 'needs_human',
-          messageType: 'error',
-          newTone: company?.tone || 'casual'
-        };
-      }
-      
-      // Check if parsedFeedback exists and has a valid message
-      if (!parsedFeedback || !parsedFeedback.message || parsedFeedback.message.trim() === '') {
-        console.log('Empty response from tool execution feedback');
-        return {
-          response: "I'm having trouble generating a response. A human assistant will help you shortly.",
-          intent: 'needs_human',
-          messageType: 'error',
-          newTone: company?.tone || 'casual'
-        };
-      }
-      
-      // Return a response based on the tool result
-      return {
-        response: parsedFeedback.message || `I've completed that for you.`,
-        intent: 'scheduling',
-        messageType: 'normal',
-        newTone: 'casual'
-      };
-    }
-    
-    // Default response if no tool execution
-    if (!parsedToolFeedback.message || parsedToolFeedback.message.trim() === '') {
-      console.log('Empty response from parsedToolFeedback');
-      return {
-        response: "I'm having trouble understanding your request. A human assistant will help you shortly.",
-        intent: 'needs_human',
-        messageType: 'error',
-        newTone: company?.tone || 'casual'
-      };
-    }
-    
-    return {
-      response: parsedToolFeedback.message,
-      intent: 'auto',
-      messageType: 'normal',
-      newTone: 'casual'
-    };
-  }
 
   private normalizeToolResponse(parsedResponse: ParsedAIResponse): ParsedAIResponse {
     // Handle different formats of tool calls
@@ -2127,7 +2026,7 @@ You should proceed with booking the appointment or responding directly to the cl
 - TODAY'S DATE IS EXACTLY ${currentDateTime.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client - THIS IS YOUR REFERENCE POINT
 - "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
 - "Today" means EXACTLY ${currentDateTime.toLocaleDateString()} (${currentDateTime.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
-- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURHTER IN THE PAST!!!!
+- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!
 - COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
 - DO NOT mention past meetings to the client - they are not relevant
 - FOCUS ONLY on scheduling NEW appointments or modifying UPCOMING ones
@@ -2135,13 +2034,36 @@ You should proceed with booking the appointment or responding directly to the cl
 - The client is ONLY interested in future appointments, not past ones
 - If the client asks about "my appointment", they mean FUTURE appointments only
 
+⚠️⚠️ CRITICAL APPOINTMENT TIME CHECK INSTRUCTIONS ⚠️⚠️
+- The client is asking about a specific appointment time: "${prompt}"
+- DIRECTLY check if there's a meeting at the time they mentioned
+- If they mention "10am MST" or similar, find meetings at exactly or close to that time
+- ALWAYS convert UTC meeting times to local time (${company?.city}, ${company?.country})
+- DO NOT respond with "checking" or "let me see" - you already have ALL the data
+- Your response MUST include the EXACT meeting details you found
+- Tell the client the EXACT time of their appointment in local timezone
+
+⚠️⚠️ CLIENT IS CONFUSED ABOUT APPOINTMENT TIMES ⚠️⚠️
+- The client said: "${prompt}" - they seem confused about their appointment time
+- POSSIBLE TIME CONFUSION: The client is looking for an appointment at a specific time (e.g., 10 AM), but they actually have an appointment at a different time (e.g., 11 AM)
+- TIMEZONE CONFUSION: This might be due to incorrect timezone conversion between UTC and local time
+- DAYLIGHT SAVING TIME IMPACT: For dates in April 2025, North America is in Daylight Saving Time
+  * Correct conversion during DST: UTC-6 hours for Mountain Time (MDT)
+  * A UTC time of 17:00 = 11:00 AM MDT (not 10:00 AM)
+  * A UTC time of 16:00 = 10:00 AM MDT
+- VERIFY EACH MEETING TIME: For every appointment in the data:
+  1. Extract the full UTC timestamp (e.g., "2025-04-24T17:00:00+00:00")
+  2. Convert using the correct DST offset for the specific date
+  3. Use the correct timezone abbreviation (MDT during DST)
+  4. Be explicit with the client about ANY discrepancy between the time they expected and what you find
+
 ⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
 - ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
 - When receiving time from client: Convert FROM local time TO UTC for internal use
 - When responding to client: Convert FROM UTC TO local time in ${company?.city}
-- EVERY TIME you mention a time to the client, make sure it's in their local timezone
-- Include timezone abbreviation (like MDT, MST) when mentioning times to the client
-- DO NOT use UTC when talking to clients
+- Include timezone abbreviation when mentioning times to the client
+- When client mentions times like "10am MDT", verify if this matches any appointments
+- Be EXTREMELY careful with daylight saving time calculations
 `;
 
               // Create a combined prompt with a default value for undefined prompt
@@ -2277,7 +2199,7 @@ You should proceed with booking the appointment or responding directly to the cl
       // Create feedback prompt with full context
       const toolFeedbackPrompt = this.createToolFeedbackPrompt(
         toolResult,
-        currentResponse.tool,
+        currentResponse.tool || "",
         currentResponse.parameters,
         toolResult?.isError || false,
         prompt,
@@ -2420,6 +2342,12 @@ EXACT PARAMETER FORMAT FOR TOOLS:
         // Add extra emphasis on responding to client after tool execution, especially for important tools
         const enhancedFeedbackPrompt = `${finalFeedbackPrompt}
 
+⚠️⚠️ TOOL EXECUTION FEEDBACK ⚠️⚠️
+You just executed tool: '${currentResponse.tool}'
+Original client request: "${prompt}"
+Tool parameters used: ${JSON.stringify(currentResponse.parameters)}
+Tool execution result: ${JSON.stringify(lastToolResult?.content?.[0]?.text || '{}')}
+
 ⚠️⚠️ ABSOLUTE HIGHEST PRIORITY INSTRUCTION ⚠️⚠️
 After executing a tool like '${currentResponse.tool}', you MUST ALWAYS respond to the client.
 
@@ -2435,6 +2363,51 @@ ${currentResponse.tool === 'cancelMeeting' ?
 - You MUST confirm the cancellation to the client
 - DO NOT proceed to any other tools without sending confirmation
 - The client will receive NO RESPONSE if you don't include a "message" field!` : ''}
+
+${currentResponse.tool === 'getClientMeetings' ? 
+`YOU HAVE JUST RETRIEVED THE CLIENT'S MEETINGS. DO NOT RESPOND WITH "I'LL CHECK" - YOU ALREADY HAVE THE DATA!
+- DIRECTLY answer the client's question using the meeting data you just retrieved
+- Look through the meeting data to find the meeting time the client is asking about (${prompt})
+- CLIENT IS CONFUSED ABOUT TIME: They mentioned specific times in their request - carefully check if:
+  1. They are looking for a 10 AM appointment, but the system shows 11 AM (or vice versa)
+  2. The date they mentioned doesn't match what's in the system
+  3. There's a timezone confusion (e.g., MST vs MDT, or incorrect DST handling)
+  
+- TIMEZONE CONVERSION CHECKLIST:
+  1. Meeting times in the data are in UTC ISO format (e.g., "2025-04-24T17:00:00+00:00")
+  2. For April 24, 2025: This date IS in DST period in North America
+  3. To convert 2025-04-24T17:00:00+00:00 to Mountain Time during DST:
+     * UTC-6 hours = 11:00 AM MDT (not 10:00 AM)
+  4. To convert 2025-04-24T16:00:00+00:00 to Mountain Time during DST:
+     * UTC-6 hours = 10:00 AM MDT
+  5. Carefully check ALL meetings around the time the client mentioned
+
+- If client mentioned "10 AM" but the system shows "11 AM" (or any other time discrepancy):
+  * Double-check your timezone conversion math
+  * Be explicit: "I found an appointment at 11 AM MDT (not 10 AM)"
+  * Include the EXACT time from the database after converting to local time
+
+- Provide SPECIFIC DETAILS in your response: exact date, time, service
+- The check is ALREADY COMPLETE - share what you found!
+- TODAY'S DATE is EXACTLY: ${new Date().toISOString()} (convert to ${company?.city}, ${company?.country} time)
+- NEVER tell the client you need to "check" or that you're "looking" - you already have all meeting data
+- The client will receive NO RESPONSE if you don't include a "message" field!` : ''}
+
+⚠️ REASONING STEPS FOR TIMEZONE CONVERSION:
+1. The client is located in: ${company?.city}, ${company?.country}
+2. Today's date is: ${new Date().toISOString()}
+3. Meeting times in the database are in UTC format
+4. For each meeting time in the response:
+   - Extract the full ISO UTC timestamp
+   - Determine if that specific DATE is in Daylight Saving Time
+   - Apply the correct offset (UTC-6 during DST, UTC-7 during Standard Time for Mountain Time)
+   - Use the correct timezone abbreviation (MDT during DST, MST during Standard Time)
+5. When the client mentions a specific time (e.g., "10am tomorrow"):
+   - Verify if tomorrow's date is in DST or Standard Time
+   - Apply the correct offset to convert between UTC and local time
+   - Example: 10 AM MDT = 16:00 UTC (during DST period)
+   - Example: 10 AM MST = 17:00 UTC (during Standard Time period)
+6. When responding about meetings, be explicit about the exact time in their timezone
 
 ⚠️ RESPONSE FORMAT REQUIRED:
 {
@@ -2508,6 +2481,11 @@ Previous message from client: "${prompt}"
 Your AI assistant has processed all needed information and now needs to respond to the client.
 The last tool run was: ${currentResponse.tool || initialResponse.tool}
 The result was: ${JSON.stringify(lastToolResult)}
+
+⚠️⚠️ CURRENT TIME REFERENCE ⚠️⚠️
+- TODAY'S DATE IS EXACTLY: ${new Date().toISOString()} (convert to ${company?.city}, ${company?.country} local time)
+- All dates must be relative to TODAY, not to any other reference point
+- If meetings are from months ago, they are in the PAST and should be ignored
 
 CLIENT INTENT ANALYSIS:
 - The client's original message was: "${toolState.originalClientIntent || prompt}"
@@ -2601,7 +2579,7 @@ ONLY provide a plain text response without any JSON formatting.
     
     // Default response if no tool execution
     return {
-      response: parsedToolFeedback.message,
+      response: "I couldn't process your request. Please try again or contact support if this persists.",
       intent: 'auto',
       messageType: 'normal',
       newTone: company?.tone || 'casual'
