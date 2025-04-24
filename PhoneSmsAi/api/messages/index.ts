@@ -97,6 +97,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       phone: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER
     });
 
+    // First fetch the company's Twilio number
+    const { data: company, error: companyError } = await supabase
+      .rpc('find_company_by_id', { company_id_param: clientData.company_id })
+      .single();
+
+    if (companyError || !company || !company.twilio_phone_number) {
+      return res.status(400).json({ 
+        error: 'Company not found or no phone number assigned' 
+      });
+    }
+
+    // Use the company's Twilio number from the database
+    const twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+    await twilioClient.messages.create({
+      to: clientData.phone,
+      from: company.twilio_phone_number,
+      body: body
+    });
+
     // Create message in Supabase with all required fields
     const { data: message, error: messageError } = await supabase
       .from('messages')
@@ -106,7 +125,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         company_id: clientData.company_id,
         direction: 'outbound',
         status: 'pending',
-        from_number: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
+        from_number: company.twilio_phone_number,
         to_number: clientData.phone,
         created_at: new Date().toISOString(),
         metadata: {
@@ -121,27 +140,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (messageError) throw messageError;
 
-    // Send via Twilio
-    const twilioMessage = await client.messages.create({
-      body,
-      to: clientData.phone,
-      from: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER,
-    });
-
-    // Update message with Twilio SID
-    const { error: updateError } = await supabase
-      .from('messages')
-      .update({
-        twilio_sid: twilioMessage.sid,
-        status: 'sent',
-      })
-      .eq('id', message.id);
-
-    if (updateError) throw updateError;
-
     return res.status(200).json({
       ...message,
-      twilio_sid: twilioMessage.sid,
       status: 'sent'
     });
   } catch (error) {

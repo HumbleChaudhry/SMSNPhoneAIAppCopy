@@ -3,6 +3,10 @@ import { supabase } from '../../lib/supabase';
 
 const API_URL = EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app';
 
+// Add these constants at the top of the file
+const TWILIO_CALLBACK_URL = 'https://www.clientcomm.app/api/twilio/callback';
+const TWILIO_DEAUTHORIZE_URL = 'https://www.clientcomm.app/api/twilio/deauthorize';
+
 export const sendSMS = async (to: string, body: string) => {
   try {
     // First call debug endpoint
@@ -135,7 +139,10 @@ export const getAvailableTwilioNumbers = async (
 
     console.log('Searching for Twilio numbers:', { companyId, areaCode, countryCode });
     
-    const response = await fetch(`${API_URL}/api/twilio/available-numbers`, {
+    // Use the API_URL from environment variables or fallback to the default
+    const apiUrl = API_URL || 'https://www.clientcomm.app';
+    
+    const response = await fetch(`${apiUrl}/api/twilio/available-numbers`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -145,7 +152,9 @@ export const getAvailableTwilioNumbers = async (
         companyId,
         userId: user.id,
         areaCode,
-        countryCode
+        countryCode,
+        // Include callback URL for Twilio authorization if needed
+        callbackUrl: TWILIO_CALLBACK_URL
       }),
     });
 
@@ -207,7 +216,10 @@ export const purchaseTwilioNumber = async (
 
     console.log('Purchasing Twilio number for company:', companyId);
     
-    const response = await fetch(`${API_URL}/api/twilio/purchase-number`, {
+    // Use the API_URL from environment variables or fallback to the default
+    const apiUrl = API_URL || 'https://www.clientcomm.app';
+    
+    const response = await fetch(`${apiUrl}/api/twilio/purchase-number`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -218,7 +230,10 @@ export const purchaseTwilioNumber = async (
         userId: user.id,
         areaCode,
         countryCode,
-        specificNumber
+        specificNumber,
+        // Include callback and deauthorize URLs for Twilio
+        callbackUrl: TWILIO_CALLBACK_URL,
+        deauthorizeUrl: TWILIO_DEAUTHORIZE_URL
       }),
     });
 
