@@ -2,8 +2,10 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { MessageSquareText } from "lucide-react"
+import { MessageSquareText, ArrowUpRight } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { motion } from "framer-motion"
+import { GradientText } from "@/components/gradient-text"
 
 export function Footer() {
   const pathname = usePathname()
@@ -12,115 +14,155 @@ export function Footer() {
     return pathname === path || pathname?.startsWith(path + '/')
   }
 
+  const footerLinks = [
+    {
+      title: "Key Features",
+      links: [
+        { href: "/features/ai-messaging", label: "AI Messaging" },
+        { href: "/features/automation", label: "Automated Follow-ups" },
+        { href: "/features/scheduling", label: "Smart Scheduling" },
+        { href: "/features/companies", label: "Manage Companies" },
+      ]
+    },
+    {
+      title: "Who we are",
+      links: [
+        { href: "/about", label: "About us" },
+        { href: "/careers", label: "Careers" },
+        { href: "/brand", label: "Brand Center" },
+        { href: "/privacy", label: "Privacy" },
+      ]
+    },
+    {
+      title: "Use ClientComm",
+      links: [
+        { href: "/download/android", label: "Android" },
+        { href: "/download/iphone", label: "iPhone" },
+        { href: "/download/mac-pc", label: "Mac/PC" },
+        { href: "/web", label: "ClientComm Web" },
+      ]
+    },
+    {
+      title: "Need help?",
+      links: [
+        { href: "/contact", label: "Contact Us" },
+        { href: "/help", label: "Help Center" },
+        { href: "/download", label: "Apps" },
+        { href: "/security-advisories", label: "Security Advisories" },
+      ]
+    },
+  ];
+
+  const legalLinks = [
+    { href: "/terms", label: "Terms of Service" },
+    { href: "/privacy", label: "Privacy Policy" },
+    { href: "/sitemap-page", label: "Sitemap" },
+  ];
+
   return (
-    <footer className="bg-background border-t border-border/10 py-12">
-      <div className="container mx-auto px-4">
+    <footer className="bg-background border-t border-border/10 py-12 relative overflow-hidden">
+      {/* Background gradient */}
+      <div className="absolute inset-0 opacity-10 pointer-events-none">
+        <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_30%_30%,#8F0B0B_0%,transparent_30%)]" />
+      </div>
+
+      <div className="container mx-auto px-4 relative z-10">
         <div className="flex flex-col md:flex-row justify-between gap-8 mb-12">
-          <div className="flex flex-col gap-6">
-            <Link href="/" className="flex items-center gap-2">
-              <MessageSquareText className="h-8 w-8 text-primary" />
-              <span className="text-xl font-semibold">ClientComm</span>
+          <motion.div
+            className="flex flex-col gap-6"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+          >
+            <Link href="/" className="flex items-center gap-2 group">
+              <motion.div
+                animate={{ rotate: [0, 10, 0] }}
+                transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
+              >
+                <MessageSquareText className="h-8 w-8 text-primary group-hover:animate-pulse-glow" />
+              </motion.div>
+              <span className="text-xl font-semibold">
+                <GradientText>ClientComm</GradientText>
+              </span>
             </Link>
 
-            <Link href="/download" className="font-medium hover:text-primary">
-              Download
-            </Link>
-          </div>
+            <motion.div whileHover={{ x: 5 }} whileTap={{ x: -2 }}>
+              <Link href="/download" className="font-medium hover:text-primary inline-flex items-center gap-1 group">
+                Download
+                <ArrowUpRight className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
+              </Link>
+            </motion.div>
+          </motion.div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-            <div className="flex flex-col gap-4">
-              <h3 className="font-semibold mb-2">Key Features</h3>
-              <Link href="/features/ai-messaging" className={cn(
-                isActive('/features/ai-messaging') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>AI Messaging</Link>
-              <Link href="/features/automation" className={cn(
-                isActive('/features/automation') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Automated Follow-ups</Link>
-              <Link href="/features/scheduling" className={cn(
-                isActive('/features/scheduling') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Smart Scheduling</Link>
-              <Link href="/features/companies" className={cn(
-                isActive('/features/companies') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Manage Companies</Link>
-            </div>
-
-            <div className="flex flex-col gap-4">
-              <h3 className="font-semibold mb-2">Who we are</h3>
-              <Link href="/about" className={cn(
-                isActive('/about') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>About us</Link>
-              <Link href="/careers" className={cn(
-                isActive('/careers') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Careers</Link>
-              <Link href="/brand" className={cn(
-                isActive('/brand') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Brand Center</Link>
-              <Link href="/privacy" className={cn(
-                isActive('/privacy') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Privacy</Link>
-            </div>
-
-            <div className="flex flex-col gap-4">
-              <h3 className="font-semibold mb-2">Use ClientComm</h3>
-              <Link href="/download/android" className={cn(
-                isActive('/download/android') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Android</Link>
-              <Link href="/download/iphone" className={cn(
-                isActive('/download/iphone') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>iPhone</Link>
-              <Link href="/download/mac-pc" className={cn(
-                isActive('/download/mac-pc') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Mac/PC</Link>
-              <Link href="/web" className={cn(
-                isActive('/web') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>ClientComm Web</Link>
-            </div>
-
-            <div className="flex flex-col gap-4">
-              <h3 className="font-semibold mb-2">Need help?</h3>
-              <Link href="/contact" className={cn(
-                isActive('/contact') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Contact Us</Link>
-              <Link href="/help" className={cn(
-                isActive('/help') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Help Center</Link>
-              <Link href="/download" className={cn(
-                isActive('/download') && !pathname?.startsWith('/download/') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Apps</Link>
-              <Link href="/security-advisories" className={cn(
-                isActive('/security-advisories') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>Security Advisories</Link>
-            </div>
+            {footerLinks.map((section, index) => (
+              <motion.div
+                key={section.title}
+                className="flex flex-col gap-4"
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5, delay: 0.1 * index }}
+              >
+                <h3 className="font-semibold mb-2">{section.title}</h3>
+                {section.links.map((link) => (
+                  <motion.div
+                    key={link.href}
+                    whileHover={{ x: 5 }}
+                    whileTap={{ x: -2 }}
+                  >
+                    <Link
+                      href={link.href}
+                      className={cn(
+                        "group inline-flex items-center gap-1",
+                        isActive(link.href)
+                          ? "text-[#8F0B0B] font-medium"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {link.label}
+                      <ArrowUpRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                    </Link>
+                  </motion.div>
+                ))}
+              </motion.div>
+            ))}
           </div>
         </div>
 
-        <div className="border-t border-border/10 pt-8">
+        <motion.div
+          className="border-t border-border/10 pt-8"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.5, delay: 0.6 }}
+        >
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
             <p className="text-sm text-muted-foreground">
-              2025 © ClientComm
+              2025 © <span className="text-primary">ClientComm</span>
             </p>
             <div className="flex items-center gap-4">
-              <Link href="/terms" className={cn(
-                "text-sm",
-                isActive('/terms') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>
-                Terms of Service
-              </Link>
-              <Link href="/privacy" className={cn(
-                "text-sm",
-                isActive('/privacy') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>
-                Privacy Policy
-              </Link>
-              <Link href="/sitemap-page" className={cn(
-                "text-sm",
-                isActive('/sitemap-page') ? "text-[#8F0B0B] font-medium" : "text-muted-foreground hover:text-foreground"
-              )}>
-                Sitemap
-              </Link>
+              {legalLinks.map((link) => (
+                <motion.div
+                  key={link.href}
+                  whileHover={{ y: -2 }}
+                  whileTap={{ y: 0 }}
+                >
+                  <Link
+                    href={link.href}
+                    className={cn(
+                      "text-sm group inline-flex items-center gap-1",
+                      isActive(link.href)
+                        ? "text-[#8F0B0B] font-medium"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {link.label}
+                    <ArrowUpRight className="h-3 w-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                  </Link>
+                </motion.div>
+              ))}
             </div>
           </div>
-        </div>
+        </motion.div>
       </div>
     </footer>
   )
