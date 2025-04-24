@@ -184,13 +184,14 @@ export function OnboardingCarousel() {
           {carouselItems.map((item) => (
             <CarouselItem key={item.id}>
               <div
-                className="relative h-[400px] rounded-xl overflow-hidden flex flex-col justify-center items-center p-8 text-white"
+                className="relative h-[300px] sm:h-[350px] md:h-[400px] rounded-xl overflow-hidden flex flex-col justify-center items-center p-4 sm:p-6 md:p-8 text-white"
                 style={{ backgroundColor: item.backgroundColor }}
               >
+                {/* Desktop icons with absolute positioning */}
                 {item.icons.map((iconItem, index) => (
                   <motion.div
                     key={index}
-                    className="absolute"
+                    className="absolute hidden sm:block"
                     style={{
                       top: iconItem.position.top,
                       left: iconItem.position.left,
@@ -202,8 +203,22 @@ export function OnboardingCarousel() {
                     {React.cloneElement(iconItem.icon, { size: iconItem.size, className: "text-white" })}
                   </motion.div>
                 ))}
-                <h3 className="text-2xl font-bold mb-4 text-center z-10">{item.title}</h3>
-                <p className="text-center whitespace-pre-line z-10">{item.description}</p>
+
+                {/* Mobile icons in a row */}
+                <div className="flex justify-center gap-4 mb-4 sm:hidden">
+                  {item.icons.map((iconItem, index) => (
+                    <motion.div
+                      key={index}
+                      initial={{ opacity: 0, scale: 0 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      transition={{ delay: index * 0.2, duration: 0.5 }}
+                    >
+                      {React.cloneElement(iconItem.icon, { size: 30, className: "text-white" })}
+                    </motion.div>
+                  ))}
+                </div>
+                <h3 className="text-xl sm:text-2xl font-bold mb-2 sm:mb-4 text-center z-10">{item.title}</h3>
+                <p className="text-sm sm:text-base text-center whitespace-pre-line z-10">{item.description}</p>
               </div>
             </CarouselItem>
           ))}
@@ -220,8 +235,8 @@ export function OnboardingCarousel() {
             />
           ))}
         </div>
-        <CarouselPrevious className="left-2" />
-        <CarouselNext className="right-2" />
+        <CarouselPrevious className="left-1 sm:left-2 h-8 w-8 sm:h-10 sm:w-10" />
+        <CarouselNext className="right-1 sm:right-2 h-8 w-8 sm:h-10 sm:w-10" />
       </Carousel>
     </div>
   );

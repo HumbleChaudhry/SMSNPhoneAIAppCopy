@@ -23,47 +23,67 @@ export function Card3D({
   glareOpacity = 0.1
 }: Card3DProps) {
   const [isHovered, setIsHovered] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
-  
+
+  // Check for mobile on client-side only
+  React.useEffect(() => {
+    setIsMobile(window.matchMedia('(max-width: 768px)').matches);
+
+    // Add listener for screen size changes
+    const mediaQuery = window.matchMedia('(max-width: 768px)');
+    const handleMediaChange = (e: MediaQueryListEvent) => {
+      setIsMobile(e.matches);
+    };
+
+    // Modern browsers
+    if (mediaQuery.addEventListener) {
+      mediaQuery.addEventListener('change', handleMediaChange);
+      return () => mediaQuery.removeEventListener('change', handleMediaChange);
+    }
+
+    return undefined;
+  }, []);
+
   // Motion values for tracking mouse position
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
-  
+
   // Smooth out the mouse tracking with springs
   const springX = useSpring(mouseX, { stiffness: 150, damping: 20 });
   const springY = useSpring(mouseY, { stiffness: 150, damping: 20 });
-  
+
   // Transform mouse position into rotation values
   const rotateX = useTransform(springY, [-0.5, 0.5], [depth, -depth]);
   const rotateY = useTransform(springX, [-0.5, 0.5], [-depth, depth]);
-  
+
   // Transform for the 3D content inside the card
   const contentTranslateZ = useTransform(
     springY,
     [-0.5, 0.5],
     [depth / 4, -depth / 4]
   );
-  
+
   // Glare effect position
   const glareX = useTransform(mouseX, [-0.5, 0.5], ['30%', '70%']);
   const glareY = useTransform(mouseY, [-0.5, 0.5], ['30%', '70%']);
-  
+
   // Handle mouse movement over the card
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current) return;
-    
+    if (!cardRef.current || isMobile) return; // Disable effect on mobile
+
     const rect = cardRef.current.getBoundingClientRect();
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
-    
+
     // Calculate normalized mouse position (-0.5 to 0.5)
     const normalizedX = (e.clientX - centerX) / rect.width;
     const normalizedY = (e.clientY - centerY) / rect.height;
-    
+
     mouseX.set(normalizedX);
     mouseY.set(normalizedY);
   };
-  
+
   return (
     <motion.div
       ref={cardRef}
@@ -76,13 +96,15 @@ export function Card3D({
         border: `1px solid ${borderColor}`,
       }}
       onMouseMove={handleMouseMove}
-      onMouseEnter={() => setIsHovered(true)}
+      onMouseEnter={() => {
+        if (!isMobile) setIsHovered(true);
+      }}
       onMouseLeave={() => {
         setIsHovered(false);
         mouseX.set(0);
         mouseY.set(0);
       }}
-      whileHover={{ scale: 1.02 }}
+      whileHover={{ scale: isMobile ? 1 : 1.02 }}
     >
       <motion.div
         className="relative z-10 w-full h-full"
@@ -103,7 +125,7 @@ export function Card3D({
         >
           {children}
         </motion.div>
-        
+
         {/* Glare effect */}
         {isHovered && (
           <motion.div

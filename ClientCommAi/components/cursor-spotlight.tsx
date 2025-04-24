@@ -20,30 +20,45 @@ export function CursorSpotlight({
 }: CursorSpotlightProps) {
   const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
   const [isVisible, setIsVisible] = useState(false);
-  
+
   useEffect(() => {
     if (!enabled) return;
-    
+
+    // Disable on mobile devices
+    const isMobile = window.matchMedia('(max-width: 768px)').matches ||
+                    'ontouchstart' in window ||
+                    navigator.maxTouchPoints > 0;
+
+    if (isMobile) return;
+
     const handleMouseMove = (e: MouseEvent) => {
       setMousePosition({ x: e.clientX, y: e.clientY });
       if (!isVisible) setIsVisible(true);
     };
-    
+
     const handleMouseLeave = () => {
       setIsVisible(false);
     };
-    
+
     window.addEventListener('mousemove', handleMouseMove);
     document.body.addEventListener('mouseleave', handleMouseLeave);
-    
+
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       document.body.removeEventListener('mouseleave', handleMouseLeave);
     };
   }, [enabled, isVisible]);
-  
-  if (!enabled) return null;
-  
+
+  // Check if we're on the client side and if it's a mobile device
+  const isMobileDevice = typeof window !== 'undefined' && (
+    window.matchMedia('(max-width: 768px)').matches ||
+    'ontouchstart' in window ||
+    navigator.maxTouchPoints > 0
+  );
+
+  // Don't render on mobile or when disabled
+  if (!enabled || isMobileDevice) return null;
+
   return (
     <motion.div
       className="fixed inset-0 pointer-events-none z-50"

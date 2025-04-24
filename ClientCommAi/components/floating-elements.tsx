@@ -29,24 +29,28 @@ export function FloatingElements() {
       <Brain key="brain" className="text-primary" />,
       <Bell key="bell" className="text-primary" />
     ];
-    
+
     const newElements: FloatingElement[] = [];
-    
-    for (let i = 0; i < 12; i++) {
+
+    // Check if we're on mobile
+    const isMobile = window.innerWidth < 768;
+    const elementCount = isMobile ? 6 : 12; // Fewer elements on mobile
+
+    for (let i = 0; i < elementCount; i++) {
       newElements.push({
         id: i,
         icon: icons[i % icons.length],
         x: Math.random() * 80 + 10, // 10-90% of screen width
         y: Math.random() * 80 + 10, // 10-90% of screen height
-        size: Math.random() * 20 + 20, // 20-40px
+        size: isMobile ? (Math.random() * 15 + 15) : (Math.random() * 20 + 20), // Smaller on mobile
         rotation: Math.random() * 360,
         delay: Math.random() * 5,
         duration: Math.random() * 10 + 15 // 15-25s
       });
     }
-    
+
     setElements(newElements);
-    
+
     // Mouse move handler
     const handleMouseMove = (e: MouseEvent) => {
       setMousePosition({
@@ -54,9 +58,9 @@ export function FloatingElements() {
         y: (e.clientY / window.innerHeight) * 100
       });
     };
-    
+
     window.addEventListener('mousemove', handleMouseMove);
-    
+
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
     };
@@ -74,28 +78,28 @@ export function FloatingElements() {
             width: `${element.size}px`,
             height: `${element.size}px`,
           }}
-          initial={{ 
-            opacity: 0, 
+          initial={{
+            opacity: 0,
             scale: 0,
-            rotate: element.rotation 
+            rotate: element.rotation
           }}
-          animate={{ 
+          animate={{
             opacity: [0, 0.7, 0.5, 0.7, 0],
             scale: [0, 1, 1.2, 1, 0],
             rotate: [element.rotation, element.rotation + 360],
             x: [0, 20, -20, 10, 0],
             y: [0, -20, 20, -10, 0]
           }}
-          transition={{ 
-            repeat: Infinity, 
+          transition={{
+            repeat: Infinity,
             duration: element.duration,
             delay: element.delay,
             ease: "easeInOut"
           }}
         >
-          {React.cloneElement(element.icon as React.ReactElement, { 
+          {React.cloneElement(element.icon as React.ReactElement, {
             size: element.size,
-            style: { 
+            style: {
               filter: 'drop-shadow(0 0 8px rgba(143, 11, 11, 0.3))'
             }
           })}

@@ -60,16 +60,16 @@ export function Footer() {
   ];
 
   return (
-    <footer className="bg-background border-t border-border/10 py-12 relative overflow-hidden">
+    <footer className="bg-background border-t border-border/10 py-8 sm:py-10 md:py-12 relative overflow-hidden">
       {/* Background gradient */}
       <div className="absolute inset-0 opacity-10 pointer-events-none">
         <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_30%_30%,#8F0B0B_0%,transparent_30%)]" />
       </div>
 
       <div className="container mx-auto px-4 relative z-10">
-        <div className="flex flex-col md:flex-row justify-between gap-8 mb-12">
+        <div className="flex flex-col md:flex-row justify-between gap-6 sm:gap-8 mb-8 sm:mb-10 md:mb-12">
           <motion.div
-            className="flex flex-col gap-6"
+            className="flex flex-col gap-4 sm:gap-6 items-center md:items-start mb-4 md:mb-0"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
@@ -79,31 +79,31 @@ export function Footer() {
                 animate={{ rotate: [0, 10, 0] }}
                 transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
               >
-                <MessageSquareText className="h-8 w-8 text-primary group-hover:animate-pulse-glow" />
+                <MessageSquareText className="h-6 w-6 sm:h-8 sm:w-8 text-primary group-hover:animate-pulse-glow" />
               </motion.div>
-              <span className="text-xl font-semibold">
+              <span className="text-lg sm:text-xl font-semibold">
                 <GradientText>ClientComm</GradientText>
               </span>
             </Link>
 
             <motion.div whileHover={{ x: 5 }} whileTap={{ x: -2 }}>
-              <Link href="/download" className="font-medium hover:text-primary inline-flex items-center gap-1 group">
+              <Link href="/download" className="text-sm sm:text-base font-medium hover:text-primary inline-flex items-center gap-1 group">
                 Download
-                <ArrowUpRight className="h-4 w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
+                <ArrowUpRight className="h-3 w-3 sm:h-4 sm:w-4 opacity-0 group-hover:opacity-100 transition-opacity" />
               </Link>
             </motion.div>
           </motion.div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 sm:gap-8">
             {footerLinks.map((section, index) => (
               <motion.div
                 key={section.title}
-                className="flex flex-col gap-4"
+                className="flex flex-col gap-3 sm:gap-4"
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5, delay: 0.1 * index }}
               >
-                <h3 className="font-semibold mb-2">{section.title}</h3>
+                <h3 className="text-sm sm:text-base font-semibold mb-1 sm:mb-2">{section.title}</h3>
                 {section.links.map((link) => (
                   <motion.div
                     key={link.href}
@@ -113,7 +113,7 @@ export function Footer() {
                     <Link
                       href={link.href}
                       className={cn(
-                        "group inline-flex items-center gap-1",
+                        "group inline-flex items-center gap-1 text-sm sm:text-base",
                         isActive(link.href)
                           ? "text-[#8F0B0B] font-medium"
                           : "text-muted-foreground hover:text-foreground"
@@ -130,16 +130,16 @@ export function Footer() {
         </div>
 
         <motion.div
-          className="border-t border-border/10 pt-8"
+          className="border-t border-border/10 pt-6 sm:pt-8"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ duration: 0.5, delay: 0.6 }}
         >
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-            <p className="text-sm text-muted-foreground">
+            <p className="text-xs sm:text-sm text-muted-foreground order-2 md:order-1">
               2025 © <span className="text-primary">ClientComm</span>
             </p>
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap justify-center items-center gap-4 md:gap-6 order-1 md:order-2 mb-2 md:mb-0">
               {legalLinks.map((link) => (
                 <motion.div
                   key={link.href}
@@ -149,7 +149,7 @@ export function Footer() {
                   <Link
                     href={link.href}
                     className={cn(
-                      "text-sm group inline-flex items-center gap-1",
+                      "text-xs sm:text-sm group inline-flex items-center gap-1",
                       isActive(link.href)
                         ? "text-[#8F0B0B] font-medium"
                         : "text-muted-foreground hover:text-foreground"

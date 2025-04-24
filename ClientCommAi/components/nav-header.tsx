@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { MessageSquareText, Download, Menu, X } from "lucide-react"
+import { MessageSquareText, Download, Menu, X, Zap, Calendar, Users, DollarSign } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { motion, AnimatePresence } from "framer-motion"
 import { AnimatedButton } from "@/components/animated-button"
@@ -118,8 +118,15 @@ export function NavHeader() {
               className="md:hidden flex items-center justify-center h-10 w-10 rounded-md bg-primary/10 text-primary"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
               whileTap={{ scale: 0.9 }}
+              aria-label="Toggle mobile menu"
+              aria-expanded={isMobileMenuOpen}
             >
-              {isMobileMenuOpen ? <X /> : <Menu />}
+              <motion.div
+                animate={{ rotate: isMobileMenuOpen ? 90 : 0 }}
+                transition={{ duration: 0.2 }}
+              >
+                {isMobileMenuOpen ? <X /> : <Menu />}
+              </motion.div>
             </motion.button>
           </div>
         </div>
@@ -128,55 +135,79 @@ export function NavHeader() {
       {/* Mobile menu */}
       <AnimatePresence>
         {isMobileMenuOpen && (
-          <motion.div
-            className="md:hidden glass-effect border-t border-border/40"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.3 }}
-          >
-            <div className="container mx-auto px-4 py-4">
-              <nav className="flex flex-col gap-4">
-                {navItems.map((item) => (
+          <>
+            {/* Backdrop overlay */}
+            <motion.div
+              className="fixed inset-0 bg-black/50 z-40 md:hidden"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsMobileMenuOpen(false)}
+            />
+
+            {/* Menu panel */}
+            <motion.div
+              className="fixed top-16 left-0 right-0 bottom-0 z-50 md:hidden glass-effect border-t border-border/40 overflow-y-auto"
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              transition={{ duration: 0.3, ease: "easeInOut" }}
+            >
+              <div className="container mx-auto px-4 py-6">
+                <nav className="flex flex-col gap-4">
+                  {navItems.map((item, index) => (
+                    <motion.div
+                      key={item.href}
+                      initial={{ opacity: 0, x: -10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -10 }}
+                      transition={{ duration: 0.2, delay: index * 0.05 }}
+                    >
+                      <Link
+                        href={item.href}
+                        className={cn(
+                          "text-lg font-medium block py-3 px-4 rounded-md transition-colors",
+                          isActive(item.href)
+                            ? "bg-primary/20 text-primary font-semibold"
+                            : "text-foreground/90 hover:bg-primary/10"
+                        )}
+                        onClick={() => setIsMobileMenuOpen(false)}
+                      >
+                        <div className="flex items-center gap-3">
+                          {item.href.includes('ai-messaging') && <MessageSquareText className="h-5 w-5" />}
+                          {item.href.includes('automation') && <Zap className="h-5 w-5" />}
+                          {item.href.includes('scheduling') && <Calendar className="h-5 w-5" />}
+                          {item.href.includes('companies') && <Users className="h-5 w-5" />}
+                          {item.href.includes('pricing') && <DollarSign className="h-5 w-5" />}
+                          <span>{item.label}</span>
+                        </div>
+                      </Link>
+                    </motion.div>
+                  ))}
+
+                  <div className="h-px bg-border/40 my-4" />
+
                   <motion.div
-                    key={item.href}
                     initial={{ opacity: 0, x: -10 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -10 }}
-                    transition={{ duration: 0.2 }}
+                    transition={{ duration: 0.2, delay: navItems.length * 0.05 + 0.1 }}
+                    className="mt-2"
                   >
-                    <Link
-                      href={item.href}
-                      className={cn(
-                        "text-base font-medium block py-2 px-3 rounded-md",
-                        isActive(item.href)
-                          ? "bg-primary/20 text-primary font-semibold"
-                          : "text-foreground/90 hover:bg-primary/10"
-                      )}
+                    <AnimatedButton
+                      href="/download"
+                      variant="glow"
+                      icon={<Download className="h-5 w-5" />}
+                      className="w-full justify-center py-3 text-lg"
+                      onClick={() => setIsMobileMenuOpen(false)}
                     >
-                      {item.label}
-                    </Link>
+                      Download
+                    </AnimatedButton>
                   </motion.div>
-                ))}
-                <motion.div
-                  initial={{ opacity: 0, x: -10 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -10 }}
-                  transition={{ duration: 0.2, delay: 0.3 }}
-                  className="mt-2"
-                >
-                  <AnimatedButton
-                    href="/download"
-                    variant="glow"
-                    icon={<Download className="h-4 w-4" />}
-                    className="w-full justify-center"
-                  >
-                    Download
-                  </AnimatedButton>
-                </motion.div>
-              </nav>
-            </div>
-          </motion.div>
+                </nav>
+              </div>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
     </header>
