@@ -1,5 +1,11 @@
 import React, { useState } from 'react';
-import { View, ScrollView, StyleSheet, Linking, TouchableOpacity } from 'react-native';
+import {
+  View,
+  ScrollView,
+  StyleSheet,
+  Linking,
+  TouchableOpacity,
+} from 'react-native';
 import {
   Text,
   Button,
@@ -9,16 +15,21 @@ import {
   IconButton,
   Switch,
   TextInput,
+  Snackbar,
 } from 'react-native-paper';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useClients } from '../../contexts/ClientContext';
 import { Portal, Modal } from '@gorhom/portal';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import { associateMessagesWithClient } from '../../src/utils/messageUtils';
 
 export default function ClientDetailScreen() {
   const { id } = useLocalSearchParams();
   const { clients, updateClient } = useClients();
   const client = clients.find((c) => c.id === id);
+  const [isAssociatingMessages, setIsAssociatingMessages] = useState(false);
+  const [snackbarVisible, setSnackbarVisible] = useState(false);
+  const [snackbarMessage, setSnackbarMessage] = useState('');
 
   const [editingPreference, setEditingPreference] = useState<{
     type: string;
@@ -57,10 +68,30 @@ export default function ClientDetailScreen() {
     // Implementation of toggleMuteNotifications
   };
 
+  const handleAssociateMessages = async () => {
+    if (!client?.id) return;
+
+    try {
+      setIsAssociatingMessages(true);
+      const updatedCount = await associateMessagesWithClient(client.id);
+
+      setSnackbarMessage(
+        `Associated ${updatedCount} messages with this client`
+      );
+      setSnackbarVisible(true);
+    } catch (error) {
+      console.error('Error associating messages:', error);
+      setSnackbarMessage('Failed to associate messages');
+      setSnackbarVisible(true);
+    } finally {
+      setIsAssociatingMessages(false);
+    }
+  };
+
   return (
     <ScrollView style={styles.container}>
       <View style={styles.header}>
-        <IconButton 
+        <IconButton
           icon="arrow-left"
           onPress={handleBack}
           style={styles.backButton}
@@ -164,17 +195,36 @@ export default function ClientDetailScreen() {
         <Card.Content>
           <View style={styles.preferenceRow}>
             <Text>Mute Notifications</Text>
-            <Switch 
-              value={client?.preferences?.muted || false} 
+            <Switch
+              value={client?.preferences?.muted || false}
               onValueChange={toggleMuteNotifications}
             />
           </View>
+
+          <Divider style={{ marginVertical: 16 }} />
+
+          <View style={styles.centeredContent}>
+            <Text style={styles.infoText}>
+              If you've received messages from this client before they were
+              added to your contacts, you can associate those messages with this
+              client record.
+            </Text>
+            <Button
+              mode="outlined"
+              icon="message-text-outline"
+              onPress={handleAssociateMessages}
+              loading={isAssociatingMessages}
+              style={{ marginTop: 8 }}
+            >
+              Associate Messages
+            </Button>
+          </View>
         </Card.Content>
       </Card>
-      
+
       <Card style={styles.card}>
-        <Card.Title 
-          title="Scheduling Settings" 
+        <Card.Title
+          title="Scheduling Settings"
           right={(props) => (
             <Button
               mode="contained"
@@ -189,62 +239,79 @@ export default function ClientDetailScreen() {
             <View style={{ flex: 1 }}>
               <Text>Allow AI to Schedule Meetings</Text>
               <Text style={styles.schedulingDescription}>
-                When enabled, the AI assistant can schedule meetings with this client
+                When enabled, the AI assistant can schedule meetings with this
+                client
               </Text>
             </View>
-            <Switch 
-              value={client?.allow_ai_scheduling || false} 
+            <Switch
+              value={client?.allow_ai_scheduling || false}
               onValueChange={async (value) => {
                 try {
                   await updateClient(id, { allow_ai_scheduling: value });
                 } catch (error) {
-                  console.error('Failed to update AI scheduling setting:', error);
+                  console.error(
+                    'Failed to update AI scheduling setting:',
+                    error
+                  );
                 }
               }}
             />
           </View>
-          
+
           {client?.allow_ai_scheduling && (
             <>
               <Divider style={{ marginVertical: 12 }} />
               <Text style={styles.sectionTitle}>Scheduling Preferences</Text>
-              
-              <TouchableOpacity 
+
+              <TouchableOpacity
                 style={styles.preferenceItem}
                 onPress={() => {
-                  const preferredDays = client?.scheduling_preferences?.preferred_days || [];
+                  const preferredDays =
+                    client?.scheduling_preferences?.preferred_days || [];
                   setEditingPreference({
                     type: 'preferred_days',
                     title: 'Preferred Days',
-                    value: preferredDays
+                    value: preferredDays,
                   });
                 }}
               >
                 <Text>Preferred Days</Text>
                 <View style={styles.preferenceValueContainer}>
                   <Text style={styles.preferenceValue}>
-                    {client?.scheduling_preferences?.preferred_days?.map(day => {
-                      const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-                      return days[day];
-                    }).join(', ') || 'Not set'}
+                    {client?.scheduling_preferences?.preferred_days
+                      ?.map((day) => {
+                        const days = [
+                          'Sun',
+                          'Mon',
+                          'Tue',
+                          'Wed',
+                          'Thu',
+                          'Fri',
+                          'Sat',
+                        ];
+                        return days[day];
+                      })
+                      .join(', ') || 'Not set'}
                   </Text>
-                  <MaterialCommunityIcons name="chevron-right" size={20} color="#666" />
+                  <MaterialCommunityIcons
+                    name="chevron-right"
+                    size={20}
+                    color="#666"
+                  />
                 </View>
               </TouchableOpacity>
-              
+
               {/* Continue with other preference options */}
             </>
           )}
         </Card.Content>
       </Card>
-      
+
       <View style={styles.actions}>
         <Button
           mode="contained"
           icon="message"
-          onPress={() =>
-            router.push(`/messages/${client.id}`)
-          }
+          onPress={() => router.push(`/messages/${client.id}`)}
           style={styles.actionButton}
         >
           Send Message
@@ -255,7 +322,7 @@ export default function ClientDetailScreen() {
           onPress={() =>
             router.push({
               pathname: `/clients/${client.id}/generators`,
-              params: { clientId: client.id }
+              params: { clientId: client.id },
             })
           }
           style={styles.actionButton}
@@ -263,6 +330,18 @@ export default function ClientDetailScreen() {
           Manage Generators
         </Button>
       </View>
+
+      <Snackbar
+        visible={snackbarVisible}
+        onDismiss={() => setSnackbarVisible(false)}
+        duration={3000}
+        action={{
+          label: 'OK',
+          onPress: () => setSnackbarVisible(false),
+        }}
+      >
+        {snackbarMessage}
+      </Snackbar>
     </ScrollView>
   );
 }
@@ -270,93 +349,112 @@ export default function ClientDetailScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f5f5f5',
-  },
-  centered: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
+    backgroundColor: '#F8F9FA',
   },
   header: {
-    padding: 20,
-    backgroundColor: 'white',
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 16,
+  },
+  backButton: {
+    marginRight: 8,
   },
   titleContainer: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   status: {
-    marginTop: 4,
-    opacity: 0.7,
+    marginTop: 8,
+    color: '#666',
   },
   card: {
-    margin: 10,
+    marginHorizontal: 16,
+    marginBottom: 16,
+    elevation: 2,
   },
   contactItem: {
     marginBottom: 12,
   },
   contactButton: {
-    alignSelf: 'flex-start',
-    marginTop: 4,
+    marginTop: 8,
+  },
+  phoneButton: {
+    backgroundColor: '#8F0B0B',
+  },
+  emailButton: {
+    backgroundColor: '#2C3E50',
   },
   address: {
-    marginTop: 4,
+    marginTop: 8,
   },
   tags: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
   },
   tag: {
-    marginRight: 8,
-    marginBottom: 8,
+    margin: 4,
   },
   activityItem: {
-    marginVertical: 8,
+    marginBottom: 12,
   },
   divider: {
     marginVertical: 12,
   },
-  actions: {
-    padding: 16,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  actionButton: {
-    flex: 1,
-    marginHorizontal: 4,
-    backgroundColor: '#8f0b0b',
-  },
-  backButton: {
-    marginBottom: 8,
-  },
-  phoneButton: {
-    backgroundColor: '#8f0b0b',
-  },
-  emailButton: {
-    backgroundColor: '#8f0b0b',
-  },
   preferenceRow: {
     flexDirection: 'row',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 12,
-  },
-  schedulingDescription: {
     marginBottom: 8,
-  },
-  sectionTitle: {
-    marginBottom: 12,
   },
   preferenceItem: {
-    marginBottom: 8,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    backgroundColor: '#F0F0F0',
+    borderRadius: 8,
+    marginVertical: 8,
   },
   preferenceValueContainer: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   preferenceValue: {
+    marginRight: 8,
+    color: '#666',
+  },
+  actions: {
+    padding: 16,
+    paddingBottom: 32,
+  },
+  actionButton: {
+    marginBottom: 16,
+    backgroundColor: '#8F0B0B',
+  },
+  centered: {
     flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  sectionTitle: {
+    fontWeight: 'bold',
+    marginBottom: 10,
+  },
+  schedulingDescription: {
+    fontSize: 12,
+    color: '#666',
+    marginTop: 4,
+  },
+  centeredContent: {
+    alignItems: 'center',
+    padding: 8,
+  },
+  infoText: {
+    textAlign: 'center',
+    color: '#666',
+    marginBottom: 16,
+    paddingHorizontal: 8,
   },
 });

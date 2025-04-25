@@ -43,15 +43,83 @@ export default function NewClientScreen() {
 
     try {
       setLoading(true);
-      const { data, error } = await supabase.from('clients').insert({
-        name: formData.name,
-        phone: formData.phone,
-        email: formData.email || null,
-        notes: formData.notes || null,
-        company_id: company?.id,
-      });
+
+      // First, create the client
+      const { data: newClient, error } = await supabase
+        .from('clients')
+        .insert({
+          name: formData.name,
+          phone: formData.phone,
+          email: formData.email || null,
+          notes: formData.notes || null,
+          company_id: company?.id,
+        })
+        .select('id');
 
       if (error) throw error;
+
+      // Then, update any existing messages with this phone number to set the client_id
+      if (newClient && newClient[0]?.id) {
+        const clientId = newClient[0].id;
+
+        // Update outbound messages (client is recipient)
+        const { error: outboundError } = await supabase
+          .from('messages')
+          .update({ client_id: clientId })
+          .eq('company_id', company?.id)
+          .eq('direction', 'outbound')
+          .eq('to_number', formData.phone)
+          .is('client_id', null);
+
+        if (outboundError) {
+          console.error('Error updating outbound messages:', outboundError);
+        }
+
+        // Update inbound messages (client is sender)
+        const { error: inboundError } = await supabase
+          .from('messages')
+          .update({ client_id: clientId })
+          .eq('company_id', company?.id)
+          .eq('direction', 'inbound')
+          .eq('from_number', formData.phone)
+          .is('client_id', null);
+
+        if (inboundError) {
+          console.error('Error updating inbound messages:', inboundError);
+        }
+
+        // Also check for messages using metadata.from/to fields
+        const { error: metadataFromError } = await supabase
+          .from('messages')
+          .update({ client_id: clientId })
+          .eq('company_id', company?.id)
+          .eq('direction', 'inbound')
+          .eq('metadata->from', formData.phone)
+          .is('client_id', null);
+
+        if (metadataFromError) {
+          console.error(
+            'Error updating metadata.from messages:',
+            metadataFromError
+          );
+        }
+
+        const { error: metadataToError } = await supabase
+          .from('messages')
+          .update({ client_id: clientId })
+          .eq('company_id', company?.id)
+          .eq('direction', 'outbound')
+          .eq('metadata->to', formData.phone)
+          .is('client_id', null);
+
+        if (metadataToError) {
+          console.error(
+            'Error updating metadata.to messages:',
+            metadataToError
+          );
+        }
+      }
+
       router.back();
     } catch (err) {
       console.error('Error creating client:', err);
