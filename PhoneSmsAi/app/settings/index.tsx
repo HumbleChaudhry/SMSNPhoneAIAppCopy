@@ -211,58 +211,7 @@ export default function CompanySettingsScreen() {
         <Divider />
 
         <List.Section>
-          <List.Subheader>Communication</List.Subheader>
-          <List.Item
-            title="Test Twilio Integration"
-            description="Test SMS sending capabilities"
-            left={(props) => (
-              <List.Icon
-                {...props}
-                icon="message-text-outline"
-                color={appColors.primary}
-              />
-            )}
-            right={(props) => (
-              <List.Icon
-                {...props}
-                icon="chevron-right"
-                color={appColors.primary}
-              />
-            )}
-            onPress={() => router.push('/settings/twilio-test')}
-          />
-          <List.Item
-            title="Message Templates"
-            description="Manage your message templates"
-            left={(props) => (
-              <List.Icon
-                {...props}
-                icon="message-text"
-                color={appColors.primary}
-              />
-            )}
-            right={(props) => (
-              <List.Icon
-                {...props}
-                icon="chevron-right"
-                color={appColors.primary}
-              />
-            )}
-          />
-          <List.Item
-            title="AI Settings"
-            description="Configure AI behavior"
-            left={(props) => (
-              <List.Icon {...props} icon="robot" color={appColors.primary} />
-            )}
-            right={(props) => (
-              <List.Icon
-                {...props}
-                icon="chevron-right"
-                color={appColors.primary}
-              />
-            )}
-          />
+          <List.Subheader>Notification</List.Subheader>
           <List.Item
             title="Notification Settings"
             description="Manage your notifications"
