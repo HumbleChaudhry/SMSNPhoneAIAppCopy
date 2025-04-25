@@ -1,16 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { 
-  View, 
-  Modal, 
-  StyleSheet, 
-  TouchableOpacity, 
-  Animated, 
-  Dimensions, 
+import {
+  View,
+  Modal,
+  StyleSheet,
+  TouchableOpacity,
+  Animated,
+  Dimensions,
   ScrollView,
   TouchableWithoutFeedback,
   FlatList,
   LogBox,
-  Platform
+  Platform,
 } from 'react-native';
 import { Text, Avatar, IconButton, Divider, Button } from 'react-native-paper';
 import { useRouter } from 'expo-router';
@@ -21,7 +21,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ReorderCompaniesSheet } from './ReorderCompaniesSheet';
 
 // Fix: Log gesture issues for debugging
-LogBox.ignoreLogs(['Sending `onAnimatedValueUpdate` with no listeners registered']);
+LogBox.ignoreLogs([
+  'Sending `onAnimatedValueUpdate` with no listeners registered',
+]);
 
 interface CompanySelectorProps {
   visible: boolean;
@@ -37,15 +39,15 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
   const slideAnim = useRef(new Animated.Value(0)).current;
   const { height } = Dimensions.get('window');
   const [reorderVisible, setReorderVisible] = useState(false);
-  
+
   // Debug log on component mounts
   useEffect(() => {
     console.log('CompanySelector mounted, companies:', companies.length);
     console.log('Platform:', Platform.OS, Platform.Version);
-    
+
     return () => console.log('CompanySelector unmounted');
   }, []);
-  
+
   // Update reordered companies when companies change
   useEffect(() => {
     if (companies && companies.length > 0) {
@@ -53,7 +55,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
       setReorderedCompanies([...companies]);
     }
   }, [companies]);
-  
+
   useEffect(() => {
     if (visible) {
       console.log('CompanySelector becoming visible');
@@ -76,37 +78,31 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
   const handleCompanyChange = async (companyId: string) => {
     if (!editMode) {
       console.log('Selecting company:', companyId);
-      
-      // Set loading state in the company store BEFORE dismissing modal
-      useCompanyStore.setState({ loading: true });
-      
-      // Start the company selection process
+
+      // Dismiss modal immediately
+      onDismiss();
+
+      // Start the company selection process with router for navigation to dashboard
       selectCompany(companyId, router);
-      
-      // Dismiss modal AFTER selection has been initiated
-      // Add a slight delay to ensure loading state is visible
-      setTimeout(() => {
-        onDismiss();
-      }, 50);
     }
   };
-  
+
   const handleBackToHub = () => {
     console.log('Navigating back to hub');
     onDismiss();
     useCompanyStore.setState({ company: null, loading: false });
     router.navigate('/(auth)/company/select');
   };
-  
+
   const toggleEditMode = () => {
     console.log('Toggling edit mode, current state:', editMode);
     setEditMode(!editMode);
   };
-  
+
   // Simplified manual reordering functions
   const moveItemUp = (index: number) => {
     if (index <= 0) return;
-    
+
     console.log('Moving item up:', index);
     const newOrder = [...reorderedCompanies];
     const temp = newOrder[index];
@@ -114,10 +110,10 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
     newOrder[index - 1] = temp;
     setReorderedCompanies(newOrder);
   };
-  
+
   const moveItemDown = (index: number) => {
     if (index >= reorderedCompanies.length - 1) return;
-    
+
     console.log('Moving item down:', index);
     const newOrder = [...reorderedCompanies];
     const temp = newOrder[index];
@@ -125,18 +121,19 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
     newOrder[index + 1] = temp;
     setReorderedCompanies(newOrder);
   };
-  
+
   const saveCompanyOrder = async () => {
     try {
       console.log('Saving company order');
       // Save to local storage only
-      await AsyncStorage.setItem('companyOrder', JSON.stringify(
-        reorderedCompanies.map(c => c.id)
-      ));
-      
+      await AsyncStorage.setItem(
+        'companyOrder',
+        JSON.stringify(reorderedCompanies.map((c) => c.id))
+      );
+
       // Update global state
       setCompanies(reorderedCompanies);
-      
+
       // Exit edit mode
       setEditMode(false);
     } catch (error) {
@@ -149,8 +146,8 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
     inputRange: [0, 1],
     outputRange: [height, 0],
   });
-  
-  const renderCompanyItem = ({ item, index }: { item: any, index: number }) => {
+
+  const renderCompanyItem = ({ item, index }: { item: any; index: number }) => {
     console.log('Rendering company item:', item.name, index);
     return (
       <TouchableOpacity
@@ -158,17 +155,19 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
         style={[
           styles.companyItem,
           item.id === company?.id && styles.activeCompany,
-          editMode && styles.editModeItem
+          editMode && styles.editModeItem,
         ]}
         onPress={() => !editMode && handleCompanyChange(item.id)}
         disabled={editMode}
       >
         <View style={styles.companyInfo}>
-          <Avatar.Text 
-            size={40} 
+          <Avatar.Text
+            size={40}
             label={item.name.substring(0, 2).toUpperCase()}
-            style={{ backgroundColor: item.id === company?.id ? "#8f0b0b" : "#eee" }}
-            color={item.id === company?.id ? "#fff" : "#666"}
+            style={{
+              backgroundColor: item.id === company?.id ? '#8f0b0b' : '#eee',
+            }}
+            color={item.id === company?.id ? '#fff' : '#666'}
           />
           <View style={styles.companyTextContainer}>
             <Text style={styles.companyName}>{item.name}</Text>
@@ -177,7 +176,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
             )}
           </View>
         </View>
-        
+
         {editMode ? (
           <View style={styles.reorderButtons}>
             <IconButton
@@ -198,11 +197,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
         ) : (
           <View style={styles.selectButton}>
             {item.id === company?.id ? (
-              <IconButton
-                icon="check"
-                size={20}
-                iconColor="#8f0b0b"
-              />
+              <IconButton icon="check" size={20} iconColor="#8f0b0b" />
             ) : (
               <Text style={styles.selectText}>Select</Text>
             )}
@@ -213,14 +208,14 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
   };
 
   console.log('Rendering CompanySelector, editMode:', editMode);
-  
+
   const handleReorderPress = () => {
     onDismiss(); // Close the company selector
     setTimeout(() => {
       setReorderVisible(true); // Show the reorder sheet
     }, 300);
   };
-  
+
   return (
     <>
       <Modal
@@ -232,27 +227,24 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
         <TouchableWithoutFeedback onPress={onDismiss}>
           <View style={styles.backdrop}>
             <TouchableWithoutFeedback>
-              <Animated.View 
-                style={[
-                  styles.container,
-                  { transform: [{ translateY }] }
-                ]}
+              <Animated.View
+                style={[styles.container, { transform: [{ translateY }] }]}
               >
                 {/* Draggable handle */}
                 <View style={styles.dragHandle}>
                   <View style={styles.dragIndicator} />
                 </View>
-                
+
                 {/* Header with buttons */}
                 <View style={styles.header}>
-                  <IconButton 
-                    icon={editMode ? "close" : "arrow-left"} 
-                    size={24} 
-                    iconColor="#666" 
+                  <IconButton
+                    icon={editMode ? 'close' : 'arrow-left'}
+                    size={24}
+                    iconColor="#666"
                     onPress={editMode ? toggleEditMode : handleBackToHub}
                   />
                   <Text style={styles.headerTitle}>
-                    {editMode ? "Reorder Companies" : "Switch Company"}
+                    {editMode ? 'Reorder Companies' : 'Switch Company'}
                   </Text>
                   {editMode ? (
                     <Button
@@ -263,40 +255,42 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
                       Save
                     </Button>
                   ) : (
-                    <IconButton 
+                    <IconButton
                       icon="pencil-outline"
-                      size={24} 
+                      size={24}
                       iconColor="#8f0b0b"
                       onPress={handleReorderPress}
                     />
                   )}
                 </View>
-                
+
                 {!editMode && (
                   <View style={styles.profileSection}>
-                    <Avatar.Text 
-                      size={60} 
-                      label={user?.email?.substring(0, 2).toUpperCase() || "??"} 
-                      style={{ backgroundColor: "#eee" }}
+                    <Avatar.Text
+                      size={60}
+                      label={user?.email?.substring(0, 2).toUpperCase() || '??'}
+                      style={{ backgroundColor: '#eee' }}
                       color="#666"
                     />
                     <View style={styles.profileInfo}>
-                      <Text style={styles.username}>{user?.email?.split('@')[0] || "User"}</Text>
+                      <Text style={styles.username}>
+                        {user?.email?.split('@')[0] || 'User'}
+                      </Text>
                       <Text style={styles.email}>{user?.email}</Text>
                     </View>
                   </View>
                 )}
-                
+
                 <Divider style={styles.divider} />
-                
+
                 {/* Companies list - simplified to regular FlatList */}
                 <FlatList
-                  data={reorderedCompanies.filter(c => c.status === 'active')}
-                  keyExtractor={item => item.id}
+                  data={reorderedCompanies.filter((c) => c.status === 'active')}
+                  keyExtractor={(item) => item.id}
                   renderItem={renderCompanyItem}
                   style={styles.companiesList}
                 />
-                
+
                 {/* Help text for edit mode */}
                 {editMode && (
                   <View style={styles.helpTextContainer}>
@@ -305,14 +299,16 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
                     </Text>
                   </View>
                 )}
-                
+
                 {/* Manage companies button */}
                 {!editMode && (
-                  <TouchableOpacity 
+                  <TouchableOpacity
                     style={styles.manageButton}
                     onPress={handleBackToHub}
                   >
-                    <Text style={styles.manageButtonText}>Manage Companies</Text>
+                    <Text style={styles.manageButtonText}>
+                      Manage Companies
+                    </Text>
                   </TouchableOpacity>
                 )}
               </Animated.View>
@@ -320,7 +316,7 @@ export function CompanySelector({ visible, onDismiss }: CompanySelectorProps) {
           </View>
         </TouchableWithoutFeedback>
       </Modal>
-      
+
       <ReorderCompaniesSheet
         visible={reorderVisible}
         onDismiss={() => setReorderVisible(false)}
@@ -457,4 +453,4 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     textAlign: 'center',
   },
-}); 
+});

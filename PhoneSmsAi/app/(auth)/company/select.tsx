@@ -1,6 +1,20 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { View, FlatList, StyleSheet, Image, TouchableOpacity } from 'react-native';
-import { Text, Card, Button, Divider, ActivityIndicator, Surface, IconButton } from 'react-native-paper';
+import {
+  View,
+  FlatList,
+  StyleSheet,
+  Image,
+  TouchableOpacity,
+} from 'react-native';
+import {
+  Text,
+  Card,
+  Button,
+  Divider,
+  ActivityIndicator,
+  Surface,
+  IconButton,
+} from 'react-native-paper';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -15,15 +29,16 @@ import { useMessageStore } from '../../../src/stores/MessageStore';
 export default function CompanySelect() {
   const router = useRouter();
   const { user, signOut } = useAuth();
-  const { companies, fetchCompanies, companyLoading, loading, setCompany } = useCompanyStore();
+  const { companies, fetchCompanies, companyLoading, loading, setCompany } =
+    useCompanyStore();
   const [reorderVisible, setReorderVisible] = useState(false);
   const { skipRefresh } = useLocalSearchParams();
-  
+
   useEffect(() => {
     // Immediately force loading to false
-    useCompanyStore.setState({ 
-      loading: false, 
-      companyLoading: false 
+    useCompanyStore.setState({
+      loading: false,
+      companyLoading: false,
     });
   }, []);
 
@@ -41,7 +56,7 @@ export default function CompanySelect() {
       useCompanyStore.setState({ company: null, loading: false });
       useClientStore.getState().clearClients();
       useMessageStore.getState().clearMessages();
-      
+
       // Only fetch fresh data if we're NOT returning from dashboard (indicated by skipRefresh)
       if (!skipRefresh) {
         fetchCompanies();
@@ -55,14 +70,15 @@ export default function CompanySelect() {
     if (lastSelectedId === companyId) {
       await AsyncStorage.removeItem('lastSelectedCompanyId');
     }
-    
+
+    // Navigate to dashboard through selectCompany
     await selectCompany(companyId, router);
   };
 
   const handleAddCompany = () => {
     router.push('/(auth)/company/register');
   };
-  
+
   const navigateToSettings = () => {
     router.push('/app-settings');
   };
@@ -77,10 +93,7 @@ export default function CompanySelect() {
   }
 
   const renderCompanyItem = ({ item }: { item: any }) => (
-    <Card 
-      style={styles.card} 
-      onPress={() => handleCompanySelect(item.id)}
-    >
+    <Card style={styles.card} onPress={() => handleCompanySelect(item.id)}>
       <Card.Content>
         <View style={styles.companyHeader}>
           {item.logo ? (
@@ -111,8 +124,10 @@ export default function CompanySelect() {
           onPress={navigateToSettings}
           style={styles.profileIcon}
         />
-        <Text variant="headlineMedium" style={styles.title}>Select a Company</Text>
-        <View style={{width: 40}}>
+        <Text variant="headlineMedium" style={styles.title}>
+          Select a Company
+        </Text>
+        <View style={{ width: 40 }}>
           {/* Empty placeholder - DO NOT PUT TEXT HERE */}
         </View>
       </View>
@@ -140,27 +155,27 @@ export default function CompanySelect() {
           ItemSeparatorComponent={() => <View style={{ height: 16 }} />}
           ListFooterComponent={
             <View style={styles.footer}>
-              <Button 
-                mode="outlined" 
+              <Button
+                mode="outlined"
                 onPress={handleAddCompany}
                 style={styles.footerButton}
                 icon="plus"
               >
                 Add New Company
               </Button>
-              
-              <Button 
-                mode="outlined" 
+
+              <Button
+                mode="outlined"
                 onPress={() => setReorderVisible(true)}
                 style={[styles.footerButton, { marginTop: 10 }]}
                 icon="reorder-horizontal"
               >
                 Reorder Companies
               </Button>
-              
+
               <Divider style={styles.divider} />
-              <Button 
-                mode="text" 
+              <Button
+                mode="text"
                 onPress={signOut}
                 style={styles.footerButton}
                 textColor="#666"
@@ -171,7 +186,7 @@ export default function CompanySelect() {
           }
         />
       )}
-      
+
       <ReorderCompaniesSheet
         visible={reorderVisible}
         onDismiss={() => setReorderVisible(false)}

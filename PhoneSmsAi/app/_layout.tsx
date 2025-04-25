@@ -19,15 +19,20 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useMessageStore } from '../src/stores/MessageStore';
 import { preloadMessages } from '../lib/messages';
 import { OrientationManager } from '../utils/OrientationManager';
+import { LoadingOverlay } from '../src/components/LoadingOverlay';
+import { CompanySwitchProvider } from '../src/contexts/CompanySwitchContext';
+import { CompanySwitchManager } from '../src/components/CompanySwitchManager';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
 
-// Function to preload icon fonts
-async function preloadFonts() {
-  await Font.loadAsync(MaterialIcons.font);
-  await Font.loadAsync(MaterialCommunityIcons.font);
-}
+// Helper to preload fonts
+const preloadFonts = async () => {
+  await Font.loadAsync({
+    ...MaterialIcons.font,
+    ...MaterialCommunityIcons.font,
+  });
+};
 
 export default function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
@@ -70,39 +75,49 @@ export default function RootLayout() {
         <PaperProvider theme={theme}>
           <CompanyProvider>
             <ClientProvider>
-              <GestureHandlerRootView style={styles.container}>
-                <NavigationGuard />
-                <OrientationManager />
-                <Stack
-                  screenOptions={{
-                    headerShown: false,
-                    contentStyle: { backgroundColor: 'white' },
-                  }}
-                >
-                  <Stack.Screen name="index" />
-                  <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
-                  <Stack.Screen name="(app)" options={{ animation: 'none' }} />
-                  <Stack.Screen
-                    name="settings"
-                    options={{
-                      presentation: 'modal',
-                      animation: 'fade',
-                      animationDuration: 150,
-                      gestureEnabled: true,
+              <CompanySwitchProvider>
+                <CompanySwitchManager />
+                <GestureHandlerRootView style={styles.container}>
+                  <NavigationGuard />
+                  <OrientationManager />
+                  <Stack
+                    screenOptions={{
+                      headerShown: false,
+                      contentStyle: { backgroundColor: 'white' },
                     }}
-                  />
-                  <Stack.Screen
-                    name="messages/[id]"
-                    options={{
-                      animation: 'slide_from_right',
-                      animationDuration: 200,
-                      gestureEnabled: true,
-                      gestureDirection: 'horizontal',
-                    }}
-                  />
-                </Stack>
-                <Toast />
-              </GestureHandlerRootView>
+                  >
+                    <Stack.Screen name="index" />
+                    <Stack.Screen
+                      name="(auth)"
+                      options={{ animation: 'none' }}
+                    />
+                    <Stack.Screen
+                      name="(app)"
+                      options={{ animation: 'none' }}
+                    />
+                    <Stack.Screen
+                      name="settings"
+                      options={{
+                        presentation: 'modal',
+                        animation: 'fade',
+                        animationDuration: 150,
+                        gestureEnabled: true,
+                      }}
+                    />
+                    <Stack.Screen
+                      name="messages/[id]"
+                      options={{
+                        animation: 'slide_from_right',
+                        animationDuration: 200,
+                        gestureEnabled: true,
+                        gestureDirection: 'horizontal',
+                      }}
+                    />
+                  </Stack>
+                  <Toast />
+                  <LoadingOverlay />
+                </GestureHandlerRootView>
+              </CompanySwitchProvider>
             </ClientProvider>
           </CompanyProvider>
         </PaperProvider>

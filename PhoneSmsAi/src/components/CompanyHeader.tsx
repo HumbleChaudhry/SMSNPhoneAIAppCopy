@@ -14,61 +14,66 @@ export function CompanyHeader() {
   const { company } = useCompanyStore();
   const [menuVisible, setMenuVisible] = useState(false);
   const [dropdownVisible, setDropdownVisible] = useState(false);
-  
+
   const handleBackToHub = () => {
-    // Force disable ALL loading states before navigation
-    useCompanyStore.setState({ 
+    // Force disable loading states without affecting company switching
+    useCompanyStore.setState({
       loading: false,
-      companiesLoading: false
+      companyLoading: false,
     });
-    
+
     // Use the most direct navigation method available in expo-router
     router.replace('/(auth)/company/select');
   };
-  
+
   const toggleMenu = () => {
     setMenuVisible(!menuVisible);
   };
-  
+
   const openDropdown = () => {
     setDropdownVisible(true);
   };
-  
+
   const closeDropdown = () => {
     setDropdownVisible(false);
   };
-  
+
   const handleSettingsPress = () => {
     // Change this to ensure proper modal presentation
     closeDropdown();
     // Use router.push instead of navigate to ensure correct animation
     router.push({
       pathname: '/settings',
-      params: { presentation: 'modal', animation: 'fade' }
+      params: { presentation: 'modal', animation: 'fade' },
     });
   };
-  
+
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <IconButton
           icon="arrow-left"
           size={24}
-          iconColor="#8F0B0B" 
+          iconColor="#8F0B0B"
           onPress={handleBackToHub}
         />
-        
+
         <TouchableOpacity
-          style={styles.companySelector} 
+          style={styles.companySelector}
           onPress={toggleMenu}
           activeOpacity={0.7}
         >
           <Text style={styles.companyName} numberOfLines={1}>
             {company?.name || 'Select Company'}
           </Text>
-          <MaterialIcons name="arrow-drop-down" size={20} color="#666" style={styles.arrow} />
+          <MaterialIcons
+            name="arrow-drop-down"
+            size={20}
+            color="#666"
+            style={styles.arrow}
+          />
         </TouchableOpacity>
-        
+
         <Menu
           visible={dropdownVisible}
           onDismiss={closeDropdown}
@@ -82,23 +87,15 @@ export function CompanyHeader() {
           }
           contentStyle={styles.menuContent}
         >
-          <Menu.Item 
-            onPress={handleSettingsPress} 
-            title="Settings" 
+          <Menu.Item
+            onPress={handleSettingsPress}
+            title="Settings"
             leadingIcon="cog"
           />
           <Divider />
-          <Menu.Item 
-            onPress={() => {
-              closeDropdown();
-              // Add other actions here
-            }} 
-            title="About" 
-            leadingIcon="information"
-          />
         </Menu>
       </View>
-      
+
       <CompanySelector
         visible={menuVisible}
         onDismiss={() => setMenuVisible(false)}
@@ -145,5 +142,5 @@ const styles = StyleSheet.create({
     backgroundColor: 'white',
     borderRadius: 8,
     marginTop: 40, // Position below header
-  }
+  },
 });
