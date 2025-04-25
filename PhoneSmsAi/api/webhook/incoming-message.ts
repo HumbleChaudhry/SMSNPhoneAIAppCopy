@@ -373,7 +373,7 @@ async function generateAIResponseForMessage(
     try {
       // Create Twilio client
       const twilioClient = twilio(
-        process.env.TWILIO_ACCOUNT_SID!,
+        process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE!,
         process.env.TWILIO_AUTH_TOKEN!
       );
       
@@ -809,7 +809,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Send the AI response
       console.log('Sending AI response...');
       const twilioClient = twilio(
-        process.env.TWILIO_ACCOUNT_SID,
+        process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE,
         process.env.TWILIO_AUTH_TOKEN
       );
 

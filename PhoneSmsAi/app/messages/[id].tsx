@@ -48,6 +48,7 @@ import ChatHeader from './components/ChatHeader';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { useCompanyStore } from '@/stores/CompanyStore';
+import FloatingCallButton from '../components/call/FloatingCallButton';
 
 // Message types
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -1315,6 +1316,14 @@ function ChatDetailScreen() {
     }
   }, [client]);
 
+  // Add right before the return statement in ChatDetailScreen function
+  const phoneNumber = useMemo(() => {
+    if (client?.phone) return client.phone;
+    // If the id is a phone number (starts with +)
+    if (typeof id === 'string' && id.startsWith('+')) return id;
+    return '';
+  }, [client, id]);
+
   // Just render the chat component directly without the loading check
   return (
     <View style={styles.container}>
@@ -1544,6 +1553,7 @@ function ChatDetailScreen() {
           </View>
         </Modal>
       </Portal>
+      <FloatingCallButton phoneNumber={phoneNumber} />
     </View>
   );
 }

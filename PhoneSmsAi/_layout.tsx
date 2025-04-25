@@ -2,14 +2,22 @@ import React, { useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { CompanyProvider } from './contexts/CompanyContext';
 import { ClientProvider } from './contexts/ClientContext';
-import { ThemeProvider as PaperThemeProvider, Provider as PaperProvider } from 'react-native-paper';
+import {
+  ThemeProvider as PaperThemeProvider,
+  Provider as PaperProvider,
+} from 'react-native-paper';
 import { NavigationGuard } from './src/components/NavigationGuard';
 import { Stack } from 'expo-router';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { Toast } from './src/components/Toast';
 import { theme } from './src/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { StyleSheet, View, ActivityIndicator, useColorScheme } from 'react-native';
+import {
+  StyleSheet,
+  View,
+  ActivityIndicator,
+  useColorScheme,
+} from 'react-native';
 import { Asset } from 'expo-asset';
 import * as Font from 'expo-font';
 import { MaterialIcons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -19,6 +27,8 @@ import { preloadMessages } from './lib/messages';
 import { useCompanyStore } from './src/stores/CompanyStore';
 import { OrientationManager } from './utils/OrientationManager';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
+import { useCallStore } from './src/stores/CallStore';
+import IncomingCallNotification from './app/components/call/IncomingCallNotification';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -34,7 +44,9 @@ function AppContent() {
   const { company, loadCompany, companyLoading } = useCompanyStore();
   const [didInitialLoad, setDidInitialLoad] = useState(false);
   const { isDarkMode } = useTheme();
-  
+  const { startPollingForIncomingCalls, stopPollingForIncomingCalls } =
+    useCallStore();
+
   // Create a theme based on dark mode setting
   const appTheme = {
     ...theme,
@@ -44,9 +56,9 @@ function AppContent() {
       background: isDarkMode ? '#121212' : '#FFFFFF',
       surface: isDarkMode ? '#1E1E1E' : '#FFFFFF',
       text: isDarkMode ? '#FFFFFF' : '#000000',
-    }
+    },
   };
-  
+
   // Only load company once when user is authenticated
   useEffect(() => {
     if (user && !company && !companyLoading && !didInitialLoad) {
@@ -54,7 +66,20 @@ function AppContent() {
       loadCompany();
     }
   }, [user, company, companyLoading, didInitialLoad]);
-  
+
+  // Start polling for incoming calls when user is authenticated
+  useEffect(() => {
+    if (user) {
+      startPollingForIncomingCalls();
+    } else {
+      stopPollingForIncomingCalls();
+    }
+
+    return () => {
+      stopPollingForIncomingCalls();
+    };
+  }, [user]);
+
   // Show loading indicator while loading company data
   if (authLoading || companyLoading) {
     return (
@@ -63,7 +88,7 @@ function AppContent() {
       </View>
     );
   }
-  
+
   return (
     <PaperThemeProvider theme={appTheme}>
       <PaperProvider theme={appTheme}>
@@ -73,14 +98,26 @@ function AppContent() {
           <Stack
             screenOptions={{
               headerShown: false,
-              contentStyle: { backgroundColor: isDarkMode ? '#121212' : 'white' },
+              contentStyle: {
+                backgroundColor: isDarkMode ? '#121212' : 'white',
+              },
             }}
           >
             <Stack.Screen name="index" />
             <Stack.Screen name="(auth)" options={{ animation: 'none' }} />
             <Stack.Screen name="(app)" options={{ animation: 'none' }} />
-            <Stack.Screen name="app-settings" options={{ animation: 'slide_from_right' }} />
-            <Stack.Screen name="auth/reset-password" options={{ animation: 'slide_from_right' }} />
+            <Stack.Screen
+              name="app-settings"
+              options={{ animation: 'slide_from_right' }}
+            />
+            <Stack.Screen
+              name="auth/reset-password"
+              options={{ animation: 'slide_from_right' }}
+            />
+            <Stack.Screen
+              name="dial"
+              options={{ animation: 'slide_from_right' }}
+            />
             <Stack.Screen
               name="settings"
               options={{
@@ -101,6 +138,7 @@ function AppContent() {
             />
           </Stack>
           <Toast />
+          <IncomingCallNotification />
         </GestureHandlerRootView>
       </PaperProvider>
     </PaperThemeProvider>
@@ -156,4 +194,4 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-}); 
+});

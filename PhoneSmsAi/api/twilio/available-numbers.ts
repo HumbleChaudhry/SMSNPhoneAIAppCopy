@@ -53,7 +53,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log('Checking company using direct query...');
     const { data: directCompany, error: directCompanyError } = await supabase
       .from('companies')
-      .select('id, name, twilio_phone_number')
+      .select('id, name, twilio_phone_number, address, city, country')
       .eq('id', companyId)
       .maybeSingle();
       
@@ -74,14 +74,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(404).json({ error: 'Company not found' });
     }
 
+    // Define company data interface to fix type issues
+    interface CompanyData {
+      id?: string;
+      name?: string;
+      twilio_phone_number?: string;
+      address?: string;
+      city?: string;
+      country?: string;
+    }
+
     // Check if company already has a number
     console.log('Checking if company already has a phone number...');
-    if (company?.twilio_phone_number) {
-      console.log('Company already has a phone number:', company.twilio_phone_number);
+    const companyData: CompanyData = directCompany || {}; // Typed as CompanyData
+    
+    if (companyData.twilio_phone_number) {
+      console.log('Company already has a phone number:', companyData.twilio_phone_number);
       return res.status(200).json({ 
         success: true, 
         message: 'Company already has a phone number', 
-        existingNumber: company.twilio_phone_number,
+        existingNumber: companyData.twilio_phone_number,
         availableNumbers: []
       });
     }
@@ -97,14 +109,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log('Membership data:', membershipData);
     console.log('Membership error:', membershipError);
 
-    // Initialize Twilio client with callback URL awareness
+    // Initialize Twilio client
     console.log('Initializing Twilio client...');
     const twilioClient = twilio(
       process.env.TWILIO_ACCOUNT_SID,
-      process.env.TWILIO_AUTH_TOKEN,
-      {
-        callbackUrl: callbackUrl || 'https://www.clientcomm.app/api/twilio/callback'
-      }
+      process.env.TWILIO_AUTH_TOKEN
     );
 
     // Get the area codes to search for
@@ -112,15 +121,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let validatedAddressInfo = null;
     
     // First, try to validate the company address to get relevant area codes
-    if (company.address || address) {
+    if (companyData.address || address) {
       console.log('Validating address to get area codes...');
-      validatedAddressInfo = await validateAddress(address || company.address);
+      validatedAddressInfo = await validateAddress(address || companyData.address);
       
       if (validatedAddressInfo) {
         console.log('Address validation successful:', validatedAddressInfo);
         
         // Update company with validated geo data if needed
-        if (!company.city || !company.country) {
+        if (!companyData.city || !companyData.country) {
           console.log('Updating company with validated geo data...');
           await supabase
             .from('companies')
@@ -148,8 +157,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         console.log(`Using manually specified area code: ${areaCode}`);
         areaCodesToTry = [areaCode];
       } else {
-        console.log('No area codes from address and no manual specification, using popular area codes');
-        areaCodesToTry = ['415', '212', '305', '213', '312'];
+        console.log('No area codes found. Cannot proceed without either a valid address or specified area code.');
+        return res.status(400).json({
+          error: 'No valid area codes found',
+          message: 'Please provide a valid company address or specify an area code'
+        });
       }
     }
 
@@ -175,13 +187,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       try {
         console.log(`Trying area code: ${areaCodeToTry}`);
         // Search for available phone numbers
+        const numberParams = { 
+          areaCode: parseInt(areaCodeToTry, 10), 
+          limit: 20 - allAvailableNumbers.length,
+          smsEnabled: true
+        };
+        
         const newNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
-      .local
-          .list({ 
-            areaCode: areaCodeToTry, 
-            limit: 20 - allAvailableNumbers.length,
-            smsEnabled: true
-          });
+          .local
+          .list(numberParams);
           
         if (newNumbers && newNumbers.length > 0) {
           console.log(`Found ${newNumbers.length} numbers with area code ${areaCodeToTry}`);
@@ -192,34 +206,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // Continue to the next area code
       }
     }
-    
-    // If we still don't have enough numbers, try toll-free
-    if (allAvailableNumbers.length < 10) {
-      try {
-        console.log('Searching for toll-free numbers as fallback');
-        const tollFreeNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
-          .tollFree
-          .list({ 
-            limit: 10,
-            smsEnabled: true
-          });
-          
-        if (tollFreeNumbers && tollFreeNumbers.length > 0) {
-          console.log(`Found ${tollFreeNumbers.length} toll-free numbers`);
-          allAvailableNumbers = [...allAvailableNumbers, ...tollFreeNumbers];
-        }
-      } catch (error) {
-        console.error('Error searching for toll-free numbers:', error);
-      }
-    }
 
     console.log(`Total available numbers found: ${allAvailableNumbers.length}`);
 
     if (allAvailableNumbers.length === 0) {
-      console.log('No available numbers found');
+      console.log('No available numbers found in the specified area codes');
       return res.status(404).json({ 
         error: 'No available phone numbers found',
-        message: `No phone numbers found with any of the area codes: ${areaCodesToTry.join(', ')}`
+        message: `No phone numbers found with any of the area codes: ${areaCodesToTry.join(', ')}. Please try a different area code or location.`
       });
     }
 
@@ -230,11 +224,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       locality: num.locality,
       region: num.region,
       capabilities: num.capabilities,
-      isTollFree: num.phoneNumber.startsWith('+18') && ['00', '33', '44', '55', '66', '77', '88'].some(prefix => num.phoneNumber.includes(prefix)),
       price: {
-        monthly: num.phoneNumber.startsWith('+18') && ['00', '33', '44', '55', '66', '77', '88'].some(prefix => num.phoneNumber.includes(prefix)) 
-          ? '5.00' // Higher price for toll-free
-          : '1.00', // Standard price
+        monthly: '1.00', // Standard price
         purchase: '1.00' // One-time purchase fee
       }
     }));

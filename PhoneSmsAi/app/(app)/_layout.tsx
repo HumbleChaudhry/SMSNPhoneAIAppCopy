@@ -213,6 +213,20 @@ export default function AppLayout() {
               }}
             />
             <Tabs.Screen
+              name="dial"
+              options={{
+                title: 'Phone',
+                tabBarIcon: ({ color }) => (
+                  <MaterialCommunityIcons
+                    name="phone"
+                    size={28}
+                    color={color}
+                  />
+                ),
+                href: '/dial',
+              }}
+            />
+            <Tabs.Screen
               name="generators"
               options={{
                 title: 'Generators',

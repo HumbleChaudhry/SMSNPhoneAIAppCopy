@@ -32,6 +32,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(400).json({ error: 'Missing required parameters' });
     }
 
+    // Get direct company data to have access to all fields
+    const { data: directCompany, error: directCompanyError } = await supabase
+      .from('companies')
+      .select('id, name, twilio_phone_number')
+      .eq('id', companyId)
+      .maybeSingle();
+
     // Use security definer function to check if company exists
     const { data: company, error: companyError } = await supabase
       .rpc('find_company_by_id', { company_id_param: companyId })
@@ -42,22 +49,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(404).json({ error: 'Company not found' });
     }
 
-    if (company?.twilio_phone_number) {
+    // Define company data interface to fix type issues
+    interface CompanyData {
+      id?: string;
+      name?: string;
+      twilio_phone_number?: string;
+    }
+
+    // Use directCompany for type-safety with twilio_phone_number field
+    const companyData: CompanyData = directCompany || {};
+    
+    if (companyData.twilio_phone_number) {
       return res.status(200).json({ 
         success: true, 
         message: 'Company already has a phone number', 
-        phoneNumber: company.twilio_phone_number 
+        phoneNumber: companyData.twilio_phone_number 
       });
     }
 
-    // Initialize Twilio client with callback URL awareness
+    // Initialize Twilio client
     const twilioClient = twilio(
-      process.env.TWILIO_ACCOUNT_SID,
-      process.env.TWILIO_AUTH_TOKEN,
-      {
-        callbackUrl: callbackUrl || 'https://www.clientcomm.app/api/twilio/callback',
-        deauthorizeUrl: deauthorizeUrl || 'https://www.clientcomm.app/api/twilio/deauthorize'
-      }
+      process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE,
+      process.env.TWILIO_AUTH_TOKEN
     );
 
     // Add this mapping to purchase-number.ts
@@ -81,12 +94,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } else {
       // Search for available phone numbers
       console.log(`Searching for a number with area code ${areaCode} in country ${countryCode}`);
+      
+      const numberParams = { 
+        areaCode: parseInt(areaCode, 10), 
+        limit: 1,
+        smsEnabled: true 
+      };
+      
       const availableNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
         .local
-        .list({ areaCode, limit: 1 });
+        .list(numberParams);
 
       if (!availableNumbers || availableNumbers.length === 0) {
-        return res.status(404).json({ error: 'No available phone numbers found' });
+        return res.status(404).json({ 
+          error: 'No available phone numbers found',
+          message: `No available phone numbers found with area code ${areaCode}. Please try a different area code.`
+        });
       }
 
       phoneNumberToPurchase = availableNumbers[0].phoneNumber;

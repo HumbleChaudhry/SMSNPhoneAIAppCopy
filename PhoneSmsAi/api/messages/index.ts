@@ -3,8 +3,8 @@ import { supabase } from '../../lib/supabase-server';
 import twilio from 'twilio';
 
 const client = twilio(
-  process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID,
-  process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN
+  process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE,
+  process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE
 );
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -92,8 +92,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Log Twilio credentials
     console.log('Twilio setup:', { 
-      accountSid: process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID?.slice(-4),
-      authToken: process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN?.slice(-4),
+      accountSid: process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE?.slice(-4),
+      authToken: process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE?.slice(-4),
     });
 
     // First fetch the company's Twilio number
@@ -108,7 +108,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // Use the company's Twilio number from the database
-    const twilioClient = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
+    const twilioClient = twilio(process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE, process.env.TWILIO_AUTH_TOKEN);
     await twilioClient.messages.create({
       to: clientData.phone,
       from: company.twilio_phone_number,

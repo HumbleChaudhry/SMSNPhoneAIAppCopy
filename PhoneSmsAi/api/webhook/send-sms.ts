@@ -75,7 +75,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Initialize the Twilio client
     const twilioClient = twilio(
-      process.env.TWILIO_ACCOUNT_SID,
+      process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE,
       process.env.TWILIO_AUTH_TOKEN
     );
 

@@ -21,7 +21,7 @@ export function validateTwilioWebhook(req) {
     signature: twilioSignature,
     url,
     // Log partial credentials for debugging
-    accountSid: process.env.TWILIO_ACCOUNT_SID?.substring(0, 4) + '...',
+    accountSid: process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE?.substring(0, 4) + '...',
     authToken: process.env.TWILIO_AUTH_TOKEN?.substring(0, 4) + '...'
   });
 

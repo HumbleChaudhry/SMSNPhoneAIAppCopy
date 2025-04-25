@@ -339,4 +339,299 @@ export const releaseTwilioNumber = async (
       error: error instanceof Error ? error.message : 'Unknown error releasing number'
     };
   }
+};
+
+// Make a voice call to a phone number
+export const makeVoiceCall = async (
+  to: string,
+  from?: string,
+  companyId?: string
+): Promise<{
+  success: boolean;
+  callSid?: string;
+  error?: string;
+}> => {
+  try {
+    // Get current user to validate
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      throw new Error('User not authenticated');
+    }
+
+    console.log('Initiating voice call to:', to);
+    
+    // Use the API_URL from environment variables or fallback to the default
+    const apiUrl = API_URL || 'https://www.clientcomm.app';
+    
+    const response = await fetch(`${apiUrl}/api/twilio/call-service?action=voice-call`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        to,
+        from,
+        userId: user.id,
+        companyId,
+        source: 'app'
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      let errorMessage;
+      
+      try {
+        const errorJson = JSON.parse(errorText);
+        errorMessage = errorJson.error || errorJson.message || errorText;
+      } catch {
+        errorMessage = errorText;
+      }
+      
+      console.error('API Error Response for voice call:', {
+        status: response.status,
+        statusText: response.statusText,
+        error: errorMessage
+      });
+      
+      return {
+        success: false,
+        error: errorMessage
+      };
+    }
+
+    const data = await response.json();
+    return {
+      success: true,
+      callSid: data.callSid
+    };
+  } catch (error) {
+    console.error('Failed to initiate voice call:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error initiating call'
+    };
+  }
+};
+
+// End an active call
+export const endCall = async (callSid: string): Promise<{
+  success: boolean;
+  error?: string;
+}> => {
+  try {
+    // Get current user to validate
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      throw new Error('User not authenticated');
+    }
+
+    console.log('Ending call with SID:', callSid);
+    
+    // Use the API_URL from environment variables or fallback to the default
+    const apiUrl = API_URL || 'https://www.clientcomm.app';
+    
+    const response = await fetch(`${apiUrl}/api/twilio/call-service?action=end-call`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        callSid,
+        userId: user.id
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      let errorMessage;
+      
+      try {
+        const errorJson = JSON.parse(errorText);
+        errorMessage = errorJson.error || errorJson.message || errorText;
+      } catch {
+        errorMessage = errorText;
+      }
+      
+      console.error('API Error Response for ending call:', {
+        status: response.status,
+        statusText: response.statusText,
+        error: errorMessage
+      });
+      
+      return {
+        success: false,
+        error: errorMessage
+      };
+    }
+
+    const data = await response.json();
+    return {
+      success: true
+    };
+  } catch (error) {
+    console.error('Failed to end call:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error ending call'
+    };
+  }
+};
+
+// Get call status
+export const getCallStatus = async (callSid: string): Promise<{
+  success: boolean;
+  status?: string;
+  participants?: any[];
+  error?: string;
+}> => {
+  try {
+    // Use the API_URL from environment variables or fallback to the default
+    const apiUrl = API_URL || 'https://www.clientcomm.app';
+    
+    const response = await fetch(`${apiUrl}/api/twilio/call-service?action=status&callSid=${callSid}`, {
+      method: 'GET',
+      headers: {
+        'Accept': 'application/json',
+      }
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      let errorMessage;
+      
+      try {
+        const errorJson = JSON.parse(errorText);
+        errorMessage = errorJson.error || errorJson.message || errorText;
+      } catch {
+        errorMessage = errorText;
+      }
+      
+      return {
+        success: false,
+        error: errorMessage
+      };
+    }
+
+    const data = await response.json();
+    return {
+      success: true,
+      status: data.status,
+      participants: data.participants
+    };
+  } catch (error) {
+    console.error('Failed to get call status:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error getting call status'
+    };
+  }
+};
+
+// Mute/unmute call
+export const muteCall = async (callSid: string, muted: boolean): Promise<{
+  success: boolean;
+  error?: string;
+}> => {
+  try {
+    // Use the API_URL from environment variables or fallback to the default
+    const apiUrl = API_URL || 'https://www.clientcomm.app';
+    
+    const response = await fetch(`${apiUrl}/api/twilio/call-service?action=mute-call`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        callSid,
+        muted
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      let errorMessage;
+      
+      try {
+        const errorJson = JSON.parse(errorText);
+        errorMessage = errorJson.error || errorJson.message || errorText;
+      } catch {
+        errorMessage = errorText;
+      }
+      
+      return {
+        success: false,
+        error: errorMessage
+      };
+    }
+
+    return {
+      success: true
+    };
+  } catch (error) {
+    console.error('Failed to mute/unmute call:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error controlling call audio'
+    };
+  }
+};
+
+// Add participant to call (conference)
+export const addParticipant = async (
+  callSid: string, 
+  participantNumber: string
+): Promise<{
+  success: boolean;
+  participantSid?: string;
+  error?: string;
+}> => {
+  try {
+    // Use the API_URL from environment variables or fallback to the default
+    const apiUrl = API_URL || 'https://www.clientcomm.app';
+    
+    const response = await fetch(`${apiUrl}/api/twilio/call-service?action=add-participant`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        callSid,
+        participantNumber
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      let errorMessage;
+      
+      try {
+        const errorJson = JSON.parse(errorText);
+        errorMessage = errorJson.error || errorJson.message || errorText;
+      } catch {
+        errorMessage = errorText;
+      }
+      
+      return {
+        success: false,
+        error: errorMessage
+      };
+    }
+
+    const data = await response.json();
+    return {
+      success: true,
+      participantSid: data.participantSid
+    };
+  } catch (error) {
+    console.error('Failed to add participant to call:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error adding participant'
+    };
+  }
 }; 
