@@ -7,6 +7,8 @@ import { styles } from './styles';
 import ProfileModal from './ProfileModal';
 import UnsavedContactModal from './UnsavedContactModal';
 import { ChatTheme, Client } from '../../types';
+import { useCallStore } from '../../../../src/stores/CallStore';
+import CallScreen from '../../../components/call/CallScreen';
 
 interface ChatHeaderProps {
   client: Client | null;
@@ -25,6 +27,8 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
 }) => {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
+  const [callModalVisible, setCallModalVisible] = useState(false);
+  const { isCallActive, makeCall } = useCallStore();
 
   // Determine if this is an unsaved contact (phone number)
   const isUnsavedContact = client?.id?.startsWith('+') || false;
@@ -63,6 +67,33 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     return chatTheme;
   }, [isUnsavedContact, chatTheme]);
 
+  // Handle call button press - same functionality as FloatingCallButton
+  const handleCallPress = async () => {
+    // Make sure we have a valid phone number to call
+    const numberToCall = client?.phone || phoneNumber;
+    if (!numberToCall) return;
+
+    // Strip any non-digit characters
+    const cleanNumber = numberToCall.replace(/\D/g, '');
+    if (cleanNumber.length < 10) return;
+
+    // Format for US numbers
+    const formattedNumber =
+      cleanNumber.length === 10 ? `+1${cleanNumber}` : `+${cleanNumber}`;
+
+    // Initiate call using CallStore
+    const success = await makeCall(formattedNumber, undefined, client?.company_id);
+
+    if (success) {
+      setCallModalVisible(true);
+    }
+  };
+
+  const handleDismissCallModal = () => {
+    // Only hide the modal, don't end the call
+    setCallModalVisible(false);
+  };
+
   return (
     <SafeAreaView
       style={[
@@ -96,9 +127,9 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
         <IconButton
           icon="phone"
           iconColor="white"
-          onPress={() => {
-            /* TODO: Implement call feature */
-          }}
+          size={24}
+          style={styles.phoneButton}
+          onPress={handleCallPress}
         />
       </View>
 
@@ -122,6 +153,19 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
           phoneNumber={phoneNumber}
         />
       )}
+
+      {/* Call screen modal */}
+      <CallScreen
+        visible={callModalVisible || isCallActive}
+        onDismiss={handleDismissCallModal}
+        fromNumber={client?.phone || phoneNumber}
+        contact={client ? {
+          id: client.id,
+          name: client.name,
+          phone: client.phone,
+          avatar_url: (client as any).avatar_url
+        } : undefined}
+      />
     </SafeAreaView>
   );
 };

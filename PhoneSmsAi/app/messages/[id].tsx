@@ -48,7 +48,6 @@ import ChatHeader from './components/ChatHeader';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { useCompanyStore } from '@/stores/CompanyStore';
-import FloatingCallButton from '../components/call/FloatingCallButton';
 
 // Message types
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -1553,7 +1552,6 @@ function ChatDetailScreen() {
           </View>
         </Modal>
       </Portal>
-      <FloatingCallButton phoneNumber={phoneNumber} />
     </View>
   );
 }

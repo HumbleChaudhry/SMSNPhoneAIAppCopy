@@ -83,6 +83,10 @@ export const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 10,
   },
+  phoneButton: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 20,
+  },
 });
 
 export default {}; 
