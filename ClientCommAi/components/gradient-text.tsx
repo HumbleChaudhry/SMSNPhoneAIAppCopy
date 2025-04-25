@@ -20,33 +20,36 @@ export function GradientText({
   via,
   animate = true,
   className = '',
-  duration = 10
+  duration = 10,
 }: GradientTextProps) {
   const controls = useAnimationControls();
-  
-  const gradientString = via 
+
+  const gradientString = via
     ? `linear-gradient(to right, ${from}, ${via}, ${to})`
     : `linear-gradient(to right, ${from}, ${to})`;
-  
+
   React.useEffect(() => {
     if (animate) {
       controls.start({
-        backgroundPosition: ['0% 50%', '100% 50%', '0% 50%'],
+        opacity: [0.85, 1, 0.85],
         transition: {
-          duration,
-          repeat: Infinity,
-          ease: 'linear'
-        }
+          opacity: {
+            duration: duration / 2,
+            repeat: Infinity,
+            ease: 'easeInOut',
+          },
+        },
       });
     }
   }, [animate, controls, duration]);
-  
+
   return (
     <motion.span
       className={`text-transparent bg-clip-text inline-block ${className}`}
       style={{
         backgroundImage: gradientString,
-        backgroundSize: '200% auto',
+        backgroundSize: '100% 100%',
+        backgroundPosition: 'center',
       }}
       animate={controls}
     >
@@ -68,7 +71,7 @@ export function ShimmerText({
   baseColor = '#8F0B0B',
   shimmerColor = '#FF5757',
   className = '',
-  duration = 3
+  duration = 3,
 }: ShimmerTextProps) {
   return (
     <div className={`relative inline-block ${className}`}>
@@ -76,29 +79,30 @@ export function ShimmerText({
       <span className="relative z-10" style={{ color: baseColor }}>
         {children}
       </span>
-      
-      {/* Shimmer overlay */}
-      <motion.div
-        className="absolute inset-0 overflow-hidden"
-        initial={{ x: '-100%' }}
-        animate={{ x: '100%' }}
-        transition={{
-          duration,
-          repeat: Infinity,
-          ease: 'linear',
-          repeatDelay: 1
-        }}
-      >
-        <span 
+
+      {/* Shimmer overlay - using a contained animation that doesn't go off screen */}
+      <div className="absolute inset-0 overflow-hidden">
+        <motion.span
           className="text-transparent bg-clip-text absolute inset-0"
           style={{
             backgroundImage: `linear-gradient(to right, ${baseColor}00, ${shimmerColor}, ${baseColor}00)`,
-            backgroundSize: '200% auto',
+            backgroundSize: '200% 100%',
+            backgroundPosition: 'left center',
+          }}
+          animate={{
+            backgroundPosition: ['right center', 'left center'],
+          }}
+          transition={{
+            duration,
+            repeat: Infinity,
+            repeatType: 'reverse',
+            ease: 'easeInOut',
+            repeatDelay: 0.5,
           }}
         >
           {children}
-        </span>
-      </motion.div>
+        </motion.span>
+      </div>
     </div>
   );
 }
