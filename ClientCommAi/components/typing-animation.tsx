@@ -15,12 +15,12 @@ interface TypingAnimationProps {
 
 export function TypingAnimation({
   texts,
-  typingSpeed = 100,
-  deleteSpeed = 50,
-  delayBetweenTexts = 1500,
+  typingSpeed = 40, // Faster typing speed (was 100)
+  deleteSpeed = 20, // Faster deletion speed (was 50)
+  delayBetweenTexts = 800, // Shorter delay between texts (was 1500)
   className = '',
   cursorColor = '#8F0B0B',
-  loop = true
+  loop = true,
 }: TypingAnimationProps) {
   const [displayText, setDisplayText] = useState('');
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -36,8 +36,8 @@ export function TypingAnimation({
       transition: {
         duration: 0.8,
         repeat: Infinity,
-        ease: 'linear'
-      }
+        ease: 'linear',
+      },
     });
   }, [cursorControls]);
 
@@ -84,7 +84,18 @@ export function TypingAnimation({
         }
       }
     }
-  }, [texts, currentIndex, displayText, isTyping, isDeleting, isPaused, typingSpeed, deleteSpeed, delayBetweenTexts, loop]);
+  }, [
+    texts,
+    currentIndex,
+    displayText,
+    isTyping,
+    isDeleting,
+    isPaused,
+    typingSpeed,
+    deleteSpeed,
+    delayBetweenTexts,
+    loop,
+  ]);
 
   return (
     <div className={`inline-flex items-center ${className}`}>
@@ -96,7 +107,7 @@ export function TypingAnimation({
           height: '1em',
           display: 'inline-block',
           marginLeft: '2px',
-          backgroundColor: cursorColor
+          backgroundColor: cursorColor,
         }}
       />
     </div>

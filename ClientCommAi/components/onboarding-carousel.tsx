@@ -17,7 +17,7 @@ import {
   AIIcon,
   ScheduleIcon,
   AutomationIcon,
-  ReminderIcon
+  ReminderIcon,
 } from '@/components/icons';
 
 const carouselItems = [
@@ -179,14 +179,48 @@ export function OnboardingCarousel() {
 
   return (
     <div className="w-full max-w-4xl mx-auto">
-      <Carousel setApi={setApi} className="w-full">
+      <Carousel setApi={setApi} className="w-full" opts={{ loop: true }}>
         <CarouselContent>
           {carouselItems.map((item) => (
             <CarouselItem key={item.id}>
               <div
                 className="relative h-[300px] sm:h-[350px] md:h-[400px] rounded-xl overflow-hidden flex flex-col justify-center items-center p-4 sm:p-6 md:p-8 text-white"
-                style={{ backgroundColor: item.backgroundColor }}
+                style={{
+                  background: `linear-gradient(135deg, ${item.backgroundColor}, ${item.backgroundColor}CC)`,
+                }}
               >
+                {/* Animated background elements */}
+                <motion.div
+                  className="absolute inset-0 opacity-20"
+                  animate={{
+                    backgroundPosition: ['0% 0%', '100% 100%'],
+                  }}
+                  transition={{
+                    duration: 20,
+                    repeat: Infinity,
+                    repeatType: 'reverse',
+                    ease: 'linear',
+                  }}
+                  style={{
+                    backgroundImage:
+                      "url(\"data:image/svg+xml,%3Csvg width='100' height='100' viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M11 18c3.866 0 7-3.134 7-7s-3.134-7-7-7-7 3.134-7 7 3.134 7 7 7zm48 25c3.866 0 7-3.134 7-7s-3.134-7-7-7-7 3.134-7 7 3.134 7 7 7zm-43-7c1.657 0 3-1.343 3-3s-1.343-3-3-3-3 1.343-3 3 1.343 3 3 3zm63 31c1.657 0 3-1.343 3-3s-1.343-3-3-3-3 1.343-3 3 1.343 3 3 3zM34 90c1.657 0 3-1.343 3-3s-1.343-3-3-3-3 1.343-3 3 1.343 3 3 3zm56-76c1.657 0 3-1.343 3-3s-1.343-3-3-3-3 1.343-3 3 1.343 3 3 3zM12 86c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm28-65c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm23-11c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm-6 60c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm29 22c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zM32 63c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm57-13c2.76 0 5-2.24 5-5s-2.24-5-5-5-5 2.24-5 5 2.24 5 5 5zm-9-21c1.105 0 2-.895 2-2s-.895-2-2-2-2 .895-2 2 .895 2 2 2zM60 91c1.105 0 2-.895 2-2s-.895-2-2-2-2 .895-2 2 .895 2 2 2zM35 41c1.105 0 2-.895 2-2s-.895-2-2-2-2 .895-2 2 .895 2 2 2zM12 60c1.105 0 2-.895 2-2s-.895-2-2-2-2 .895-2 2 .895 2 2 2z' fill='%23ffffff' fill-opacity='0.1' fill-rule='evenodd'/%3E%3C/svg%3E\")",
+                    backgroundSize: '180px 180px',
+                  }}
+                />
+
+                {/* Glowing accent */}
+                <motion.div
+                  className="absolute bottom-0 left-0 right-0 h-1/3 bg-gradient-to-t from-white/20 to-transparent"
+                  animate={{
+                    opacity: [0.1, 0.2, 0.1],
+                  }}
+                  transition={{
+                    duration: 3,
+                    repeat: Infinity,
+                    ease: 'easeInOut',
+                  }}
+                />
+
                 {/* Desktop icons with absolute positioning */}
                 {item.icons.map((iconItem, index) => (
                   <motion.div
@@ -200,7 +234,24 @@ export function OnboardingCarousel() {
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ delay: iconItem.delay / 1000, duration: 0.5 }}
                   >
-                    {React.cloneElement(iconItem.icon, { size: iconItem.size, className: "text-white" })}
+                    <motion.div
+                      animate={{
+                        y: [0, -8, 0],
+                        rotate: [0, 5, 0, -5, 0],
+                      }}
+                      transition={{
+                        duration: 5,
+                        repeat: Infinity,
+                        repeatType: 'mirror',
+                        ease: 'easeInOut',
+                        delay: index * 0.5,
+                      }}
+                    >
+                      {React.cloneElement(iconItem.icon, {
+                        size: iconItem.size,
+                        className: 'text-white drop-shadow-lg',
+                      })}
+                    </motion.div>
                   </motion.div>
                 ))}
 
@@ -213,30 +264,85 @@ export function OnboardingCarousel() {
                       animate={{ opacity: 1, scale: 1 }}
                       transition={{ delay: index * 0.2, duration: 0.5 }}
                     >
-                      {React.cloneElement(iconItem.icon, { size: 30, className: "text-white" })}
+                      <motion.div
+                        animate={{
+                          y: [0, -5, 0],
+                          rotate: [0, 3, 0, -3, 0],
+                        }}
+                        transition={{
+                          duration: 4,
+                          repeat: Infinity,
+                          repeatType: 'mirror',
+                          ease: 'easeInOut',
+                          delay: index * 0.3,
+                        }}
+                      >
+                        {React.cloneElement(iconItem.icon, {
+                          size: 30,
+                          className: 'text-white drop-shadow-lg',
+                        })}
+                      </motion.div>
                     </motion.div>
                   ))}
                 </div>
-                <h3 className="text-xl sm:text-2xl font-bold mb-2 sm:mb-4 text-center z-10">{item.title}</h3>
-                <p className="text-sm sm:text-base text-center whitespace-pre-line z-10">{item.description}</p>
+
+                {/* Content */}
+                <div className="relative z-10 bg-black/30 backdrop-blur-sm px-6 py-4 rounded-xl border border-white/10 shadow-xl">
+                  <motion.h3
+                    className="text-xl sm:text-2xl font-bold mb-2 sm:mb-4 text-center"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.3, duration: 0.5 }}
+                  >
+                    {item.title}
+                  </motion.h3>
+                  <motion.p
+                    className="text-sm sm:text-base text-center whitespace-pre-line text-white/90"
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.5, duration: 0.5 }}
+                  >
+                    {item.description}
+                  </motion.p>
+                </div>
               </div>
             </CarouselItem>
           ))}
         </CarouselContent>
-        <div className="flex justify-center mt-4">
+
+        {/* Modern indicator dots */}
+        <div className="flex justify-center mt-6">
           {carouselItems.map((_, index) => (
-            <button
+            <motion.button
               key={index}
-              className={`w-3 h-3 mx-1 rounded-full ${
-                current === index ? 'bg-primary' : 'bg-muted'
-              }`}
+              className={`relative mx-1 group`}
               onClick={() => api?.scrollTo(index)}
               aria-label={`Go to slide ${index + 1}`}
-            />
+              whileHover={{ scale: 1.2 }}
+              whileTap={{ scale: 0.9 }}
+            >
+              <span
+                className={`block w-3 h-3 rounded-full transition-all duration-300 ${
+                  current === index
+                    ? 'bg-primary scale-100'
+                    : 'bg-muted scale-75 opacity-70'
+                }`}
+              />
+              {current === index && (
+                <motion.span
+                  className="absolute inset-0 rounded-full bg-primary/30"
+                  initial={{ scale: 1 }}
+                  animate={{ scale: 1.5, opacity: 0 }}
+                  transition={{ duration: 1.5, repeat: Infinity }}
+                />
+              )}
+            </motion.button>
           ))}
         </div>
-        <CarouselPrevious className="left-1 sm:left-2 h-8 w-8 sm:h-10 sm:w-10" />
-        <CarouselNext className="right-1 sm:right-2 h-8 w-8 sm:h-10 sm:w-10" />
+
+        {/* Improved navigation buttons */}
+        <CarouselPrevious className="left-2 sm:left-4 h-8 w-8 sm:h-10 sm:w-10 bg-black/30 border-white/10 backdrop-blur-sm hover:bg-primary/80 transition-all duration-300" />
+        <CarouselNext className="right-2 sm:right-4 h-8 w-8 sm:h-10 sm:w-10 bg-black/30 border-white/10 backdrop-blur-sm hover:bg-primary/80 transition-all duration-300" />
       </Carousel>
     </div>
   );
