@@ -1,5 +1,14 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, ScrollView, StyleSheet, RefreshControl, TouchableOpacity, FlatList, Platform, Animated } from 'react-native';
+import {
+  View,
+  ScrollView,
+  StyleSheet,
+  RefreshControl,
+  TouchableOpacity,
+  FlatList,
+  Platform,
+  Animated,
+} from 'react-native';
 import { Text, Card, Button, useTheme } from 'react-native-paper';
 import { useAuth } from '../../../contexts/AuthContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -24,14 +33,14 @@ function MetricCard({ title, value, icon, onPress }: MetricCardProps) {
       <Card style={styles.metricCard}>
         <Card.Content>
           <View style={styles.metricHeader}>
-            <MaterialCommunityIcons
-              name={icon}
-              size={24}
-              color="#8F0B0B"
-            />
-            <Text variant="titleMedium" style={styles.metricTitle}>{title}</Text>
+            <MaterialCommunityIcons name={icon} size={24} color="#8F0B0B" />
+            <Text variant="titleMedium" style={styles.metricTitle}>
+              {title}
+            </Text>
           </View>
-          <Text variant="displaySmall" style={styles.metricValue}>{value}</Text>
+          <Text variant="displaySmall" style={styles.metricValue}>
+            {value}
+          </Text>
         </Card.Content>
       </Card>
     </TouchableOpacity>
@@ -45,20 +54,23 @@ function SettingsCard({ onPress }: { onPress: () => void }) {
       <Card style={styles.metricCard}>
         <Card.Content>
           <View style={styles.metricHeader}>
-            <MaterialCommunityIcons
-              name="cog"
-              size={24}
-              color="#8F0B0B"
-            />
-            <Text variant="titleMedium" style={styles.metricTitle}>Settings</Text>
+            <MaterialCommunityIcons name="cog" size={24} color="#8F0B0B" />
+            <Text variant="titleMedium" style={styles.metricTitle}>
+              Settings
+            </Text>
           </View>
           <View style={styles.settingsContent}>
-            <Text variant="displaySmall" style={[styles.metricValue, { opacity: 0 }]}>0</Text>
-            <MaterialCommunityIcons 
-              name="chevron-right" 
-              size={30} 
+            <Text
+              variant="displaySmall"
+              style={[styles.metricValue, { opacity: 0 }]}
+            >
+              0
+            </Text>
+            <MaterialCommunityIcons
+              name="chevron-right"
+              size={30}
               color="#8F0B0B"
-              style={styles.settingsIcon} 
+              style={styles.settingsIcon}
             />
           </View>
         </Card.Content>
@@ -77,7 +89,7 @@ interface ActivityItemProps {
 
 function ActivityItem({ type, title, timestamp, id }: ActivityItemProps) {
   let icon: keyof typeof MaterialCommunityIcons.glyphMap = 'information';
-  
+
   switch (type) {
     case 'message':
       icon = 'message-text';
@@ -113,17 +125,13 @@ function ActivityItem({ type, title, timestamp, id }: ActivityItemProps) {
   };
 
   return (
-    <TouchableOpacity 
-      onPress={handlePress} 
+    <TouchableOpacity
+      onPress={handlePress}
       style={styles.activityItem}
       disabled={type === 'system'}
     >
       <View style={styles.activityContent}>
-        <MaterialCommunityIcons
-          name={icon}
-          size={24}
-          color="#8F0B0B"
-        />
+        <MaterialCommunityIcons name={icon} size={24} color="#8F0B0B" />
         <View style={styles.activityText}>
           <Text style={{ color: '#000' }}>{title}</Text>
           <Text style={styles.timestamp}>{timestamp}</Text>
@@ -151,11 +159,7 @@ interface QuickActionProps {
 const QuickAction = ({ icon, title, onPress }: QuickActionProps) => (
   <Card style={styles.actionCard} onPress={onPress}>
     <Card.Content style={styles.actionContent}>
-      <MaterialCommunityIcons
-        name={icon}
-        size={32}
-        color="#8F0B0B"
-      />
+      <MaterialCommunityIcons name={icon} size={32} color="#8F0B0B" />
       <Text style={styles.actionTitle}>{title}</Text>
     </Card.Content>
   </Card>
@@ -173,12 +177,12 @@ export default function DashboardScreen() {
   const { user, signOut } = useAuth();
   const theme = useTheme();
   const { company } = useCompanyStore();
-  
+
   const defaultMetrics: CompanyMetrics = {
     clientCount: 0,
     messageCount: 0,
     generatorCount: 0,
-    successRate: 0
+    successRate: 0,
   };
 
   // Use type assertion to ensure TypeScript knows the shape
@@ -192,11 +196,11 @@ export default function DashboardScreen() {
 
   const fetchUpcomingMeetings = useCallback(async () => {
     if (!company?.id) return;
-    
+
     try {
       // Get current date in ISO format
       const now = new Date().toISOString();
-      
+
       // Fetch meetings that are scheduled in the future
       const { data, error, count } = await supabase
         .from('meetings')
@@ -204,9 +208,9 @@ export default function DashboardScreen() {
         .eq('company_id', company.id)
         .eq('status', 'scheduled')
         .gt('meeting_time', now);
-        
+
       if (error) throw error;
-      
+
       setUpcomingMeetings(count || 0);
     } catch (error) {
       console.error('Error fetching upcoming meetings:', error);
@@ -215,7 +219,7 @@ export default function DashboardScreen() {
 
   const fetchActivities = useCallback(async () => {
     if (!company?.id || loading) return;
-    
+
     try {
       setLoading(true);
       // Fetch activities from the activities table
@@ -225,18 +229,18 @@ export default function DashboardScreen() {
         .eq('company_id', company.id)
         .order('created_at', { ascending: false })
         .limit(20);
-        
+
       if (error) throw error;
-      
+
       // Format activities
       const formattedActivities: Activity[] = data.map((activity: any) => ({
         id: activity.id,
         type: activity.activity_type,
         title: activity.title,
         timestamp: formatTimestamp(activity.created_at),
-        reference_id: activity.reference_id
+        reference_id: activity.reference_id,
       }));
-      
+
       setActivities(formattedActivities);
     } catch (error) {
       console.error('Error fetching activities:', error);
@@ -244,11 +248,15 @@ export default function DashboardScreen() {
       setLoading(false);
     }
   }, [company?.id]);
-  
+
   useEffect(() => {
     if (company?.id && !loading) {
       fetchActivities();
       fetchUpcomingMeetings();
+
+      // Refresh company metrics to get latest generator count
+      const { refreshMetrics } = useCompanyStore.getState();
+      refreshMetrics(company.id);
     }
   }, [company?.id]);
 
@@ -259,7 +267,7 @@ export default function DashboardScreen() {
     const diffMs = now.getTime() - date.getTime();
     const diffMins = Math.round(diffMs / 60000);
     const diffHours = Math.round(diffMs / 3600000);
-    
+
     if (diffMins < 60) {
       return `${diffMins} ${diffMins === 1 ? 'min' : 'mins'} ago`;
     } else if (diffHours < 24) {
@@ -277,15 +285,22 @@ export default function DashboardScreen() {
       // Refresh all dashboard data
       await fetchActivities();
       await fetchUpcomingMeetings();
+
+      // Add this to refresh company metrics
+      if (company?.id) {
+        const { refreshMetrics, refreshCompany } = useCompanyStore.getState();
+        await refreshMetrics(company.id);
+        await refreshCompany(company.id);
+      }
     } catch (error) {
       console.error('Error refreshing data:', error);
     } finally {
       setRefreshing(false);
     }
-  }, [fetchActivities, fetchUpcomingMeetings]);
+  }, [fetchActivities, fetchUpcomingMeetings, company?.id]);
 
   return (
-    <ScrollView 
+    <ScrollView
       style={styles.container}
       refreshControl={
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
@@ -361,7 +376,7 @@ export default function DashboardScreen() {
           ) : activities.length === 0 ? (
             <Text style={styles.noActivity}>No recent activity</Text>
           ) : (
-            <ScrollView 
+            <ScrollView
               nestedScrollEnabled={true}
               style={styles.activityScroll}
               contentContainerStyle={styles.activityScrollContent}
@@ -382,9 +397,9 @@ export default function DashboardScreen() {
         </View>
       </View>
 
-      <Button 
-        mode="outlined" 
-        onPress={signOut} 
+      <Button
+        mode="outlined"
+        onPress={signOut}
         style={styles.signOutButton}
         textColor="#8F0B0B"
       >
