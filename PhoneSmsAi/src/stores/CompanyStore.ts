@@ -52,12 +52,13 @@ interface CompanyState {
   loadCompanyOrder: () => Promise<void>;
   archiveCompany: (id: string, reason: string) => Promise<void>;
   createCompany: (data: Partial<Company>) => Promise<any>;
-  updateCompany: (id: string, data: Partial<Company>) => Promise<void>;
+  updateCompany: (id: string, updates: Partial<Company>) => Promise<void>;
   refreshMetrics: (companyId: string) => Promise<void>;
   updateMetrics: (metrics: CompanyMetrics) => void;
   addCompany: (company: Omit<Company, 'id' | 'created_at'>) => Promise<Company | null>;
   deleteCompany: (id: string) => Promise<void>;
   loadCompany: () => Promise<void>;
+  refreshCompany: (id: string) => Promise<Company | null>;
 }
 
 export const useCompanyStore = create<CompanyState>((set, get) => ({
@@ -228,33 +229,28 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
     }
   },
 
-  updateCompany: async (id, data) => {
-    set({ loading: true, error: null });
+  updateCompany: async (id, updates) => {
     try {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('companies')
-        .update(data)
-        .eq('id', id);
-
-      if (error) throw error;
-
-      // Update local state
-      const { company, companies } = get();
-      if (company?.id === id) {
-        set({ company: { ...company, ...data } });
-      }
-      set({
-        companies: companies.map(c => 
-          c.id === id ? { ...c, ...data } : c
-        )
-      });
+        .update(updates)
+        .eq('id', id)
+        .select('*')
+        .single();
       
-      set({ loading: false, lastUpdated: Date.now() });
+      if (error) throw error;
+      
+      if (data) {
+        set((state) => ({
+          ...state,
+          company: {
+            ...state.company,
+            ...data
+          } as Company
+        }));
+      }
     } catch (error) {
-      set({ 
-        error: error instanceof Error ? error.message : 'Failed to update company',
-        loading: false 
-      });
+      console.error('Error updating company:', error);
       throw error;
     }
   },
@@ -437,6 +433,30 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       console.error('Error loading company:', error);
     } finally {
       set({ companyLoading: false });
+    }
+  },
+
+  refreshCompany: async (id) => {
+    try {
+      const { data, error } = await supabase
+        .from('companies')
+        .select('*')
+        .eq('id', id)
+        .single();
+      
+      if (error) throw error;
+      
+      if (data) {
+        set((state) => ({
+          ...state,
+          company: data as Company
+        }));
+        return data as Company;
+      }
+      return null;
+    } catch (error) {
+      console.error('Error refreshing company:', error);
+      throw error;
     }
   },
 })); 

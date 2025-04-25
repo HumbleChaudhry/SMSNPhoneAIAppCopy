@@ -1,15 +1,29 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, {
+  useEffect,
+  useRef,
+  useState,
+  useMemo,
+  useCallback,
+} from 'react';
 import { Tabs } from 'expo-router';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { CompanyHeader } from '../../src/components/CompanyHeader';
 import { useMessageStore } from '../../src/stores/MessageStore';
 import { usePathname, router } from 'expo-router';
-import { View, StyleSheet, ActivityIndicator, Animated } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  ActivityIndicator,
+  Animated,
+  Platform,
+} from 'react-native';
 import { Badge, Text } from 'react-native-paper';
 import { ScreenErrorBoundary } from '../../src/components/ScreenErrorBoundary';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { useClientStore } from '../../src/stores/ClientStore';
 import { useUnreadMessageCount } from '../../src/hooks/useUnreadMessageCount';
+import { BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
+import { ParamListBase, RouteProp } from '@react-navigation/native';
 
 export default function AppLayout() {
   const pathname = usePathname();
@@ -62,9 +76,12 @@ export default function AppLayout() {
   }, [companyLoading, fadeAnim]);
 
   // Calculate unread chats count - clients with at least one unread message
-  const unreadChatsCount = clients.filter(
-    (client) => client.unread_count && client.unread_count > 0
-  ).length;
+  const unreadChatsCount = useMemo(
+    () =>
+      clients.filter((client) => client.unread_count && client.unread_count > 0)
+        .length,
+    [clients]
+  );
 
   const handleTabPress = (route: string) => {
     if (route === '/clients') {
@@ -100,17 +117,29 @@ export default function AppLayout() {
               header: () => <CompanyHeader />,
               tabBarItemStyle:
                 route.name === 'index' || route.name === 'settings'
-                  ? { display: 'none', width: 0 }
+                  ? { display: 'none' as const, width: 0 }
                   : route.name === 'schedule'
                   ? styles.centerTabStyle
                   : undefined,
               tabBarStyle: {
                 backgroundColor: '#FFFFFF',
-                borderTopWidth: 1,
-                borderTopColor: '#E0E0E0',
                 height: 60,
                 paddingBottom: 8,
                 paddingTop: 8,
+                ...(Platform.OS === 'android'
+                  ? {
+                      elevation: 8,
+                      borderTopWidth: 0,
+                      shadowOpacity: 0,
+                    }
+                  : {
+                      borderTopWidth: 1,
+                      borderTopColor: '#E0E0E0',
+                      shadowColor: '#000',
+                      shadowOffset: { width: 0, height: -1 },
+                      shadowOpacity: 0.1,
+                      shadowRadius: 2,
+                    }),
               },
               tabBarActiveTintColor: '#8F0B0B',
               tabBarInactiveTintColor: '#8F8F8F',
@@ -118,8 +147,10 @@ export default function AppLayout() {
                 fontSize: 12,
                 fontWeight: '500',
               },
+              lazy: true,
             })}
             initialRouteName="dashboard"
+            backBehavior="history"
           >
             <Tabs.Screen
               name="index"
@@ -137,7 +168,7 @@ export default function AppLayout() {
               name="dashboard"
               options={{
                 title: 'Dashboard',
-                tabBarIcon: ({ color, size }) => (
+                tabBarIcon: ({ color }) => (
                   <MaterialCommunityIcons
                     name="view-dashboard"
                     size={28}
@@ -147,63 +178,10 @@ export default function AppLayout() {
               }}
             />
             <Tabs.Screen
-              name="generators"
-              options={{
-                title: 'Generators',
-                tabBarIcon: ({ color, size }) => (
-                  <MaterialCommunityIcons
-                    name="robot"
-                    size={28}
-                    color={color}
-                  />
-                ),
-              }}
-            />
-            <Tabs.Screen
-              name="schedule"
-              options={{
-                title: 'Schedule',
-                tabBarIcon: ({ color, size }) => (
-                  <View style={styles.centerTabIconContainer}>
-                    <MaterialCommunityIcons
-                      name="calendar"
-                      size={32}
-                      color={color}
-                    />
-                  </View>
-                ),
-              }}
-              listeners={{
-                tabPress: (e) => {
-                  e.preventDefault();
-                  handleTabPress('/schedule');
-                },
-              }}
-            />
-            <Tabs.Screen
-              name="clients"
-              options={{
-                title: 'Clients',
-                tabBarIcon: ({ color, size }) => (
-                  <MaterialCommunityIcons
-                    name="account-group"
-                    size={28}
-                    color={color}
-                  />
-                ),
-              }}
-              listeners={{
-                tabPress: (e) => {
-                  e.preventDefault();
-                  handleTabPress('/clients');
-                },
-              }}
-            />
-            <Tabs.Screen
               name="messages"
               options={{
                 title: 'Chats',
-                tabBarIcon: ({ color, size }) => (
+                tabBarIcon: ({ color }) => (
                   <View>
                     <MaterialCommunityIcons
                       name="chat"
@@ -216,6 +194,47 @@ export default function AppLayout() {
                       </Badge>
                     )}
                   </View>
+                ),
+              }}
+            />
+            <Tabs.Screen
+              name="schedule"
+              options={{
+                title: 'Schedule',
+                tabBarIcon: ({ color }) => (
+                  <View style={styles.centerTabIconContainer}>
+                    <MaterialCommunityIcons
+                      name="calendar"
+                      size={32}
+                      color={color}
+                    />
+                  </View>
+                ),
+              }}
+            />
+            <Tabs.Screen
+              name="generators"
+              options={{
+                title: 'Generators',
+                tabBarIcon: ({ color }) => (
+                  <MaterialCommunityIcons
+                    name="robot"
+                    size={28}
+                    color={color}
+                  />
+                ),
+              }}
+            />
+            <Tabs.Screen
+              name="clients"
+              options={{
+                title: 'Clients',
+                tabBarIcon: ({ color }) => (
+                  <MaterialCommunityIcons
+                    name="account-group"
+                    size={28}
+                    color={color}
+                  />
                 ),
               }}
             />
@@ -245,10 +264,16 @@ const styles = StyleSheet.create({
   },
   centerTabStyle: {
     // Make the center tab a bit more prominent
-    marginTop: -4, 
+    marginTop: -8,
+    elevation: 4, // For Android shadow
+    shadowColor: '#000', // iOS shadow
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
   },
   centerTabIconContainer: {
     alignItems: 'center',
     justifyContent: 'center',
+    marginTop: 2,
   },
 });
