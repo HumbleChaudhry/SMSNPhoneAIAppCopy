@@ -240,8 +240,22 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           if (payload.eventType === 'INSERT') {
             console.log('New message received:', payload.new);
             
-            // Ensure payload.new is properly typed as a Message
-            const newMessage = payload.new as Message;
+            // Make sure payload.new is properly typed as Message
+            const newMessage: Message = {
+              id: payload.new.id,
+              client_id: payload.new.client_id,
+              body: payload.new.body,
+              direction: payload.new.direction as 'inbound' | 'outbound',
+              created_at: payload.new.created_at,
+              from_number: payload.new.from_number,
+              to_number: payload.new.to_number,
+              read_at: payload.new.read_at,
+              metadata: payload.new.metadata,
+              company_id: payload.new.company_id,
+              status: payload.new.status as Message['status'],
+              error: payload.new.error,
+              retry_count: payload.new.retry_count
+            };
             
             // Add inbound message to store
             set(state => ({
@@ -289,9 +303,9 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
                     const messagePreview = newMessage.body.substring(0, 60) + (newMessage.body.length > 60 ? '...' : '');
                     
                     toastStore.show({
-                      type: 'info',
                       message: `New message from ${clientName}`,
                       description: messagePreview,
+                      type: 'info',
                       duration: 5000,
                       action: {
                         label: 'View',

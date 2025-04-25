@@ -9,7 +9,7 @@ import { ErrorBoundary } from '../src/components/ErrorBoundary';
 import { Toast } from '../src/components/Toast';
 import { theme } from '../src/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, AppState, Platform } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
 import { Easing } from 'react-native';
 import { Asset } from 'expo-asset';
@@ -22,9 +22,20 @@ import { OrientationManager } from '../utils/OrientationManager';
 import { LoadingOverlay } from '../src/components/LoadingOverlay';
 import { CompanySwitchProvider } from '../src/contexts/CompanySwitchContext';
 import { CompanySwitchManager } from '../src/components/CompanySwitchManager';
+import * as Notifications from 'expo-notifications';
+import * as Linking from 'expo-linking';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
+
+// Set up notification handler
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+  }),
+});
 
 // Helper to preload fonts
 const preloadFonts = async () => {
@@ -34,6 +45,33 @@ const preloadFonts = async () => {
   });
 };
 
+// Set up background notification handling
+function setupBackgroundNotificationHandlers() {
+  // Listen for background/terminated app notifications
+  Notifications.addNotificationResponseReceivedListener((response) => {
+    const data = response.notification.request.content.data;
+    console.log('[Background] Notification tapped, data:', data);
+    
+    // Handle navigation based on notification data
+    if (data.clientId) {
+      setTimeout(() => {
+        Linking.openURL(`${Linking.createURL('/messages/')}${data.clientId}`);
+      }, 1000); // Short delay to ensure app is ready
+    } else if (data.phoneNumber) {
+      setTimeout(() => {
+        Linking.openURL(`${Linking.createURL('/messages/')}${data.phoneNumber}`);
+      }, 1000);
+    }
+  });
+
+  // Track app state changes to reinitialize handlers if needed
+  AppState.addEventListener('change', (nextAppState) => {
+    if (nextAppState === 'active') {
+      console.log('App has come to the foreground');
+    }
+  });
+}
+
 export default function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
 
@@ -42,6 +80,9 @@ export default function RootLayout() {
       try {
         // Pre-load fonts and other assets
         await preloadFonts();
+
+        // Set up background notification handlers
+        setupBackgroundNotificationHandlers();
 
         // DO NOT set up message subscription or preload messages here
         // They will be set up after login and company selection in (app)/_layout.tsx

@@ -40,7 +40,7 @@ export default function AppLayout() {
 
     // Initialize message subscription
     console.log('Setting up message subscription with company:', company.id);
-    const unsubscribe = useMessageStore.getState().subscribeToMessages();
+    useMessageStore.getState().subscribeToMessages();
 
     // Also preload messages if we have a company
     useMessageStore
@@ -48,7 +48,10 @@ export default function AppLayout() {
       .fetchMessages()
       .catch((err) => console.error('Error preloading messages:', err));
 
-    return () => unsubscribe();
+    return () => {
+      // Use the new unsubscribeFromMessages method
+      useMessageStore.getState().unsubscribeFromMessages();
+    };
   }, [company?.id]);
 
   // Store the last clients route when navigating
