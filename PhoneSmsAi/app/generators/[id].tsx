@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { View, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, ScrollView, StyleSheet, ActivityIndicator, Pressable, TouchableOpacity, RefreshControl, FlatList, Alert } from 'react-native';
 import {
   Text,
   Card,
@@ -11,7 +11,6 @@ import {
   Checkbox,
   Searchbar,
   Menu,
-  SegmentedButtons,
   HelperText,
   List,
   IconButton,
@@ -22,6 +21,8 @@ import { useClients } from '../../contexts/ClientContext';
 import { generateAIResponse, MessageType } from '../../src/services/ai';
 import { PROMPT_TEMPLATES } from '../../src/services/ai/messageTypes';
 import { messageService } from '../../src/services/message.service';
+import { ThemedSegmentedButtons } from '../../src/components/ThemedSegmentedButtons';
+import { useCompanyStore } from '../../src/stores/CompanyStore';
 
 // New file for editing individual generator
 interface GeneratorInstance {
@@ -572,7 +573,7 @@ export default function GeneratorDetails() {
               <Text variant="titleMedium" style={styles.sectionTitle}>
                 Prompt Type
               </Text>
-              <SegmentedButtons
+              <ThemedSegmentedButtons
                 value={promptMode}
                 onValueChange={(value: string) =>
                   setPromptMode(value as PromptMode)

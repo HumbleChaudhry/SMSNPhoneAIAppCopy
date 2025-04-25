@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text, TextInput, Button, IconButton, Portal, Dialog, SegmentedButtons } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { supabase } from '../../../lib/supabase';
+import { ThemedSegmentedButtons } from '@/components/ThemedSegmentedButtons';
 
 interface DayHours {
   open: string;
@@ -12,6 +13,13 @@ interface DayHours {
 }
 
 interface WeekHours {
+  monday: DayHours;
+  tuesday: DayHours;
+  wednesday: DayHours;
+  thursday: DayHours;
+  friday: DayHours;
+  saturday: DayHours;
+  sunday: DayHours;
   [key: string]: DayHours;
 }
 
@@ -29,6 +37,7 @@ export default function BusinessHoursScreen() {
     saturday: { open: '10:00', close: '15:00', closed: false },
     sunday: { open: '10:00', close: '15:00', closed: true },
   });
+  const [selectedSegment, setSelectedSegment] = useState('standard');
 
   // Add the effect to reload when company changes
   useEffect(() => {
@@ -102,17 +111,21 @@ export default function BusinessHoursScreen() {
     }
   };
 
-  const updateHours = (day: string, field: keyof DayHours, value: string | boolean) => {
+  const updateHours = (day: keyof WeekHours, field: keyof DayHours, value: string | boolean) => {
     setHours(prev => ({
       ...prev,
       [day]: { ...prev[day], [field]: value }
     }));
   };
 
-  const renderDayHours = (day: string, label: string) => (
+  // Define the type for the keys of the 'hours' object
+  type DayKey = keyof typeof hours;
+
+  // Fix the linter errors by using the correct type
+  const renderDayHours = (day: DayKey, label: string) => (
     <View style={styles.dayContainer}>
       <Text variant="titleMedium" style={styles.dayLabel}>{label}</Text>
-      <SegmentedButtons
+      <ThemedSegmentedButtons
         value={hours[day].closed ? 'closed' : 'open'}
         onValueChange={(value) => updateHours(day, 'closed', value === 'closed')}
         buttons={[
@@ -155,6 +168,25 @@ export default function BusinessHoursScreen() {
       </View>
 
       <View style={styles.content}>
+        <View style={styles.headerContainer}>
+          <Text variant="titleMedium">View Business Hours</Text>
+        </View>
+        <View style={styles.segmentedButtonContainer}>
+          <ThemedSegmentedButtons
+            value={selectedSegment}
+            onValueChange={setSelectedSegment}
+            buttons={[
+              {
+                value: 'standard',
+                label: 'Standard',
+              },
+              {
+                value: 'custom',
+                label: 'Custom',
+              },
+            ]}
+          />
+        </View>
         {renderDayHours('monday', 'Monday')}
         {renderDayHours('tuesday', 'Tuesday')}
         {renderDayHours('wednesday', 'Wednesday')}
@@ -228,5 +260,11 @@ const styles = StyleSheet.create({
   saveButton: {
     marginTop: 24,
     backgroundColor: '#8f0b0b',
+  },
+  headerContainer: {
+    marginBottom: 24,
+  },
+  segmentedButtonContainer: {
+    marginBottom: 24,
   },
 }); 

@@ -937,7 +937,7 @@ export default function GeneratorsScreen() {
               <Text variant="bodySmall" style={styles.promptPreview}>
                 Prompt:{' '}
                 {generator.prompt
-                  ? generator.prompt.substring(0, 100) + '...'
+                  ? generator.prompt
                   : 'No prompt set'}
               </Text>
 
@@ -963,19 +963,20 @@ export default function GeneratorsScreen() {
                 >
                   {generator.generator_instances?.map((instance) => (
                     <Chip
-                      key={`${generator.id}-${instance.client.id}`}
-                      onPress={() =>
-                        router.push(
-                          `/clients/${instance.client.id}/generators/${generator.id}`
-                        )
-                      }
-                      onClose={() =>
-                        handleRemoveClient(generator.id, instance.client.id)
-                      }
-                      style={styles.clientChip}
-                    >
-                      {instance.client.name}
-                    </Chip>
+  key={`${generator.id}-${instance.client.id}`}
+  onPress={() =>
+    router.push(`/clients/${instance.client.id}/generators/${generator.id}`)
+  }
+  onClose={() => handleRemoveClient(generator.id, instance.client.id)}
+  style={styles.clientChip}          // ↖︎ background
+  textStyle={styles.clientChipText}  // ↖︎ label text
+  /** provide your own close icon so you control its colour */
+  closeIcon={({ size }) => (
+    <MaterialCommunityIcons name="close" size={size} color="#fff" />
+  )}
+>
+  {instance.client.name}
+</Chip>
                   ))}
 
                   <IconButton
@@ -1292,6 +1293,11 @@ const styles = StyleSheet.create({
   },
   clientChip: {
     marginRight: 8,
+    backgroundColor: 'rgba(143, 11, 11, 0.7)',
+    color: 'white',
+  },
+  clientChipText: {
+    color: '#fff',                // label text colour
   },
   addButton: {
     margin: 0,

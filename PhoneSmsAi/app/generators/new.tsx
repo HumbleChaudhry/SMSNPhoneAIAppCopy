@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, ScrollView, StyleSheet } from 'react-native';
 import {
   TextInput,
@@ -9,6 +9,7 @@ import {
   List,
   HelperText,
   IconButton,
+  Switch,
 } from 'react-native-paper';
 import { router } from 'expo-router';
 import { supabase } from '../../lib/supabase';
@@ -17,6 +18,8 @@ import {
   PROMPT_TEMPLATES,
 } from '../../src/services/ai/messageTypes';
 import { useCompany } from '../../contexts/CompanyContext';
+import { useCompanyStore } from '../../src/stores/CompanyStore';
+import { ThemedSegmentedButtons } from '../../src/components/ThemedSegmentedButtons';
 
 type PromptMode = 'predefined' | 'custom';
 type FrequencyUnit = 'daily' | 'weekly' | 'monthly' | 'yearly';
@@ -220,7 +223,7 @@ export default function NewGenerator() {
               Prompt Configuration
             </Text>
 
-            <SegmentedButtons
+            <ThemedSegmentedButtons
               value={promptMode}
               onValueChange={(value: string) =>
                 setPromptMode(value as PromptMode)
