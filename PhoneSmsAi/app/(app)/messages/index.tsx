@@ -537,19 +537,11 @@ export default function MessagesScreen() {
       newMessage.direction === 'inbound' ? toNumber : fromNumber;
     if (twilioNumber !== company.twilio_phone_number) return;
 
-    const phoneNumber =
-      newMessage.direction === 'inbound' ? fromNumber : toNumber;
+    // We don't automatically navigate to the chat anymore
+    // Just update the conversation data if needed
+    console.log('New message received, waiting for user to open chat');
 
-    // First, check if we have a client with this phone number
-    const client = clients.find((c) => c.phone === phoneNumber);
-
-    if (client) {
-      // We have a client, so navigate to the client's message screen
-      router.push(`/messages/${client.id}`);
-    } else {
-      // No client found, navigate using phone number instead
-      router.push(`/messages/${phoneNumber}`);
-    }
+    // The toast notification will be shown by the MessageStore subscription
   };
 
   const onRefresh = async () => {

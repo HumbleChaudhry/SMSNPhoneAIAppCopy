@@ -2,6 +2,14 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { supabase } from '../../lib/supabase-server';
 import twilio from 'twilio';
 
+// Add interface for company structure
+interface Company {
+  id: string;
+  name: string;
+  twilio_phone_number: string;
+  [key: string]: any; // For other properties that may exist
+}
+
 const client = twilio(
   process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE,
   process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE
@@ -90,10 +98,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (clientError) throw clientError;
 
-    // Log Twilio credentials
-    console.log('Twilio setup:', { 
-      accountSid: process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE?.slice(-4),
+    // Log Twilio credentials with more details
+    console.log('Twilio Setup:', {
+      accountSID: process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE?.slice(-4),
       authToken: process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE?.slice(-4),
+      sidDefined: !!process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE,
+      authTokenDefined: !!process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE,
+      sidLength: process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE?.length,
+      authTokenLength: process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE?.length
     });
 
     // First fetch the company's Twilio number
@@ -101,19 +113,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .rpc('find_company_by_id', { company_id_param: clientData.company_id })
       .single();
 
-    if (companyError || !company || !company.twilio_phone_number) {
+    if (companyError || !company || !(company as Company).twilio_phone_number) {
       return res.status(400).json({ 
         error: 'Company not found or no phone number assigned' 
       });
     }
 
-    // Use the company's Twilio number from the database
-    const twilioClient = twilio(process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE, process.env.TWILIO_AUTH_TOKEN);
-    await twilioClient.messages.create({
-      to: clientData.phone,
-      from: company.twilio_phone_number,
-      body: body
-    });
+    console.log(`[sendTwilioMsg] Company has phone number: ${(company as Company).twilio_phone_number}`);
+    console.log(`[sendTwilioMsg] Sending Twilio message from ${(company as Company).twilio_phone_number} to ${clientData.phone}`);
+
+    try {
+      // Use the company's Twilio number from the database
+      const twilioClient = twilio(
+        process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE, 
+        process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE
+      );
+      
+      const twilioMessage = await twilioClient.messages.create({
+        from: (company as Company).twilio_phone_number,
+        to: clientData.phone,
+        body: body
+      });
+      
+      console.log('Twilio message sent successfully', {
+        sid: twilioMessage.sid,
+        status: twilioMessage.status
+      });
+    } catch (twilioError: any) {
+      console.error('Twilio Error:', twilioError);
+      return res.status(500).json({ error: 'Failed to send message via Twilio', details: twilioError.message });
+    }
 
     // Create message in Supabase with all required fields
     const { data: message, error: messageError } = await supabase
@@ -124,7 +153,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         company_id: clientData.company_id,
         direction: 'outbound',
         status: 'pending',
-        from_number: company.twilio_phone_number,
+        from_number: (company as Company).twilio_phone_number,
         to_number: clientData.phone,
         created_at: new Date().toISOString(),
         metadata: {

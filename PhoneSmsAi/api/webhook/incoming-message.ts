@@ -374,7 +374,7 @@ async function generateAIResponseForMessage(
       // Create Twilio client
       const twilioClient = twilio(
         process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE!,
-        process.env.TWILIO_AUTH_TOKEN!
+        process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE!
       );
       
       // Send the message
@@ -462,7 +462,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log('Validating Twilio request:', { twilioSignature, url });
 
     const isValid = twilio.validateRequest(
-        process.env.TWILIO_AUTH_TOKEN!,
+        process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE!,
       twilioSignature,
       url,
         { ...parsedBody }
@@ -809,8 +809,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Send the AI response
       console.log('Sending AI response...');
       const twilioClient = twilio(
-        process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE,
-        process.env.TWILIO_AUTH_TOKEN
+        process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE!,
+        process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE!
       );
 
       try {

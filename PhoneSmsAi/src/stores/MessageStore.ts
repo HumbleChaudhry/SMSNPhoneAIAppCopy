@@ -2,11 +2,14 @@ import { create } from 'zustand';
 import { supabase } from '../../lib/supabase';
 import { messageService } from '../services/message.service';
 import { useToastStore } from '../components/Toast';
-import { Platform, Vibration } from 'react-native';
+import { Platform, Vibration, AppState } from 'react-native';
 import { useClientStore } from './ClientStore';
 import { useCompanyStore } from './CompanyStore';
 import { PostgrestError } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
+import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useRouter } from 'expo-router';
 
 export interface Message {
   id: string;
@@ -27,16 +30,24 @@ export interface Message {
   retry_count?: number;
 }
 
+// Define subscription type for better type safety
+interface MessageSubscription {
+  channel: any; // Supabase channel
+  responseListener?: any; // Notification response listener
+}
+
 interface MessageState {
   messages: Message[];
   loading: boolean;
   error: string | null;
+  messageSubscription: MessageSubscription | null;
 }
 
 interface MessageActions {
   fetchMessages: (limit?: number, offset?: number, clientId?: string) => Promise<boolean>;
   sendMessage: (content: string, clientId: string) => Promise<void>;
-  subscribeToMessages: () => () => void;
+  subscribeToMessages: () => void;
+  unsubscribeFromMessages: () => void;
   retryMessage: (messageId: string) => Promise<void>;
   updateMessageStatus: (messageId: string, status: Message['status']) => Promise<void>;
   reassignMessages: (oldClientId: string, newClientId: string) => Promise<void>;
@@ -46,10 +57,23 @@ interface MessageActions {
 
 type MessageStore = MessageState & MessageActions;
 
+// Constants for notification settings
+const MESSAGE_NOTIFICATIONS_KEY = 'message_notifications';
+
+// Configure notifications handler
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: true,
+    shouldSetBadge: true,
+  }),
+});
+
 export const useMessageStore = create<MessageStore>((set, get) => ({
   messages: [],
   loading: false,
   error: null,
+  messageSubscription: null,
 
   clearMessages: () => {
     set({ messages: [], loading: false, error: null });
@@ -185,18 +209,29 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
 
   subscribeToMessages: () => {
     console.log('Setting up message subscription');
-    
-    // Log the current state to ensure store is working
-    console.log('Current message count:', get().messages.length);
-    
+
+    // Register notification response handler for tapping on notifications
+    const responseListener = Notifications.addNotificationResponseReceivedListener(response => {
+      const data = response.notification.request.content.data;
+      console.log('Notification tapped, data:', data);
+      
+      // Navigate to the chat screen using the client ID or phone number
+      if (data.clientId) {
+        // Use Linking to navigate to the correct screen
+        Linking.openURL(`${Linking.createURL('/messages/')}${data.clientId}`);
+      } else if (data.phoneNumber) {
+        Linking.openURL(`${Linking.createURL('/messages/')}${data.phoneNumber}`);
+      }
+    });
+
     const channel = supabase
-      .channel('message-updates')
+      .channel('messages-channel')
       .on(
         'postgres_changes',
         {
-          event: '*', // Listen for all events (INSERT, UPDATE, DELETE)
+          event: '*',
           schema: 'public',
-          table: 'messages'
+          table: 'messages',
         },
         async (payload) => {
           console.log('Received real-time message update:', payload);
@@ -205,18 +240,32 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           if (payload.eventType === 'INSERT') {
             console.log('New message received:', payload.new);
             
+            // Ensure payload.new is properly typed as a Message
+            const newMessage = payload.new as Message;
+            
             // Add inbound message to store
             set(state => ({
-              messages: [payload.new, ...state.messages]
+              ...state,
+              messages: [newMessage, ...state.messages]
             }));
             
             // Only show notification and vibrate for inbound messages
-            if (payload.new.direction === 'inbound') {
+            if (newMessage.direction === 'inbound') {
               console.log('Processing inbound message notification');
               
-              // Vibrate device - DISABLED
-              /* 
-              if (Platform.OS !== 'web') {
+              // Check if message notifications are enabled
+              let messageNotificationsEnabled = true;
+              try {
+                const savedValue = await AsyncStorage.getItem(MESSAGE_NOTIFICATIONS_KEY);
+                if (savedValue !== null) {
+                  messageNotificationsEnabled = savedValue === 'true';
+                }
+              } catch (error) {
+                console.error('Error loading notification preferences:', error);
+              }
+              
+              // Vibrate device if the app is in foreground
+              if (AppState.currentState === 'active' && Platform.OS !== 'web') {
                 try {
                   Vibration.vibrate([0, 200, 100, 200]);
                   console.log('Device vibration triggered');
@@ -224,37 +273,69 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
                   console.error('Vibration error:', err);
                 }
               }
-              */
-              
-              // Toast notification - DISABLED
-              /*
-              try {
-                useToastStore.getState().showToast(
-                  `New message: ${payload.new.body.substring(0, 30)}${payload.new.body.length > 30 ? '...' : ''}`,
-                  'info'
-                );
-                console.log('Toast notification shown');
-              } catch (err) {
-                console.error('Toast error:', err);
+                
+              // Only proceed if message notifications are enabled
+              if (messageNotificationsEnabled) {
+                try {
+                  // Find client to get the name
+                  const allClients = useClientStore.getState().clients;
+                  const phoneNumber = newMessage.from_number;
+                  const client = allClients.find(c => c.phone === phoneNumber);
+                  
+                  // Show toast notification instead of navigating directly
+                  const toastStore = useToastStore.getState();
+                  if (toastStore && typeof toastStore.show === 'function') {
+                    const clientName = client?.name || phoneNumber || 'Unknown';
+                    const messagePreview = newMessage.body.substring(0, 60) + (newMessage.body.length > 60 ? '...' : '');
+                    
+                    toastStore.show({
+                      type: 'info',
+                      message: `New message from ${clientName}`,
+                      description: messagePreview,
+                      duration: 5000,
+                      action: {
+                        label: 'View',
+                        onPress: () => {
+                          // Create a URL for Linking to use instead of router
+                          const path = client 
+                            ? `/messages/${client.id}`
+                            : `/messages/${phoneNumber}`;
+                          Linking.openURL(Linking.createURL(path));
+                        }
+                      }
+                    });
+                  }
+                  
+                  // Schedule a notification
+                  await Notifications.scheduleNotificationAsync({
+                    content: {
+                      title: client?.name || 'New Message',
+                      body: newMessage.body.substring(0, 100) + (newMessage.body.length > 100 ? '...' : ''),
+                      data: client 
+                        ? { clientId: client.id } 
+                        : { phoneNumber: phoneNumber },
+                    },
+                    trigger: null, // Send immediately
+                  });
+                  console.log('System notification sent for new message');
+                } catch (err) {
+                  console.error('Notification error:', err);
+                }
               }
-              */
-              
-              // Just log instead of showing toast or vibrating
-              console.log('New message received - toast notifications disabled');
-              
+                
               // Update client with unread status
               try {
                 const clientStore = useClientStore.getState();
                 console.log('ClientStore accessed:', clientStore.clients.length);
                 
-                const client = clientStore.clients.find(c => c.id === payload.new.client_id);
+                const client = clientStore.clients.find(c => c.id === newMessage.client_id);
                 console.log('Client found:', client?.id, client?.name);
                 
                 if (client) {
                   console.log('Updating client with unread message');
                   clientStore.updateClient({
                     ...client,
-                    last_message: payload.new.body,
+                    last_message: newMessage.body,
                     unread_count: (client.unread_count || 0) + 1,
                     has_unread: true
                   });
@@ -268,13 +349,27 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         }
       )
       .subscribe((status) => {
-        console.log('Subscription status:', status);
+        console.log('Supabase real-time subscription status:', status);
       });
-    
-    return () => {
+
+    // Store the channel and response listener for cleanup
+    set({ messageSubscription: { channel, responseListener } });
+  },
+
+  unsubscribeFromMessages: () => {
+    const { messageSubscription } = get();
+    if (messageSubscription) {
       console.log('Cleaning up message subscription');
-      channel.unsubscribe();
-    };
+      messageSubscription.channel.unsubscribe();
+      
+      // Remove the notification response listener
+      if (messageSubscription.responseListener) {
+        // The proper way to remove an Expo notification subscription
+        messageSubscription.responseListener.remove();
+      }
+      
+      set({ messageSubscription: null });
+    }
   },
 
   sendMessage: async (content: string, clientId: string) => {
