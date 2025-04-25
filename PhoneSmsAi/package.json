@@ -6,7 +6,9 @@
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "create-assets": "node create-assets.js",
+    "create-placeholders": "node create-placeholders.js"
   },
   "dependencies": {
     "@babel/runtime": "^7.26.7",
@@ -63,6 +65,7 @@
     "react-native-screens": "~4.4.0",
     "react-native-url-polyfill": "^2.0.0",
     "react-native-vector-icons": "^10.2.0",
+    "react-native-view-shot": "^3.8.0",
     "react-native-web": "~0.19.6",
     "react-native-zoomable-view": "^0.3.1",
     "stripe": "^13.9.0",
