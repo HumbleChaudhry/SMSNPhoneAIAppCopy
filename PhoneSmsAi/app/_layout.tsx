@@ -81,6 +81,23 @@ export default function RootLayout() {
         // Pre-load fonts and other assets
         await preloadFonts();
 
+        // Set up notification categories for reply support
+        if (Platform.OS === 'ios') {
+          await Notifications.setNotificationCategoryAsync('message', [
+            {
+              identifier: 'reply',
+              buttonTitle: 'Reply',
+              options: {
+                opensAppToForeground: false,
+              },
+              textInput: {
+                submitButtonTitle: 'Send',
+                placeholder: 'Reply...'
+              }
+            }
+          ]);
+        }
+
         // Set up background notification handlers
         setupBackgroundNotificationHandlers();
 

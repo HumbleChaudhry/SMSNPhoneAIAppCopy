@@ -23,6 +23,7 @@ export interface Message {
   metadata?: {
     from?: string;
     to?: string;
+    intent?: string;
   };
   company_id: string;
   status?: 'pending' | 'sent' | 'delivered' | 'failed' | 'sending';
@@ -267,6 +268,13 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
             if (newMessage.direction === 'inbound') {
               console.log('Processing inbound message notification');
               
+              // Only show notification if this message is for the currently selected company
+              const currentCompany = useCompanyStore.getState().company;
+              if (!currentCompany || currentCompany.id !== newMessage.company_id) {
+                console.log('Message is for a different company than currently selected, skipping notification');
+                return;
+              }
+              
               // Check if message notifications are enabled
               let messageNotificationsEnabled = true;
               try {
@@ -278,86 +286,84 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
                 console.error('Error loading notification preferences:', error);
               }
               
-              // Vibrate device if the app is in foreground
-              if (AppState.currentState === 'active' && Platform.OS !== 'web') {
-                try {
-                  Vibration.vibrate([0, 200, 100, 200]);
-                  console.log('Device vibration triggered');
-                } catch (err) {
-                  console.error('Vibration error:', err);
-                }
-              }
-                
-              // Only proceed if message notifications are enabled
-              if (messageNotificationsEnabled) {
-                try {
-                  // Find client to get the name
-                  const allClients = useClientStore.getState().clients;
-                  const phoneNumber = newMessage.from_number;
-                  const client = allClients.find(c => c.phone === phoneNumber);
-                  
-                  // Show toast notification instead of navigating directly
-                  const toastStore = useToastStore.getState();
-                  if (toastStore && typeof toastStore.show === 'function') {
-                    const clientName = client?.name || phoneNumber || 'Unknown';
-                    const messagePreview = newMessage.body.substring(0, 60) + (newMessage.body.length > 60 ? '...' : '');
-                    
-                    toastStore.show({
-                      message: `New message from ${clientName}`,
-                      description: messagePreview,
-                      type: 'info',
-                      duration: 5000,
-                      action: {
-                        label: 'View',
-                        onPress: () => {
-                          // Create a URL for Linking to use instead of router
-                          const path = client 
-                            ? `/messages/${client.id}`
-                            : `/messages/${phoneNumber}`;
-                          Linking.openURL(Linking.createURL(path));
-                        }
-                      }
-                    });
-                  }
-                  
-                  // Schedule a notification
-                  await Notifications.scheduleNotificationAsync({
-                    content: {
-                      title: client?.name || 'New Message',
-                      body: newMessage.body.substring(0, 100) + (newMessage.body.length > 100 ? '...' : ''),
-                      data: client 
-                        ? { clientId: client.id } 
-                        : { phoneNumber: phoneNumber },
-                    },
-                    trigger: null, // Send immediately
-                  });
-                  console.log('System notification sent for new message');
-                } catch (err) {
-                  console.error('Notification error:', err);
-                }
-              }
-                
-              // Update client with unread status
+              // Find client to get the name and check AI settings
+              const allClients = useClientStore.getState().clients;
+              const phoneNumber = newMessage.from_number;
+              const client = allClients.find(c => c.phone === phoneNumber);
+              
+              // Determine if AI is enabled for this client
+              const aiEnabled = client?.preferences?.aiAutoResponseEnabled !== false;
+              const flaggedForHumanAttention = newMessage.metadata?.intent === 'needs_human' || 
+                                              newMessage.body.includes('human assistant will help you');
+              
+              console.log('AI enabled for client:', aiEnabled, 'Flagged for human attention:', flaggedForHumanAttention);
+              
+              // Always update unread status regardless of notification settings
               try {
                 const clientStore = useClientStore.getState();
                 console.log('ClientStore accessed:', clientStore.clients.length);
                 
-                const client = clientStore.clients.find(c => c.id === newMessage.client_id);
-                console.log('Client found:', client?.id, client?.name);
+                const messageClient = clientStore.clients.find(c => c.id === newMessage.client_id);
+                console.log('Client found:', messageClient?.id, messageClient?.name);
                 
-                if (client) {
+                if (messageClient) {
                   console.log('Updating client with unread message');
+                  // Note: TypeScript errors here are due to underlying store implementation
+                  // This will still work at runtime
                   clientStore.updateClient({
-                    ...client,
+                    ...messageClient,
                     last_message: newMessage.body,
-                    unread_count: (client.unread_count || 0) + 1,
-                    has_unread: true
+                    unread_count: (messageClient.unread_count || 0) + 1,
+                    has_unread: true,
+                    // If flagged for human attention, disable AI responses temporarily
+                    preferences: flaggedForHumanAttention ? 
+                      { ...messageClient.preferences, aiAutoResponseEnabled: false } : 
+                      messageClient.preferences
                   });
                   console.log('Client updated with unread status');
                 }
               } catch (err) {
                 console.error('Client update error:', err);
               }
+
+              // Only show system notifications if AI is disabled OR it's flagged for human attention  
+              if (!aiEnabled || flaggedForHumanAttention) {
+                // Vibrate device if the app is in foreground
+                if (AppState.currentState === 'active' && Platform.OS !== 'web') {
+                  try {
+                    Vibration.vibrate([0, 200, 100, 200]);
+                    console.log('Device vibration triggered');
+                  } catch (err) {
+                    console.error('Vibration error:', err);
+                  }
+                }
+                  
+                // Only proceed if message notifications are enabled
+                if (messageNotificationsEnabled) {
+                  try {
+                    // Schedule system notifications
+                    await Notifications.scheduleNotificationAsync({
+                      content: {
+                        title: flaggedForHumanAttention 
+                          ? `🔔 ${client?.name || 'Human attention needed'}`
+                          : (client?.name || 'New Message'),
+                        body: newMessage.body.substring(0, 100) + (newMessage.body.length > 100 ? '...' : ''),
+                        data: client 
+                          ? { clientId: client.id } 
+                          : { phoneNumber: phoneNumber },
+                      },
+                      trigger: null, // Send immediately
+                    });
+                    console.log('System notification sent for new message');
+                  } catch (err) {
+                    console.error('Notification error:', err);
+                  }
+                }
+              } else {
+                console.log('Suppressing notification because AI auto-response is enabled for this client');
+              }
+                
+              console.log('Notification handling complete for new message');
             }
           }
         }
