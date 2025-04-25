@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useMeetingsStore } from './MeetingsStore';
 import { addMonths } from 'date-fns';
 import { safeCreateCompany, ensureCompanyMembership } from '../services/company.service';
+import { useToastStore } from '../components/Toast';
 
 interface CompanyMetrics {
   clientCount: number;
@@ -198,19 +199,32 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
         throw new Error('Failed to create company');
       }
       
-      // Refresh companies list
-      await get().fetchCompanies();
+      // Get current state
+      const { companies } = get();
       
-      set({ loading: false });
-      return company;
-    } catch (error) {
-      console.error('Company creation error:', error);
-      const errorMessage = error instanceof Error ? error.message : 'Failed to create company';
+      // Add the new company to the list
+      const updatedCompanies = [...companies, company];
       set({ 
-        error: errorMessage,
+        companies: updatedCompanies, 
+        loading: false, 
+        lastUpdated: Date.now() 
+      });
+      
+      // Show success toast notification
+      useToastStore.getState().showToast(`${company.name} created successfully!`, 'success');
+      
+      return company;
+    } catch (error: unknown) {
+      console.error('Error creating company:', error);
+      set({ 
+        error: error instanceof Error ? error.message : 'Unknown error creating company', 
         loading: false 
       });
-      throw error;
+      
+      // Show error toast
+      useToastStore.getState().showToast('Failed to create company', 'error');
+      
+      return null;
     }
   },
 

@@ -30,6 +30,7 @@ import type { CountryItem } from 'react-native-country-codes-picker/types/Types'
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { supabase } from '../../lib/supabase';
 import axios from 'axios';
+import { useToastStore } from '../../src/components/Toast';
 
 const { width } = Dimensions.get('window');
 
@@ -282,8 +283,8 @@ export default function OnboardingFlow({
   const fetchAddressSuggestions = async (input: string) => {
     if (!input || input.length < 3) {
       setAddressSuggestions([]);
-      return;
-    }
+        return;
+      }
 
     setLoadingSuggestions(true);
     try {
@@ -291,7 +292,7 @@ export default function OnboardingFlow({
       const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
       if (!googleMapsApiKey) {
         console.error('No Google Maps API key found');
-        return;
+          return;
       }
 
       const response = await axios.get(
@@ -341,8 +342,8 @@ export default function OnboardingFlow({
       const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
       if (!googleMapsApiKey) {
         console.error('No Google Maps API key found');
-        return;
-      }
+          return;
+        }
       
       // Use Geocoding API to get details about the address
       const response = await axios.get(
@@ -424,11 +425,11 @@ export default function OnboardingFlow({
           // Ensure we have a company ID
           let companyId = formData.companyId;
           if (!companyId) {
-            // Create the company first
-            const companyData = {
-              name: formData.name,
-              phone: formData.phone || undefined,
-              address: formData.address || undefined,
+          // Create the company first
+          const companyData = {
+            name: formData.name,
+            phone: formData.phone || undefined,
+            address: formData.address || undefined,
               city: formData.city || undefined,
               region: formData.region || undefined,
               country: formData.country || undefined,
@@ -447,49 +448,67 @@ export default function OnboardingFlow({
           }
 
           // Purchase the specific Twilio number
-          const {
-            success,
-            phoneNumber,
-            error: twilioError,
-          } = await purchaseTwilioNumber(
+              const {
+                success,
+                phoneNumber,
+                error: twilioError,
+              } = await purchaseTwilioNumber(
             companyId,
             undefined,  // no area code, using specific number
             formData.countryCode || '1',
             formData.specificNumber
-          );
+              );
 
-          if (success && phoneNumber) {
-            setTwilioStatus({
-              loading: false,
-              phoneNumber,
-            });
+              if (success && phoneNumber) {
+                setTwilioStatus({
+                  loading: false,
+                  phoneNumber,
+                });
 
-            // Add the purchased number to the form data
-            setFormData((prev) => ({
-              ...prev,
-              twilioPhoneNumber: phoneNumber,
+                // Add the purchased number to the form data
+                setFormData((prev) => ({
+                  ...prev,
+                  twilioPhoneNumber: phoneNumber,
             }));
 
-            // Complete the onboarding
-            setTimeout(() => {
-              onComplete({
-                ...formData,
-                twilioPhoneNumber: phoneNumber,
-              });
-            }, 1000);
-          } else {
-            setTwilioStatus({
-              loading: false,
-              error: twilioError || 'Failed to purchase phone number',
-            });
+            // Explicitly update the company record with the Twilio phone number
+            try {
+              const { error: updateError } = await supabase
+                .from('companies')
+                .update({ twilio_phone_number: phoneNumber })
+                .eq('id', companyId);
+                
+              if (updateError) {
+                console.error('Error updating company with phone number:', updateError);
+              } else {
+                console.log('Company updated with Twilio phone number:', phoneNumber);
+              }
+            } catch (updateErr) {
+              console.error('Failed to update company with Twilio number:', updateErr);
+            }
 
-            // Still return the company data
-            onComplete({
-              ...formData,
+                // Complete the onboarding
+                setTimeout(() => {
+              // Show success toast
+              useToastStore.getState().showToast(`Phone number ${phoneNumber} assigned successfully!`, 'success');
+                  onComplete({
+                    ...formData,
+                    twilioPhoneNumber: phoneNumber,
+                  });
+                }, 1000);
+              } else {
+                setTwilioStatus({
+                  loading: false,
+                  error: twilioError || 'Failed to purchase phone number',
+                });
+
+                // Still return the company data
+                onComplete({
+                  ...formData,
               companyId,
-            });
-          }
-        } else {
+                });
+              }
+            } else {
           // No specific number provided or already have a number, just complete
           onComplete(formData);
         }
@@ -655,11 +674,11 @@ export default function OnboardingFlow({
 
           {currentStepData.inputType === 'address' && (
             <View style={styles.addressInputContainer}>
-              <TextInput
-                ref={inputRef}
-                style={styles.input}
-                mode="outlined"
-                placeholder={currentStepData.inputPlaceholder}
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              mode="outlined"
+              placeholder={currentStepData.inputPlaceholder}
                 value={addressInputValue}
                 onChangeText={handleAddressInputChange}
                 onFocus={() => {
@@ -667,10 +686,10 @@ export default function OnboardingFlow({
                     setShowSuggestions(true);
                   }
                 }}
-                multiline
-                numberOfLines={3}
-                error={!!error}
-              />
+              multiline
+              numberOfLines={3}
+              error={!!error}
+            />
               
               {loadingSuggestions && (
                 <ActivityIndicator style={styles.suggestionLoader} size="small" color="#8f0b0b" />
@@ -837,9 +856,9 @@ export default function OnboardingFlow({
                         </View>
                         
                         {formData[currentStepData.inputKey] === number.phoneNumber && (
-                          <MaterialCommunityIcons
-                            name="check-circle"
-                            size={24}
+              <MaterialCommunityIcons
+                name="check-circle"
+                size={24}
                             color="#8f0b0b"
                           />
                         )}
