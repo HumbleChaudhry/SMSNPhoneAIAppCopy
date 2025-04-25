@@ -553,8 +553,8 @@ export default function MessagesScreen() {
   const renderItem = ({ item }: { item: any }) => {
     const hasUnread = item.unreadCount > 0;
     const isUnknownClient = !item.client;
-    // Default AI to enabled unless explicitly set to false
-    const aiEnabled = item.aiEnabled !== false;
+    // Only show AI badge if AI is explicitly enabled
+    const aiEnabled = item.client?.preferences?.aiAutoResponseEnabled === true;
 
     return (
       <TouchableOpacity
