@@ -48,7 +48,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     
     // Fall back to default if still no from number
     if (!fromNumber) {
-      fromNumber = process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER;
+      // Try to find any active company with a valid Twilio number
+      try {
+        const { data: activeCompany } = await supabase
+          .from('companies')
+          .select('twilio_phone_number')
+          .eq('status', 'active')
+          .not('twilio_phone_number', 'is', null)
+          .limit(1)
+          .single();
+          
+        if (activeCompany?.twilio_phone_number) {
+          fromNumber = activeCompany.twilio_phone_number;
+          console.log(`Using number from active company: ${fromNumber}`);
+        } else {
+          throw new Error('No company with a valid Twilio number found');
+        }
+      } catch (error) {
+        console.error('Unable to find a valid Twilio number:', error);
+        return res.status(400).json({
+          error: 'No Twilio phone number available to send message',
+          details: 'Please assign a Twilio number to your company first'
+        });
+      }
     }
 
     // Initialize the Twilio client

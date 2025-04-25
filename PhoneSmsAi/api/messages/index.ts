@@ -94,7 +94,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log('Twilio setup:', { 
       accountSid: process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID?.slice(-4),
       authToken: process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN?.slice(-4),
-      phone: process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER
     });
 
     // First fetch the company's Twilio number

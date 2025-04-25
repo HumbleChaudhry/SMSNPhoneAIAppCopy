@@ -134,24 +134,22 @@ const findCompanyByPhone = async (twilioNumber: string): Promise<any> => {
       return company;
     }
     
-    // If no company is found, use the default handling - falling back to environment variable
-    if (twilioNumber === process.env.EXPO_PUBLIC_TWILIO_PHONE_NUMBER) {
-      // If this is the default number, get any active company
-      console.log('Using default Twilio number, getting first active company');
-      
-      const { data: activeCompanies } = await supabase
-        .from('companies')
-        .select('id, name')
-        .eq('status', 'active')
-        .limit(1);
-      
-      if (activeCompanies && activeCompanies.length > 0) {
-        console.log('Found active company:', activeCompanies[0].name);
-        return activeCompanies[0];
-      }
+    // If no company is found, try to find any active company
+    console.log('No company found for this Twilio number, attempting to find any active company');
+    
+    const { data: activeCompanies } = await supabase
+      .from('companies')
+      .select('id, name, twilio_phone_number')
+      .eq('status', 'active')
+      .not('twilio_phone_number', 'is', null)
+      .limit(1);
+    
+    if (activeCompanies && activeCompanies.length > 0) {
+      console.log('Found active company with phone number:', activeCompanies[0].name);
+      return activeCompanies[0];
     }
     
-    console.log('No company found for Twilio number:', twilioNumber);
+    console.log('No company found with a valid Twilio number');
     return null;
   } catch (err) {
     console.error('Error finding company by phone:', err);
