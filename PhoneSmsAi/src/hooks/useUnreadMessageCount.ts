@@ -1,45 +1,59 @@
 import { useEffect, useState, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useCompanyStore } from '../stores/CompanyStore';
-import { useClientStore } from '../stores/ClientStore';
+import { useMessageStore } from '../stores/MessageStore';
 
 export function useUnreadMessageCount() {
   const [unreadCount, setUnreadCount] = useState(0);
   const { company } = useCompanyStore();
-  const { clients, fetchClients } = useClientStore();
+  const { messages } = useMessageStore();
   const isRefreshing = useRef(false);
   
-  // Use a dedicated function to calculate the count from client data
+  // Calculate the count from messages' read_at field
   const calculateUnreadCount = () => {
-    const clientsWithUnread = clients.filter(client => 
-      (client.unread_count || 0) > 0
-    );
+    if (!company || !messages.length) return 0;
     
-    return clientsWithUnread.length;
+    // Count unique phone numbers that have unread messages
+    const phoneNumbersWithUnread = new Set();
+    
+    messages.forEach(msg => {
+      // Only count inbound messages without read_at for this company
+      if (msg.direction === 'inbound' && 
+          !msg.read_at && 
+          msg.company_id === company.id && 
+          msg.from_number) {
+        phoneNumbersWithUnread.add(msg.from_number);
+      }
+    });
+    
+    return phoneNumbersWithUnread.size;
   };
   
-  // Set initial count based on loaded clients
+  // Update count based on loaded messages
   useEffect(() => {
-    // Only update if the count actually changed
-    const newCount = calculateUnreadCount();
-    if (unreadCount !== newCount) {
-      setUnreadCount(newCount);
+    // Only update if there are messages to analyze
+    if (messages.length > 0) {
+      const newCount = calculateUnreadCount();
+      if (unreadCount !== newCount) {
+        setUnreadCount(newCount);
+        console.log(`[useUnreadMessageCount] Updated unread count to ${newCount}`);
+      }
     }
-  }, [clients]);
+  }, [messages, company?.id]);
   
-  // Set up realtime tracking of changes
+  // Set up realtime tracking of message changes
   useEffect(() => {
     if (!company?.id) return;
     
-    console.log('Setting up unread count realtime tracking');
+    console.log('[useUnreadMessageCount] Setting up message realtime tracking');
     
-    // Track client updates for unread count changes
-    const clientsSubscription = supabase
-      .channel('clients-unread-changes')
+    // Track message updates for reading status changes
+    const messagesSubscription = supabase
+      .channel('messages-unread-changes')
       .on('postgres_changes', {
         event: '*',
         schema: 'public',
-        table: 'clients',
+        table: 'messages',
         filter: `company_id=eq.${company.id}`,
       }, () => {
         // Skip if already refreshing
@@ -48,33 +62,9 @@ export function useUnreadMessageCount() {
         // Set refreshing flag
         isRefreshing.current = true;
         
-        // Fetch latest client data when any client changes
-        fetchClients()
-          .catch(err => console.error('Error fetching clients for unread count:', err))
-          .finally(() => {
-            isRefreshing.current = false;
-          });
-      })
-      .subscribe();
-      
-    // Also track message reads to ensure counts are updated
-    const messagesSubscription = supabase
-      .channel('messages-read-changes')
-      .on('postgres_changes', {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'messages',
-        filter: `company_id=eq.${company.id} AND direction=eq.inbound`,
-      }, () => {
-        // Skip if already refreshing
-        if (isRefreshing.current) return;
-        
-        // Set refreshing flag
-        isRefreshing.current = true;
-        
-        // Fetch latest client data when messages are marked as read
-        fetchClients()
-          .catch(err => console.error('Error fetching clients after message update:', err))
+        // Fetch latest message data
+        useMessageStore.getState().fetchMessages()
+          .catch(err => console.error('[useUnreadMessageCount] Error fetching messages:', err))
           .finally(() => {
             isRefreshing.current = false;
           });
@@ -82,7 +72,6 @@ export function useUnreadMessageCount() {
       .subscribe();
       
     return () => {
-      clientsSubscription.unsubscribe();
       messagesSubscription.unsubscribe();
     };
   }, [company?.id]);

@@ -45,6 +45,7 @@ interface ClientStore {
   mergeClients: (primaryId: string, duplicateId: string) => Promise<void>;
   clearClients: () => void;
   markConversationAsRead: (clientId: string) => Promise<void>;
+  directUpdateClient: (clientData: Client) => void;
 }
 
 export const useClientStore = create<ClientStore>((set, get) => ({
@@ -145,6 +146,35 @@ export const useClientStore = create<ClientStore>((set, get) => ({
         error: error instanceof Error ? error.message : 'Failed to update client',
         loading: false,
       });
+    }
+  },
+
+  // Add direct update client method (for MessageStore)
+  directUpdateClient: (clientData: Client) => {
+    try {
+      // Update in local state first
+      set(state => ({
+        clients: state.clients.map(c => 
+          c.id === clientData.id ? clientData : c
+        )
+      }));
+      
+      // Then update in database asynchronously
+      supabase
+        .from('clients')
+        .update(clientData)
+        .eq('id', clientData.id)
+        .then(({ error }) => {
+          if (error) {
+            console.error('Error updating client in database:', error);
+            // Refresh to ensure state is consistent
+            get().fetchClients();
+          }
+        });
+    } catch (error) {
+      console.error('Error in direct client update:', error);
+      // Refresh to ensure state is consistent
+      get().fetchClients();
     }
   },
 

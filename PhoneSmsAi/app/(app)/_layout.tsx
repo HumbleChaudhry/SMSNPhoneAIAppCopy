@@ -5,11 +5,10 @@ import React, {
   useMemo,
   useCallback,
 } from 'react';
-import { Tabs } from 'expo-router';
+import { Tabs, usePathname, router, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons, Ionicons } from '@expo/vector-icons';
 import { CompanyHeader } from '../../src/components/CompanyHeader';
 import { useMessageStore } from '../../src/stores/MessageStore';
-import { usePathname, router } from 'expo-router';
 import {
   View,
   StyleSheet,
@@ -32,6 +31,7 @@ export default function AppLayout() {
   const { companyLoading, company } = useCompanyStore();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const { clients } = useClientStore();
+  const { messages } = useMessageStore();
   const unreadCount = useUnreadMessageCount();
 
   // Initialize message subscription only when we have a valid company
@@ -78,12 +78,37 @@ export default function AppLayout() {
     }
   }, [companyLoading, fadeAnim]);
 
-  // Calculate unread chats count - clients with at least one unread message
+  // Calculate unread chats count based on unread messages now
   const unreadChatsCount = useMemo(
-    () =>
-      clients.filter((client) => client.unread_count && client.unread_count > 0)
-        .length,
-    [clients]
+    () => {
+      // Skip if no company or messages
+      if (!company || !messages.length) return 0;
+      
+      // Count unique phone numbers that have unread messages
+      const phoneNumbersWithUnread = new Set();
+      
+      messages.forEach(msg => {
+        // Only count inbound messages without read_at for this company
+        if (msg.direction === 'inbound' && 
+            !msg.read_at && 
+            msg.company_id === company.id && 
+            msg.from_number) {
+          phoneNumbersWithUnread.add(msg.from_number);
+        }
+      });
+      
+      const count = phoneNumbersWithUnread.size;
+      
+      // DEBUG: Log unread chat count details
+      console.log('UNREAD CHATS COUNT (from messages):', count);
+      if (count > 0) {
+        console.log('Phone numbers with unread messages:', 
+          Array.from(phoneNumbersWithUnread)
+        );
+      }
+      return count;
+    },
+    [messages, company?.id]
   );
 
   const handleTabPress = (route: string) => {
@@ -105,6 +130,18 @@ export default function AppLayout() {
       }
     }
   };
+
+  // Add focus effect to refresh messages when messages tab is focused
+  useFocusEffect(
+    useCallback(() => {
+      // Only run when messages tab is active
+      if (pathname.startsWith('/messages')) {
+        console.log('Messages tab focused, refreshing messages for unread counts');
+        useMessageStore.getState().fetchMessages()
+          .catch(err => console.error('Error refreshing messages on tab focus:', err));
+      }
+    }, [pathname])
+  );
 
   return (
     <ScreenErrorBoundary>

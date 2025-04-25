@@ -54,6 +54,7 @@ interface MessageActions {
   reassignMessages: (oldClientId: string, newClientId: string) => Promise<void>;
   loadMoreMessages: (clientId: string, limit?: number) => Promise<boolean>;
   clearMessages: () => void;
+  markMessagesAsRead: (phoneNumber: string) => Promise<void>;
 }
 
 type MessageStore = MessageState & MessageActions;
@@ -310,7 +311,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
                   console.log('Updating client with unread message');
                   // Note: TypeScript errors here are due to underlying store implementation
                   // This will still work at runtime
-                  clientStore.updateClient({
+                  clientStore.directUpdateClient({
                     ...messageClient,
                     last_message: newMessage.body,
                     unread_count: (messageClient.unread_count || 0) + 1,
@@ -749,6 +750,58 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     } catch (error: unknown) {
       console.error('Error loading more messages:', error);
       return false;
+    }
+  },
+
+  // Function to mark all messages from a phone number as read
+  markMessagesAsRead: async (phoneNumber: string) => {
+    try {
+      const now = new Date().toISOString();
+      const { company } = useCompanyStore.getState();
+      
+      if (!company) {
+        console.error('No company selected, cannot mark messages as read');
+        return;
+      }
+      
+      // First update in local state immediately for responsive UI
+      set(state => {
+        // Create a new messages array with updated read_at
+        const updatedMessages = state.messages.map(msg => {
+          // Check if this is an inbound message from the target phone number
+          if (msg.direction === 'inbound' && 
+              msg.from_number === phoneNumber && 
+              !msg.read_at &&
+              msg.company_id === company.id) {
+            return { ...msg, read_at: now };
+          }
+          return msg;
+        });
+        
+        // Return updated state
+        return { messages: updatedMessages };
+      });
+      
+      // Then update in the database
+      const { error } = await supabase
+        .from('messages')
+        .update({ read_at: now })
+        .eq('company_id', company.id)
+        .eq('from_number', phoneNumber)
+        .eq('direction', 'inbound')
+        .is('read_at', null);
+      
+      if (error) {
+        console.error('Error marking messages as read:', error);
+        // If there was an error, refresh the messages to get the correct state
+        await get().fetchMessages();
+      } else {
+        console.log(`Successfully marked messages from ${phoneNumber} as read`);
+      }
+    } catch (error) {
+      console.error('Error in markMessagesAsRead:', error);
+      // Refresh messages to ensure consistency
+      await get().fetchMessages();
     }
   }
 }));

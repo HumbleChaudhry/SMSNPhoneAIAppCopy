@@ -190,7 +190,7 @@ export default function MessagesScreen() {
               lastMessage: msg,
               client: client || null,
               clientId: client?.id || null,
-              unreadCount: 0,
+              unreadCount: 0, // Start with 0, we'll calculate this from messages
               lastReadAt: null,
               messages: [],
             };
@@ -259,7 +259,7 @@ export default function MessagesScreen() {
           lastMessage: msg,
           client: client || null,
           clientId: client?.id || null,
-          unreadCount: 0,
+          unreadCount: 0, // Start with 0, we'll calculate this from messages
           lastReadAt: null,
           messages: [],
         };
@@ -315,7 +315,7 @@ export default function MessagesScreen() {
               lastMessage: msg,
               client: client || null,
               clientId: client?.id || null,
-              unreadCount: 0,
+              unreadCount: 0, // Start with 0, we'll calculate this from messages
               lastReadAt: null,
               messages: [],
             };
@@ -368,7 +368,7 @@ export default function MessagesScreen() {
           lastMessage: msg,
           client: client || null,
           clientId: client?.id || null,
-          unreadCount: 0,
+          unreadCount: 0, // Start with 0, we'll calculate this from messages
           lastReadAt: null,
           messages: [],
         };
@@ -387,8 +387,14 @@ export default function MessagesScreen() {
 
     const result = Array.from(conversationMap.values());
     
-    // Check AI enabled status for each conversation
+    // Calculate unread messages for each conversation by checking read_at field in messages
     result.forEach(conversation => {
+      // Calculate unread count based on messages that don't have read_at
+      conversation.unreadCount = conversation.messages.filter(msg => 
+        msg.direction === 'inbound' && !msg.read_at
+      ).length;
+      
+      // Check for AI enabled status
       conversation.aiEnabled = checkAiEnabled(conversation.messages);
     });
     
@@ -400,6 +406,19 @@ export default function MessagesScreen() {
     );
 
     console.log('Total conversations:', result.length);
+    // DEBUG: Check unread counts in conversations
+    console.log('Conversations with unread messages:', 
+      result.filter(c => c.unreadCount > 0).length);
+    console.log('Unread conversation details:', 
+      result.filter(c => c.unreadCount > 0)
+        .map(c => ({
+          name: c.client?.name || 'Unknown',
+          phone: c.phoneNumber,
+          unreadCount: c.unreadCount,
+          messageCount: c.messages.length,
+          unreadMessageIds: c.messages.filter(m => m.direction === 'inbound' && !m.read_at).map(m => m.id.substring(0, 6))
+        }))
+    );
     console.log('================================');
     return result;
   }, [messages, clients, company?.id, company?.twilio_phone_number]);
@@ -536,6 +555,9 @@ export default function MessagesScreen() {
     const twilioNumber =
       newMessage.direction === 'inbound' ? toNumber : fromNumber;
     if (twilioNumber !== company.twilio_phone_number) return;
+    
+    // Force a refresh of clients to update unread counts
+    fetchClients().catch(err => console.error('Error refreshing clients after new message:', err));
 
     // We don't automatically navigate to the chat anymore
     // Just update the conversation data if needed
@@ -555,13 +577,27 @@ export default function MessagesScreen() {
     const isUnknownClient = !item.client;
     // Only show AI badge if AI is explicitly enabled
     const aiEnabled = item.client?.preferences?.aiAutoResponseEnabled === true;
+    
+    // Function to handle opening a conversation
+    const handleOpenConversation = (phoneNumber: string, clientId?: string) => {
+      // Mark messages as read when opening the conversation
+      if (hasUnread) {
+        useMessageStore.getState().markMessagesAsRead(phoneNumber)
+          .catch(err => console.error('Error marking messages as read:', err));
+      }
+      
+      // Navigate to the conversation
+      if (clientId) {
+        router.push(`/messages/${clientId}`);
+      } else {
+        router.push(`/messages/${phoneNumber}`);
+      }
+    };
 
     return (
       <TouchableOpacity
         style={styles.conversationItem}
-        onPress={() =>
-          router.push(`/messages/${item.clientId || item.phoneNumber}`)
-        }
+        onPress={() => handleOpenConversation(item.phoneNumber, item.clientId)}
       >
         <TouchableOpacity
           style={styles.avatarContainer}
@@ -573,7 +609,7 @@ export default function MessagesScreen() {
                 params: { phone: item.phoneNumber },
               });
             } else {
-              router.push(`/messages/${item.clientId}`);
+              handleOpenConversation(item.phoneNumber, item.clientId);
             }
           }}
         >
