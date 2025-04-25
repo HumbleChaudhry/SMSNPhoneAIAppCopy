@@ -1,20 +1,23 @@
 import React, { useState, useCallback, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, RefreshControl, TextInput } from 'react-native';
+import { View, StyleSheet, ScrollView, RefreshControl, TextInput, TouchableOpacity } from 'react-native';
 import {
   Text,
   FAB,
-  List,
   ActivityIndicator,
   Portal,
   Dialog,
   Button,
   IconButton,
   useTheme,
+  Avatar,
+  Divider,
 } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useClients } from '../../../contexts/ClientContext';
 import { useCompany } from '../../../contexts/CompanyContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useCallStore } from '../../../src/stores/CallStore';
+import CallScreen from '../../../app/components/call/CallScreen';
 
 export default function ClientsScreen() {
   const theme = useTheme();
@@ -26,12 +29,13 @@ export default function ClientsScreen() {
     searchClients,
     deleteClient,
     refreshClients,
-    fetchClients,
   } = useClients();
+  const { makeCall } = useCallStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [callModalVisible, setCallModalVisible] = useState(false);
 
   const handleSearch = async (query: string) => {
     setSearchQuery(query);
@@ -61,6 +65,28 @@ export default function ClientsScreen() {
     }
   };
 
+  const handleCallPress = async (phoneNumber: string, clientName?: string) => {
+    // Strip any non-digit characters
+    const cleanNumber = phoneNumber.replace(/\D/g, '');
+    if (cleanNumber.length < 10) return;
+
+    // Format for US numbers
+    const formattedNumber =
+      cleanNumber.length === 10 ? `+1${cleanNumber}` : `+${cleanNumber}`;
+
+    // Initiate call using CallStore
+    const success = await makeCall(formattedNumber, undefined, company?.id);
+    
+    if (success) {
+      setCallModalVisible(true);
+    }
+  };
+  
+  const handleDismissCallModal = () => {
+    // Only hide the modal, don't end the call
+    setCallModalVisible(false);
+  };
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await refreshClients();
@@ -72,7 +98,7 @@ export default function ClientsScreen() {
     
     const loadClients = async () => {
       if (clients.length === 0 && !loading) {
-        await fetchClients();
+        await refreshClients();
       }
     };
     
@@ -81,7 +107,7 @@ export default function ClientsScreen() {
     return () => {
       isMounted = false;
     };
-  }, [fetchClients, clients.length, loading]);
+  }, [refreshClients, clients.length, loading]);
 
   if (loading && !refreshing) {
     return (
@@ -163,32 +189,60 @@ export default function ClientsScreen() {
           }
         >
           {clients.map((client) => (
-            <List.Item
-              key={client.id}
-              title={client.name}
-              description={client.phone}
-              left={(props) => (
-                <List.Icon {...props} icon="account" color="#8f0b0b" />
-              )}
-              right={(props) => (
-                <View style={styles.itemActions}>
-                  <IconButton
-                    {...props}
-                    icon="message-text"
-                    iconColor="#8f0b0b"
-                    onPress={() => router.push(`/messages/${client.id}`)}
+            <React.Fragment key={client.id}>
+              <TouchableOpacity 
+                style={styles.clientItem}
+                onPress={() => handleClientPress(client.id)}
+              >
+                <TouchableOpacity
+                  style={styles.avatarContainer}
+                  onPress={() => handleClientPress(client.id)}
+                >
+                  <Avatar.Text
+                    size={56}
+                    label={(client.name?.substring(0, 2) || '?').toUpperCase()}
+                    style={styles.avatar}
+                    color="#FFFFFF"
+                    theme={{
+                      colors: {
+                        primary: '#8f0b0b',
+                      },
+                    }}
                   />
-                  <IconButton
-                    {...props}
-                    icon="delete"
-                    iconColor="#8f0b0b"
-                    onPress={() => handleDeletePress(client.id)}
-                  />
+                </TouchableOpacity>
+                
+                <View style={styles.clientContent}>
+                  <Text style={styles.clientName} numberOfLines={1}>
+                    {client.name}
+                  </Text>
+                  
+                  <View style={styles.actionsContainer}>
+                    <IconButton
+                      icon="phone"
+                      iconColor="#8f0b0b"
+                      size={20}
+                      onPress={() => handleCallPress(client.phone, client.name)}
+                      style={styles.actionButton}
+                    />
+                    <IconButton
+                      icon="message-text"
+                      iconColor="#8f0b0b"
+                      size={20}
+                      onPress={() => router.push(`/messages/${client.id}`)}
+                      style={styles.actionButton}
+                    />
+                    <IconButton
+                      icon="delete"
+                      iconColor="#8f0b0b"
+                      size={20}
+                      onPress={() => handleDeletePress(client.id)}
+                      style={styles.actionButton}
+                    />
+                  </View>
                 </View>
-              )}
-              onPress={() => handleClientPress(client.id)}
-              style={styles.listItem}
-            />
+              </TouchableOpacity>
+              <Divider style={styles.divider} />
+            </React.Fragment>
           ))}
         </ScrollView>
       )}
@@ -199,6 +253,15 @@ export default function ClientsScreen() {
         onPress={() => router.push('/clients/new')}
         color="#FFFFFF"
       />
+
+      {/* Call Modal */}
+      <Portal>
+        <CallScreen 
+          visible={callModalVisible}
+          onDismiss={handleDismissCallModal}
+          fromNumber={(company as any)?.twilio_phone_number || company?.phone || ''}
+        />
+      </Portal>
 
       <Portal>
         <Dialog visible={showDeleteDialog} onDismiss={() => setShowDeleteDialog(false)}>
@@ -255,21 +318,41 @@ const styles = StyleSheet.create({
     bottom: 0,
     backgroundColor: '#8f0b0b',
   },
-  listItem: {
-    backgroundColor: '#f8f8f8',
-    marginHorizontal: 16,
-    marginVertical: 4,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#8f0b0b20',
-    elevation: 2,
-    shadowColor: '#8f0b0b',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-  },
-  itemActions: {
+  clientItem: {
     flexDirection: 'row',
+    padding: 12,
+    backgroundColor: '#FFFFFF',
+  },
+  avatarContainer: {
+    marginRight: 12,
+  },
+  avatar: {
+    backgroundColor: '#8f0b0b',
+  },
+  clientContent: {
+    flex: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  clientName: {
+    fontSize: 20,
+    fontWeight: '600',
+    flex: 1,
+    marginRight: 8,
+  },
+  actionsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  actionButton: {
+    margin: 0,
+    padding: 0,
+  },
+  divider: {
+    height: 1,
+    backgroundColor: '#F0F0F0',
+    marginLeft: 74,
   },
   centered: {
     flex: 1,
