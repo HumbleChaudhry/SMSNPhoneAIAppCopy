@@ -118,6 +118,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Don't return error, we've already purchased the number
     }
 
+    // Record the number change
+    const { error: recordError } = await supabase
+      .from('phone_number_changes')
+      .insert({
+        company_id: companyId,
+        user_id: userId,
+        phone_number: purchasedNumber.phoneNumber,
+        action: 'purchase'
+      });
+
+    if (recordError) {
+      console.error('Error recording phone number change:', recordError);
+      // Don't fail the operation if we can't record the change
+    }
+
     return res.status(200).json({
       success: true,
       phoneNumber: purchasedNumber.phoneNumber,

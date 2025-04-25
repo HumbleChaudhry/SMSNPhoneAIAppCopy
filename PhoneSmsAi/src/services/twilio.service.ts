@@ -272,4 +272,71 @@ export const purchaseTwilioNumber = async (
       error: error instanceof Error ? error.message : 'Unknown error purchasing number'
     };
   }
+};
+
+// Release a company's Twilio number
+export const releaseTwilioNumber = async (
+  companyId: string
+): Promise<{
+  success: boolean;
+  error?: string;
+}> => {
+  try {
+    // Get current user to validate
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) {
+      throw new Error('User not authenticated');
+    }
+
+    console.log('Releasing Twilio number for company:', companyId);
+    
+    // Use the API_URL from environment variables or fallback to the default
+    const apiUrl = API_URL || 'https://www.clientcomm.app';
+    
+    const response = await fetch(`${apiUrl}/api/twilio/release-number`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        companyId,
+        userId: user.id
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text();
+      let errorMessage;
+      
+      try {
+        const errorJson = JSON.parse(errorText);
+        errorMessage = errorJson.error || errorJson.message || errorText;
+      } catch {
+        errorMessage = errorText;
+      }
+      
+      console.error('API Error Response for number release:', {
+        status: response.status,
+        statusText: response.statusText,
+        error: errorMessage
+      });
+      
+      return {
+        success: false,
+        error: errorMessage
+      };
+    }
+
+    const data = await response.json();
+    return {
+      success: true
+    };
+  } catch (error) {
+    console.error('Failed to release Twilio number:', error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Unknown error releasing number'
+    };
+  }
 }; 
