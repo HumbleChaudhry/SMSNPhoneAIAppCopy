@@ -2,21 +2,21 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, FlatList, Pressable, ActivityIndicator, SectionList } from 'react-native';
 import { Text, Card, Button, Avatar, Chip, Divider, FAB, useTheme } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { supabase } from '../../../../lib/supabase';
+import { supabase } from '../../../lib/supabase';
 import { router } from 'expo-router';
 import { format, parseISO, isToday, isTomorrow, addDays, isAfter, isBefore, startOfDay, addMonths } from 'date-fns';
-import { useCompanyStore } from '../../../../src/stores/CompanyStore';
+import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import CalendarStrip from 'react-native-calendar-strip';
 import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from '@react-navigation/native';
-import { useMeetingsStore } from '../../../../src/stores/MeetingsStore';
+import { useMeetingsStore } from '../../../src/stores/MeetingsStore';
 import { DateTime } from 'luxon';
 import { 
   getTimezoneFromLocation, 
   convertToTimezone, 
   formatTimeInTimezone 
-} from '../../../../src/utils/timezones';
+} from '../../../src/utils/timezones';
 
 // Meeting type definition
 interface Meeting {
@@ -213,7 +213,7 @@ export default function ScheduleScreen() {
         ]}
         onPress={() => {
           router.push({
-            pathname: "/(app)/dashboard/schedule/new",
+            pathname: "/schedule/new",
             params: { id: item.id }
           });
         }}

@@ -2,11 +2,11 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { View, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, TouchableOpacity, Alert, Pressable, FlatList } from 'react-native';
 import { Text, TextInput, Button, Appbar, Divider, Switch, HelperText, Portal, Modal, Searchbar, List, useTheme, IconButton } from 'react-native-paper';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { supabase } from '../../../../lib/supabase';
+import { supabase } from '../../lib/supabase';
 import { router, useLocalSearchParams } from 'expo-router';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { format, addMinutes, isPast, isBefore, addDays, addWeeks, addMonths } from 'date-fns';
-import { useCompanyStore } from '../../../../src/stores/CompanyStore';
+import { useCompanyStore } from '../../src/stores/CompanyStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 interface Client {

@@ -185,9 +185,33 @@ export default function DashboardScreen() {
   const metrics = (company?.metrics || defaultMetrics) as CompanyMetrics;
   const [activities, setActivities] = useState<Activity[]>([]);
   const [loading, setLoading] = useState(false);
+  const [upcomingMeetings, setUpcomingMeetings] = useState(0);
 
   // Enable real-time updates
   const [refreshing, setRefreshing] = useState(false);
+
+  const fetchUpcomingMeetings = useCallback(async () => {
+    if (!company?.id) return;
+    
+    try {
+      // Get current date in ISO format
+      const now = new Date().toISOString();
+      
+      // Fetch meetings that are scheduled in the future
+      const { data, error, count } = await supabase
+        .from('meetings')
+        .select('*', { count: 'exact' })
+        .eq('company_id', company.id)
+        .eq('status', 'scheduled')
+        .gt('meeting_time', now);
+        
+      if (error) throw error;
+      
+      setUpcomingMeetings(count || 0);
+    } catch (error) {
+      console.error('Error fetching upcoming meetings:', error);
+    }
+  }, [company?.id]);
 
   const fetchActivities = useCallback(async () => {
     if (!company?.id || loading) return;
@@ -224,8 +248,9 @@ export default function DashboardScreen() {
   useEffect(() => {
     if (company?.id && !loading) {
       fetchActivities();
+      fetchUpcomingMeetings();
     }
-  }, [company?.id]); // Only re-fetch when company changes, not on every render
+  }, [company?.id]);
 
   // Format timestamp for display
   const formatTimestamp = (timestamp: string) => {
@@ -249,14 +274,15 @@ export default function DashboardScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      // Just refresh activities - don't try to call non-existent company methods
+      // Refresh all dashboard data
       await fetchActivities();
+      await fetchUpcomingMeetings();
     } catch (error) {
       console.error('Error refreshing data:', error);
     } finally {
       setRefreshing(false);
     }
-  }, [fetchActivities]);
+  }, [fetchActivities, fetchUpcomingMeetings]);
 
   return (
     <ScrollView 
@@ -287,8 +313,8 @@ export default function DashboardScreen() {
           />
           <QuickAction
             icon="calendar"
-            title="Scheduling"
-            onPress={() => router.push('/dashboard/schedule')}
+            title="New Meeting"
+            onPress={() => router.push('/schedule/new')}
           />
         </View>
       </View>
@@ -316,7 +342,12 @@ export default function DashboardScreen() {
             icon="robot"
             onPress={() => router.push('/generators')}
           />
-          <SettingsCard onPress={() => router.push('/settings')} />
+          <MetricCard
+            title="Agenda"
+            value={upcomingMeetings}
+            icon="calendar"
+            onPress={() => router.push('/schedule')}
+          />
         </View>
       </View>
 

@@ -14,6 +14,7 @@ import { useUnreadMessageCount } from '../../src/hooks/useUnreadMessageCount';
 export default function AppLayout() {
   const pathname = usePathname();
   const lastClientsRoute = useRef<string>('/clients');
+  const lastScheduleRoute = useRef<string>('/schedule');
   const { companyLoading, company } = useCompanyStore();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const { clients } = useClientStore();
@@ -40,6 +41,8 @@ export default function AppLayout() {
   useEffect(() => {
     if (pathname.startsWith('/clients')) {
       lastClientsRoute.current = pathname;
+    } else if (pathname.startsWith('/schedule')) {
+      lastScheduleRoute.current = pathname;
     }
   }, [pathname]);
 
@@ -64,12 +67,22 @@ export default function AppLayout() {
   ).length;
 
   const handleTabPress = (route: string) => {
-    if (pathname.startsWith(route)) {
-      // If already in clients tab, go to main clients screen
-      router.replace('/clients');
-    } else {
-      // If coming from another tab, go to last clients route
-      router.push(lastClientsRoute.current);
+    if (route === '/clients') {
+      if (pathname.startsWith(route)) {
+        // If already in clients tab, go to main clients screen
+        router.replace('/clients');
+      } else {
+        // If coming from another tab, go to last clients route
+        router.push(lastClientsRoute.current);
+      }
+    } else if (route === '/schedule') {
+      if (pathname.startsWith(route)) {
+        // If already in schedule tab, go to main schedule screen
+        router.replace('/schedule');
+      } else {
+        // If coming from another tab, go to last schedule route
+        router.push(lastScheduleRoute.current);
+      }
     }
   };
 
@@ -88,6 +101,8 @@ export default function AppLayout() {
               tabBarItemStyle:
                 route.name === 'index' || route.name === 'settings'
                   ? { display: 'none', width: 0 }
+                  : route.name === 'schedule'
+                  ? styles.centerTabStyle
                   : undefined,
               tabBarStyle: {
                 backgroundColor: '#FFFFFF',
@@ -132,6 +147,40 @@ export default function AppLayout() {
               }}
             />
             <Tabs.Screen
+              name="generators"
+              options={{
+                title: 'Generators',
+                tabBarIcon: ({ color, size }) => (
+                  <MaterialCommunityIcons
+                    name="robot"
+                    size={28}
+                    color={color}
+                  />
+                ),
+              }}
+            />
+            <Tabs.Screen
+              name="schedule"
+              options={{
+                title: 'Schedule',
+                tabBarIcon: ({ color, size }) => (
+                  <View style={styles.centerTabIconContainer}>
+                    <MaterialCommunityIcons
+                      name="calendar"
+                      size={32}
+                      color={color}
+                    />
+                  </View>
+                ),
+              }}
+              listeners={{
+                tabPress: (e) => {
+                  e.preventDefault();
+                  handleTabPress('/schedule');
+                },
+              }}
+            />
+            <Tabs.Screen
               name="clients"
               options={{
                 title: 'Clients',
@@ -170,19 +219,6 @@ export default function AppLayout() {
                 ),
               }}
             />
-            <Tabs.Screen
-              name="generators"
-              options={{
-                title: 'Generators',
-                tabBarIcon: ({ color, size }) => (
-                  <MaterialCommunityIcons
-                    name="robot"
-                    size={28}
-                    color={color}
-                  />
-                ),
-              }}
-            />
           </Tabs>
         </Animated.View>
       )}
@@ -206,5 +242,13 @@ const styles = StyleSheet.create({
     top: -6,
     right: -10,
     backgroundColor: '#8F0B0B',
+  },
+  centerTabStyle: {
+    // Make the center tab a bit more prominent
+    marginTop: -4, 
+  },
+  centerTabIconContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
