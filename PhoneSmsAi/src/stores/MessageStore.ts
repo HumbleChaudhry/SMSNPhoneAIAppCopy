@@ -309,13 +309,11 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
                 
                 if (messageClient) {
                   console.log('Updating client with unread message');
-                  // Note: TypeScript errors here are due to underlying store implementation
-                  // This will still work at runtime
+                  // Only update last_message and unread_count - REMOVED has_unread field
                   clientStore.directUpdateClient({
                     ...messageClient,
                     last_message: newMessage.body,
                     unread_count: (messageClient.unread_count || 0) + 1,
-                    has_unread: true,
                     // If flagged for human attention, disable AI responses temporarily
                     preferences: flaggedForHumanAttention ? 
                       { ...messageClient.preferences, aiAutoResponseEnabled: false } : 
@@ -758,10 +756,18 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     try {
       const now = new Date().toISOString();
       const { company } = useCompanyStore.getState();
+      const { clients } = useClientStore.getState();
       
       if (!company) {
         console.error('No company selected, cannot mark messages as read');
         return;
+      }
+      
+      // Check if this phone number has AI auto-responses enabled
+      const client = clients.find(c => c.phone === phoneNumber);
+      if (client?.preferences?.aiAutoResponseEnabled === true) {
+        console.log(`Skipping marking messages as read for ${phoneNumber} - AI responses enabled`);
+        return; // Skip updating read status for AI-handled conversations
       }
       
       // First update in local state immediately for responsive UI

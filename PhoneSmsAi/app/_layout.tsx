@@ -171,6 +171,26 @@ export default function RootLayout() {
                         gestureDirection: 'horizontal',
                       }}
                     />
+                    <Stack.Screen
+                      name="dev-tools"
+                      options={{
+                        presentation: 'modal',
+                        animation: 'slide_from_bottom',
+                        animationDuration: 200,
+                        gestureEnabled: true,
+                        gestureDirection: 'vertical',
+                      }}
+                    />
+                    <Stack.Screen
+                      name="assets-generator"
+                      options={{
+                        presentation: 'modal',
+                        animation: 'slide_from_bottom',
+                        animationDuration: 200,
+                        gestureEnabled: true,
+                        gestureDirection: 'vertical',
+                      }}
+                    />
                   </Stack>
                   <Toast />
                   <LoadingOverlay />

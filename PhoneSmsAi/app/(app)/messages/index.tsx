@@ -389,13 +389,20 @@ export default function MessagesScreen() {
     
     // Calculate unread messages for each conversation by checking read_at field in messages
     result.forEach(conversation => {
-      // Calculate unread count based on messages that don't have read_at
-      conversation.unreadCount = conversation.messages.filter(msg => 
-        msg.direction === 'inbound' && !msg.read_at
-      ).length;
-      
-      // Check for AI enabled status
+      // Check for AI enabled status first
       conversation.aiEnabled = checkAiEnabled(conversation.messages);
+      
+      // Only count as unread if AI is NOT enabled
+      // If AI is enabled, we don't want to show unread indicators
+      if (conversation.aiEnabled && 
+          conversation.client?.preferences?.aiAutoResponseEnabled === true) {
+        conversation.unreadCount = 0; // Force to 0 for AI-handled conversations
+      } else {
+        // Calculate unread count based on messages that don't have read_at
+        conversation.unreadCount = conversation.messages.filter(msg => 
+          msg.direction === 'inbound' && !msg.read_at
+        ).length;
+      }
     });
     
     // Sort conversations by last message timestamp

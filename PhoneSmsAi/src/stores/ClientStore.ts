@@ -29,7 +29,6 @@ export interface Client {
   notes?: string;
   last_read_at?: string;
   unread_count?: number;
-  has_unread?: boolean;
   last_message?: string;
 }
 
@@ -219,14 +218,14 @@ export const useClientStore = create<ClientStore>((set, get) => ({
     try {
       // First check if this client actually has unread messages
       const client = get().clients.find(c => c.id === clientId);
-      if (!client || (client.unread_count === 0 && !client.has_unread)) {
+      if (!client || client.unread_count === 0) {
         return; // Don't do anything if already marked as read
       }
       
       set(state => {
         const updatedClients = state.clients.map(c => {
           if (c.id === clientId) {
-            return { ...c, unread_count: 0, has_unread: false };
+            return { ...c, unread_count: 0 };
           }
           return c;
         });
@@ -237,7 +236,6 @@ export const useClientStore = create<ClientStore>((set, get) => ({
         .from('clients')
         .update({ 
           unread_count: 0,
-          has_unread: false,
           last_read_at: new Date().toISOString()
         })
         .eq('id', clientId);

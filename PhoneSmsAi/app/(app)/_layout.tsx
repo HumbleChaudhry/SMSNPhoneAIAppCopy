@@ -87,12 +87,28 @@ export default function AppLayout() {
       // Count unique phone numbers that have unread messages
       const phoneNumbersWithUnread = new Set();
       
+      // Keep track of which phone numbers have AI enabled
+      const phoneNumbersWithAI = new Set();
+      
+      // First identify phone numbers with AI enabled
+      clients.forEach(client => {
+        if (client.preferences?.aiAutoResponseEnabled === true && client.phone) {
+          phoneNumbersWithAI.add(client.phone);
+        }
+      });
+      
       messages.forEach(msg => {
         // Only count inbound messages without read_at for this company
         if (msg.direction === 'inbound' && 
             !msg.read_at && 
             msg.company_id === company.id && 
             msg.from_number) {
+          
+          // Skip if this phone number has AI auto-responses enabled
+          if (phoneNumbersWithAI.has(msg.from_number)) {
+            return;
+          }
+          
           phoneNumbersWithUnread.add(msg.from_number);
         }
       });
@@ -106,9 +122,14 @@ export default function AppLayout() {
           Array.from(phoneNumbersWithUnread)
         );
       }
+      if (phoneNumbersWithAI.size > 0) {
+        console.log('Phone numbers with AI auto-responses (excluded from unread count):', 
+          Array.from(phoneNumbersWithAI)
+        );
+      }
       return count;
     },
-    [messages, company?.id]
+    [messages, company?.id, clients]
   );
 
   const handleTabPress = (route: string) => {
