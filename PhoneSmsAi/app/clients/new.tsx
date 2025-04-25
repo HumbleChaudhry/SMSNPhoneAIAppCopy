@@ -1,5 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  Platform,
+} from 'react-native';
 import { Text, IconButton, Button } from 'react-native-paper';
 import { TextInput } from 'react-native-paper';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -25,7 +31,7 @@ export default function NewClientScreen() {
 
   useEffect(() => {
     if (params.phone) {
-      setFormData(prev => ({ ...prev, phone: params.phone || '' }));
+      setFormData((prev) => ({ ...prev, phone: params.phone || '' }));
     }
   }, [params.phone]);
 
@@ -43,11 +49,6 @@ export default function NewClientScreen() {
         email: formData.email || null,
         notes: formData.notes || null,
         company_id: company?.id,
-        car: {
-          make: formData.make || null,
-          model: formData.model || null,
-          color: formData.color || null,
-        },
       });
 
       if (error) throw error;
@@ -76,15 +77,19 @@ export default function NewClientScreen() {
               <MaterialIcons name="person" size={24} color="#8f0b0b" />
             </View>
             <View style={styles.fieldContainer}>
-              <Text style={[
-                styles.fieldLabel, 
-                activeField === 'name' && styles.activeFieldLabel
-              ]}>
+              <Text
+                style={[
+                  styles.fieldLabel,
+                  activeField === 'name' && styles.activeFieldLabel,
+                ]}
+              >
                 First name
               </Text>
               <TextInput
                 value={formData.name}
-                onChangeText={(text) => setFormData({ ...formData, name: text })}
+                onChangeText={(text) =>
+                  setFormData({ ...formData, name: text })
+                }
                 style={styles.input}
                 onFocus={() => setActiveField('name')}
                 onBlur={() => setActiveField('')}
@@ -102,25 +107,35 @@ export default function NewClientScreen() {
               <MaterialIcons name="phone" size={24} color="#8f0b0b" />
             </View>
             <View style={styles.fieldContainer}>
-              <Text style={[
-                styles.fieldLabel, 
-                activeField === 'phone' && styles.activeFieldLabel
-              ]}>
+              <Text
+                style={[
+                  styles.fieldLabel,
+                  activeField === 'phone' && styles.activeFieldLabel,
+                ]}
+              >
                 Phone
               </Text>
               <View style={styles.phoneContainer}>
                 <TouchableOpacity style={styles.countryCode}>
                   <Text>CA +1</Text>
-                  <MaterialIcons name="arrow-drop-down" size={24} color="#666" />
+                  <MaterialIcons
+                    name="arrow-drop-down"
+                    size={24}
+                    color="#666"
+                  />
                 </TouchableOpacity>
                 <TextInput
                   value={formData.phone}
-                  onChangeText={(text) => setFormData({ ...formData, phone: text })}
+                  onChangeText={(text) =>
+                    setFormData({ ...formData, phone: text })
+                  }
                   style={styles.phoneInput}
                   keyboardType="phone-pad"
                   onFocus={() => setActiveField('phone')}
                   onBlur={() => setActiveField('')}
-                  underlineColor={activeField === 'phone' ? '#8f0b0b' : '#d0d0d0'}
+                  underlineColor={
+                    activeField === 'phone' ? '#8f0b0b' : '#d0d0d0'
+                  }
                   activeUnderlineColor="#8f0b0b"
                   mode="flat"
                   theme={{ colors: { primary: '#8f0b0b' } }}
@@ -135,15 +150,19 @@ export default function NewClientScreen() {
               <MaterialIcons name="email" size={24} color="#8f0b0b" />
             </View>
             <View style={styles.fieldContainer}>
-              <Text style={[
-                styles.fieldLabel, 
-                activeField === 'email' && styles.activeFieldLabel
-              ]}>
+              <Text
+                style={[
+                  styles.fieldLabel,
+                  activeField === 'email' && styles.activeFieldLabel,
+                ]}
+              >
                 Email address
               </Text>
               <TextInput
                 value={formData.email}
-                onChangeText={(text) => setFormData({ ...formData, email: text })}
+                onChangeText={(text) =>
+                  setFormData({ ...formData, email: text })
+                }
                 style={styles.input}
                 keyboardType="email-address"
                 autoCapitalize="none"
@@ -167,7 +186,7 @@ export default function NewClientScreen() {
       </ScrollView>
 
       <View style={styles.footer}>
-        <TouchableOpacity 
+        <TouchableOpacity
           style={styles.saveButton}
           onPress={handleSubmit}
           disabled={loading}
@@ -281,4 +300,4 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     fontSize: 16,
   },
-}); 
+});
