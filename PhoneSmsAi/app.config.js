@@ -63,7 +63,7 @@ export default {
     favicon: './assets/favicon.png',
     bundler: 'metro',
   },
-  plugins: ['expo-router', 'expo-secure-store', 'expo-auth-session'],
+  plugins: ['expo-router', 'expo-secure-store'],
   scheme: 'clientcomm',
   extra: {
     eas: {
