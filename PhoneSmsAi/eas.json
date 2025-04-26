@@ -12,7 +12,8 @@
         "distribution": "internal"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://phone-sms-ai.vercel.app"
+        "EXPO_PUBLIC_API_URL": "https://phone-sms-ai.vercel.app",
+        "EXPO_TUNNEL_SUBDOMAIN": "phonesmsai"
       }
     },
     "production": {
@@ -20,7 +21,7 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://clientcomm.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://phone-sms-ai.vercel.app"
       }
     }
   },
