@@ -1,29 +1,30 @@
 {
-    "cli": {
-      "version": ">= 3.0.0",
-      "appVersionSource": "remote"
-    },
-    "build": {
-      "preview": {
-        "android": {
-          "buildType": "apk",
-          "gradleCommand": ":app:assembleRelease"
-        },
-        "env": {
-          "EXPO_PUBLIC_API_URL": "https://clientcomm.onrender.com"
-        }
+  "cli": {
+    "version": ">= 3.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "preview": {
+      "android": {
+        "buildType": "apk",
+        "gradleCommand": ":app:assembleRelease",
+        "developmentClient": true,
+        "distribution": "internal"
       },
-      "production": {
-        "android": {
-          "buildType": "app-bundle"
-        },
-        "env": {
-          "EXPO_PUBLIC_API_URL": "https://clientcomm.onrender.com"
-        }
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://clientcomm.onrender.com"
       }
     },
-    "submit": {
-      "production": {}
+    "production": {
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://clientcomm.onrender.com"
+      }
     }
+  },
+  "submit": {
+    "production": {}
   }
-  
+}
