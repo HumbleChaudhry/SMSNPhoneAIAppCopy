@@ -63,7 +63,18 @@ export default {
     favicon: './assets/favicon.png',
     bundler: 'metro',
   },
-  plugins: ['expo-router', 'expo-secure-store'],
+  plugins: [
+    'expo-router',
+    'expo-secure-store',
+    [
+      'expo-splash-screen',
+      {
+        backgroundColor: '#8F0B0B',
+        imageResizeMode: 'cover',
+        image: './assets/splash.png',
+      },
+    ],
+  ],
   scheme: 'clientcomm',
   extra: {
     eas: {

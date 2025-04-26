@@ -12,7 +12,7 @@
         "distribution": "internal"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://clientcomm.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://phone-sms-ai.vercel.app"
       }
     },
     "production": {
