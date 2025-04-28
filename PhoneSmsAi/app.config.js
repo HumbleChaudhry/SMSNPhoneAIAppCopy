@@ -10,12 +10,18 @@ export default {
     resizeMode: 'cover',
     backgroundColor: '#8F0B0B',
   },
+  updates: {
+    url: "https://u.expo.dev/32d8caf4-5c39-46c3-8df6-b33ea9682ffd"
+  },
   assetBundlePatterns: ['**/*'],
   experiments: {
     newArchEnabled: false,
     tsconfigPaths: true,
   },
   ios: {
+    runtimeVersion: {
+      policy: "appVersion"
+    },
     supportsTablet: true,
     bundleIdentifier: 'com.clientcomm.app',
     buildNumber: '1',
@@ -32,6 +38,7 @@ export default {
     },
   },
   android: {
+    runtimeVersion: "1.0.0",
     adaptiveIcon: {
       foregroundImage: './assets/adaptive-icon.png',
       backgroundColor: '#8F0B0B',

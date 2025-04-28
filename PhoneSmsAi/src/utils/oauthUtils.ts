@@ -1,6 +1,5 @@
 import * as WebBrowser from 'expo-web-browser';
-import * as AuthSession from 'expo-auth-session';
-import { makeRedirectUri } from 'expo-auth-session';
+import { makeRedirectUri, ResponseType, useAuthRequest, AuthRequest } from 'expo-auth-session';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { supabase } from '../../lib/supabase';
@@ -101,7 +100,7 @@ export async function initiateOAuth(
     if (provider === OAuthProviderType.GOOGLE_CALENDAR) {
       if (Platform.OS === 'ios') {
         // iOS uses a special URL scheme format provided by Google
-        redirectUri = AuthSession.makeRedirectUri({
+        redirectUri = makeRedirectUri({
           scheme: 'com.googleusercontent.apps.310969396969-of91k3rsjk9bc3s7e1o81u2i8oui83jq'
         });
         console.log('Using iOS-specific redirect URI with Google URL scheme');
@@ -119,11 +118,11 @@ export async function initiateOAuth(
         }
       } else {
         // Fallback for web or other platforms
-        redirectUri = AuthSession.makeRedirectUri();
+        redirectUri = makeRedirectUri();
       }
     } else {
       // For other providers, use the normal approach
-      redirectUri = AuthSession.makeRedirectUri({
+      redirectUri = makeRedirectUri({
         scheme: typeof appScheme === 'string' ? appScheme : 'clientcomm',
         path: providerConfig.redirectPath
       });
@@ -178,17 +177,17 @@ export async function initiateOAuth(
     }`);
 
     // Setup the auth request with correct configuration
-    const authRequest = new AuthSession.AuthRequest({
+    const authRequest = new AuthRequest({
       clientId,
       scopes: providerConfig.scopes,
       redirectUri,
-      responseType: AuthSession.ResponseType.Code,
+      responseType: ResponseType.Code,
       usePKCE: true,
       extraParams
     });
 
     // Use appropriate options for promptAsync based on provider
-    const promptOptions: AuthSession.AuthRequestPromptOptions = {
+    const promptOptions: any = {
       showInRecents: true
     };
     

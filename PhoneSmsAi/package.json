@@ -4,8 +4,8 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "web": "expo start --web",
     "create-assets": "node create-assets.js",
     "create-placeholders": "node create-placeholders.js"
@@ -29,7 +29,7 @@
     "date-fns": "^4.1.0",
     "expo": "~52.0.46",
     "expo-application": "~6.0.2",
-    "expo-auth-session": "^6.0.3",
+    "expo-auth-session": "~6.0.3",
     "expo-av": "~15.0.2",
     "expo-constants": "~17.0.8",
     "expo-crypto": "~14.0.2",
@@ -65,6 +65,7 @@
     "react-native-reanimated": "~3.16.1",
     "react-native-safe-area-context": "4.12.0",
     "react-native-screens": "~4.4.0",
+    "react-native-svg": "^15.11.2",
     "react-native-url-polyfill": "^2.0.0",
     "react-native-vector-icons": "^10.2.0",
     "react-native-view-shot": "~4.0.3",
@@ -73,7 +74,8 @@
     "stripe": "^13.9.0",
     "twilio": "^5.4.3",
     "zod": "^3.24.2",
-    "zustand": "^4.5.0"
+    "zustand": "^4.5.0",
+    "expo-updates": "~0.27.4"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
