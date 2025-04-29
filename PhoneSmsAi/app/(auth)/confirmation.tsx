@@ -1,12 +1,25 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text, Button } from 'react-native-paper';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 export default function ConfirmationScreen() {
-  const { email } = useLocalSearchParams();
+  const params = useLocalSearchParams();
   const router = useRouter();
+  const [displayEmail, setDisplayEmail] = useState<string>('');
+
+  useEffect(() => {
+    // Extract email from params and ensure it's a string
+    const emailParam = params.email;
+    const email = typeof emailParam === 'string' ? emailParam : 
+                 (Array.isArray(emailParam) ? emailParam[0] : '');
+    
+    // Set the email for display
+    setDisplayEmail(email);
+    
+    console.log('Confirmation page displayed for email:', email);
+  }, [params]);
 
   return (
     <View style={styles.container}>
@@ -19,7 +32,7 @@ export default function ConfirmationScreen() {
           We've sent a confirmation email to:
         </Text>
         
-        <Text style={styles.email}>{email}</Text>
+        <Text style={styles.email}>{displayEmail}</Text>
         
         <Text style={styles.instructions}>
           Click the link in the email to verify your account. If you don't see the email, check your spam folder.

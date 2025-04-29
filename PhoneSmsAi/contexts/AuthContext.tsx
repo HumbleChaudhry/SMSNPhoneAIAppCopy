@@ -235,8 +235,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signIn = async (email: string, password: string): Promise<SignInResult> => {
     console.log('Starting sign in process...');
     try {
+      // Normalize email to ensure consistency
+      const normalizedEmail = email.trim().toLowerCase();
+      
       const { data, error } = await supabase.auth.signInWithPassword({
-        email,
+        email: normalizedEmail,
         password,
       });
 
@@ -251,27 +254,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { error: { message: error.message } };
       }
 
-      // Verify we have a session
-      if (!data?.session) {
-        console.error('No session created');
-        return { error: { message: 'No session created' } };
+      // Update user and session state
+      if (data?.user) {
+        setUser(data.user);
+      }
+      if (data?.session) {
+        setSession(data.session);
       }
 
-      console.log('Setting user state...');
-      // Set the user state
-      setUser(data.session.user);
-      setSession(data.session);
-
-      console.log('Sign in successful');
       return { 
         error: undefined,
-        user: data.session.user,
-        session: data.session
+        user: data?.user || undefined,
+        session: data?.session || undefined
       };
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : 'Failed to sign in';
-      console.error('Sign in exception:', errorMessage);
+      console.error('Sign in process error:', error);
+      const errorMessage = 
+        error instanceof Error ? error.message : 'An unexpected error occurred during sign in';
       return { error: { message: errorMessage } };
     }
   };
@@ -391,7 +390,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signUp = async (email: string, password: string): Promise<SignInResult> => {
     try {
-      const { data, error } = await supabase.auth.signUp({ email, password });
+      // Normalize email to ensure consistency
+      const normalizedEmail = email.trim().toLowerCase();
+      
+      console.log('Signing up with email:', normalizedEmail);
+      const { data, error } = await supabase.auth.signUp({ 
+        email: normalizedEmail, 
+        password 
+      });
       
       if (error) {
         return { error: { message: error.message } };

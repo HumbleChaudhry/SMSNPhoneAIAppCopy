@@ -227,9 +227,13 @@ export default function LoginScreen() {
       return;
     }
 
+    // Normalize email to ensure consistency
+    const normalizedEmail = userEmail.trim().toLowerCase();
+    
     setLoading(true);
     try {
-      const result = await signIn(userEmail, userPassword);
+      console.log('Signing in with email:', normalizedEmail);
+      const result = await signIn(normalizedEmail, userPassword);
 
       if (result?.error) {
         switch (result.error.message) {
@@ -251,7 +255,7 @@ export default function LoginScreen() {
       } else if (result?.user) {
         // Save credentials if user opts to use biometrics
         if (biometricsEnabled) {
-          await SecureStore.setItemAsync(EMAIL_STORE_KEY, userEmail);
+          await SecureStore.setItemAsync(EMAIL_STORE_KEY, normalizedEmail);
           await SecureStore.setItemAsync(
             `${EMAIL_STORE_KEY}.password`,
             userPassword
@@ -304,11 +308,14 @@ export default function LoginScreen() {
       return;
     }
 
+    // Normalize email for password reset
+    const normalizedEmail = email.trim().toLowerCase();
+
     setLoading(true);
     try {
       // Send password reset email with no redirectTo
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
-        email
+        normalizedEmail
       );
 
       if (resetError) {

@@ -23,7 +23,6 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import * as WebBrowser from 'expo-web-browser';
-import * as Linking from 'expo-linking';
 import { supabase } from '../../lib/supabase';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -149,22 +148,12 @@ export default function RegisterScreen() {
         return;
       }
 
-      // First check if user already exists
-      const { data: existingUser, error: checkError } = await supabase
-        .from('users')
-        .select('id')
-        .eq('email', formData.email)
-        .single();
-
-      if (existingUser) {
-        setError('An account with this email already exists');
-        setLoading(false);
-        return;
-      }
+      // Store the email in a variable to ensure consistency
+      const userEmail = formData.email.trim().toLowerCase();
 
       // Create new account with email and password directly
       const { data, error } = await supabase.auth.signUp({
-        email: formData.email,
+        email: userEmail,
         password: formData.password,
         options: {
           data: {
@@ -172,21 +161,39 @@ export default function RegisterScreen() {
             last_name: formData.lastName,
             phone: formData.phone || undefined,
             preferred_name: formData.name || undefined,
-          },
-          emailRedirectTo: Platform.OS === 'web' 
-            ? 'https://clientcomm.app/auth/callback'
-            : Linking.createURL('auth/callback')
+          }
         }
       });
 
       if (error) throw error;
 
-      // Show confirmation message
-      setLoading(false);
-      router.replace({
-        pathname: '/confirmation',
-        params: { email: formData.email }
-      });
+      // Check if this user was invited to a company
+      const { data: invitations, error: invitationError } = await supabase
+        .from('company_invitations')
+        .select('company_id, role')
+        .eq('email', userEmail)
+        .eq('status', 'pending')
+        .limit(1);
+
+      if (invitationError) {
+        console.warn('Error checking for invitations:', invitationError);
+      }
+
+      // Log the email being used for confirmation
+      console.log('Registration successful. Confirmation email sent to:', userEmail);
+
+      if (invitations && invitations.length > 0) {
+        // If user was invited, route them to the company selection screen
+        setLoading(false);
+        router.replace('/company-select');
+      } else {
+        // Show confirmation message with the actual email used for signup
+        setLoading(false);
+        router.replace({
+          pathname: '/confirmation',
+          params: { email: userEmail }
+        });
+      }
 
     } catch (err) {
       if (err instanceof Error) {
@@ -234,8 +241,35 @@ export default function RegisterScreen() {
   };
 
   const validateForm = () => {
-    // Implement form validation logic here
-    return true; // Placeholder return, actual implementation needed
+    // Validation logic
+    if (!formData.email.trim()) {
+      setError('Email is required');
+      return false;
+    }
+
+    if (!formData.email.includes('@')) {
+      setError('Please enter a valid email address');
+      return false;
+    }
+
+    if (!formData.password.trim()) {
+      setError('Password is required');
+      return false;
+    }
+
+    if (formData.password.length < 8) {
+      setError('Password must be at least 8 characters');
+      return false;
+    }
+
+    if (formData.password !== formData.confirmPassword) {
+      setError('Passwords do not match');
+      return false;
+    }
+
+    // Additional validations can be added here
+
+    return true;
   };
 
   return (
