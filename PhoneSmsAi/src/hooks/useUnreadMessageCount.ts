@@ -43,7 +43,7 @@ export function useUnreadMessageCount() {
         phoneNumbersWithUnread.add(msg.from_number);
       }
     });
-    
+  
     return phoneNumbersWithUnread.size;
   };
   
@@ -51,9 +51,9 @@ export function useUnreadMessageCount() {
   useEffect(() => {
     // Only update if there are messages to analyze
     if (messages.length > 0) {
-      const newCount = calculateUnreadCount();
-      if (unreadCount !== newCount) {
-        setUnreadCount(newCount);
+    const newCount = calculateUnreadCount();
+    if (unreadCount !== newCount) {
+      setUnreadCount(newCount);
         console.log(`[useUnreadMessageCount] Updated unread count to ${newCount}`);
       }
     }

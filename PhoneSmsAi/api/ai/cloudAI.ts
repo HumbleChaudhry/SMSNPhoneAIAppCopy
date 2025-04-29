@@ -1276,10 +1276,10 @@ ${TIMEZONE_INSTRUCTIONS(company, currentDate, tomorrowDate)}
     }).join('\n');
     
     // Current dates for all instructions
-    const currentDateTime = new Date();
-    const tomorrowDate = new Date(currentDateTime);
-    tomorrowDate.setDate(currentDateTime.getDate() + 1);
-    
+      const currentDateTime = new Date();
+      const tomorrowDate = new Date(currentDateTime);
+      tomorrowDate.setDate(currentDateTime.getDate() + 1);
+      
     // Add specific instructions for getClientMeetings tool
     let clientMeetingsInstructions = '';
     if (toolName === 'getClientMeetings' && toolResult?.content?.[0]?.text) {

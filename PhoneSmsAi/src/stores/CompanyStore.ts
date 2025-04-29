@@ -33,10 +33,17 @@ export interface Company {
   knowledge?: any;
   service_areas?: any[];
   city: string;
+  region?: string;
   country: string;
   subscription_tier: string;
   total_unread_count?: number;
   twilio_phone_number?: string;
+  verification_status?: 'pending' | 'verified' | 'rejected';
+  verification_details?: {
+    verified_at?: string;
+    verification_method?: string;
+    verification_error?: string;
+  };
 }
 
 interface CompanyState {
@@ -92,6 +99,9 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       set({ company });
     } catch (error) {
       console.error('Error setting company:', error);
+      if (error instanceof Error) {
+        set({ error: error.message });
+      }
     }
   },
   
@@ -108,7 +118,7 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
         .select('*')
         .order('name');
         
-      if (error) throw new Error(error.message);
+      if (error) throw error;
       
       // Try to apply saved order if it exists
       const savedOrderString = await AsyncStorage.getItem('companyOrder');
@@ -149,7 +159,9 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       
     } catch (error) {
       console.error('Error fetching companies:', error);
-      set({ error: error.message, loading: false });
+      if (error instanceof Error) {
+        set({ error: error.message, loading: false });
+      }
     }
   },
   
@@ -187,6 +199,9 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       }
     } catch (error) {
       console.error('Error loading company order:', error);
+      if (error instanceof Error) {
+        set({ error: error.message });
+      }
     }
   },
 
@@ -212,18 +227,27 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       });
       
       // Show success toast notification
-      useToastStore.getState().showToast(`${company.name} created successfully!`, 'success');
+      useToastStore.getState().show({
+        message: `${company.name} created successfully!`,
+        type: 'success',
+        duration: 3000
+      });
       
       return company;
-    } catch (error: unknown) {
+    } catch (error) {
       console.error('Error creating company:', error);
+      const errorMessage = error instanceof Error ? error.message : 'Unknown error creating company';
       set({ 
-        error: error instanceof Error ? error.message : 'Unknown error creating company', 
+        error: errorMessage, 
         loading: false 
       });
       
       // Show error toast
-      useToastStore.getState().showToast('Failed to create company', 'error');
+      useToastStore.getState().show({
+        message: errorMessage,
+        type: 'error',
+        duration: 3000
+      });
       
       return null;
     }
@@ -251,6 +275,9 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       }
     } catch (error) {
       console.error('Error updating company:', error);
+      if (error instanceof Error) {
+        set({ error: error.message });
+      }
       throw error;
     }
   },
@@ -276,10 +303,13 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
 
       await get().fetchCompanies();
     } catch (error) {
-      set({ 
-        error: error instanceof Error ? error.message : 'Failed to archive company',
-        loading: false 
-      });
+      console.error('Error archiving company:', error);
+      if (error instanceof Error) {
+        set({ 
+          error: error.message,
+          loading: false 
+        });
+      }
     }
   },
 
@@ -321,6 +351,9 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       await get().fetchCompanies();
     } catch (error) {
       console.error('Failed to refresh metrics:', error);
+      if (error instanceof Error) {
+        set({ error: error.message });
+      }
     }
   },
 
@@ -351,10 +384,12 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       return data;
     } catch (error) {
       console.error('Error adding company:', error);
-      set({
-        error: error instanceof Error ? error.message : 'Failed to add company',
-        loading: false
-      });
+      if (error instanceof Error) {
+        set({
+          error: error.message,
+          loading: false
+        });
+      }
       return null;
     }
   },
@@ -381,10 +416,12 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       });
     } catch (error) {
       console.error('Error deleting company:', error);
-      set({
-        error: error instanceof Error ? error.message : 'Failed to delete company',
-        loading: false
-      });
+      if (error instanceof Error) {
+        set({
+          error: error.message,
+          loading: false
+        });
+      }
     }
   },
 
@@ -431,6 +468,9 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       }
     } catch (error) {
       console.error('Error loading company:', error);
+      if (error instanceof Error) {
+        set({ error: error.message });
+      }
     } finally {
       set({ companyLoading: false });
     }
@@ -456,6 +496,9 @@ export const useCompanyStore = create<CompanyState>((set, get) => ({
       return null;
     } catch (error) {
       console.error('Error refreshing company:', error);
+      if (error instanceof Error) {
+        set({ error: error.message });
+      }
       throw error;
     }
   },

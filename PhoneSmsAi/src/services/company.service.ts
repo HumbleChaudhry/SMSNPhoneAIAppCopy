@@ -62,11 +62,11 @@ export const safeCreateCompany = async (data: Partial<Company>): Promise<Company
       p_status: data.status || 'active',
       p_metrics: data.metrics || { clientCount: 0, messageCount: 0, generatorCount: 0 },
       p_settings: data.settings || {},
-      p_phone: data.phone,
-      p_address: data.address,
-      p_city: data.city,
-      p_country: data.country,
-      p_business_hours: data.business_hours
+      p_phone: data.phone || null,
+      p_address: data.address || null,
+      p_city: data.city || null,
+      p_country: data.country || 'US',
+      p_business_hours: data.business_hours || '9am-5pm Monday to Friday'
     });
 
     if (error) throw error;

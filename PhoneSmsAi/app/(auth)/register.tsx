@@ -23,6 +23,7 @@ import Animated, {
   runOnJS,
 } from 'react-native-reanimated';
 import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
 import { supabase } from '../../lib/supabase';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -148,8 +149,21 @@ export default function RegisterScreen() {
         return;
       }
 
-      // Create new account with email and password
-      const { error } = await supabase.auth.signUp({
+      // First check if user already exists
+      const { data: existingUser, error: checkError } = await supabase
+        .from('users')
+        .select('id')
+        .eq('email', formData.email)
+        .single();
+
+      if (existingUser) {
+        setError('An account with this email already exists');
+        setLoading(false);
+        return;
+      }
+
+      // Create new account with email and password directly
+      const { data, error } = await supabase.auth.signUp({
         email: formData.email,
         password: formData.password,
         options: {
@@ -157,38 +171,29 @@ export default function RegisterScreen() {
             first_name: formData.firstName,
             last_name: formData.lastName,
             phone: formData.phone || undefined,
+            preferred_name: formData.name || undefined,
           },
-        },
+          emailRedirectTo: Platform.OS === 'web' 
+            ? 'https://clientcomm.app/auth/callback'
+            : Linking.createURL('auth/callback')
+        }
       });
 
       if (error) throw error;
 
-      // Check if this user was invited to a company
-      const { data: invitations, error: invitationError } = await supabase
-        .from('company_invitations')
-        .select('company_id, role')
-        .eq('email', formData.email)
-        .eq('status', 'pending')
-        .limit(1);
+      // Show confirmation message
+      setLoading(false);
+      router.replace({
+        pathname: '/confirmation',
+        params: { email: formData.email }
+      });
 
-      if (invitationError) {
-        console.warn('Error checking for invitations:', invitationError);
-      }
-
-      if (invitations && invitations.length > 0) {
-        // If user was invited, route them to the company selection screen
-        router.replace('/company-select');
-      } else {
-        // If this is a brand new user with no company, send them to onboarding
-        router.replace('/onboarding');
-      }
     } catch (err) {
       if (err instanceof Error) {
         setError(err.message);
       } else {
         setError('An unexpected error occurred');
       }
-    } finally {
       setLoading(false);
     }
   };

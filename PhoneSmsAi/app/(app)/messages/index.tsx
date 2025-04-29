@@ -562,7 +562,7 @@ export default function MessagesScreen() {
     const twilioNumber =
       newMessage.direction === 'inbound' ? toNumber : fromNumber;
     if (twilioNumber !== company.twilio_phone_number) return;
-    
+
     // Force a refresh of clients to update unread counts
     fetchClients().catch(err => console.error('Error refreshing clients after new message:', err));
 

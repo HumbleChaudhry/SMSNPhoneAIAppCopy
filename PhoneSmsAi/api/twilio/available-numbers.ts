@@ -1,251 +1,108 @@
 import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
-import { supabase } from '../../lib/supabase-api';
-import { validateAddress, getAreaCodesForLocation } from '../utils/address-validator';
 
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+const client = twilio(
+  process.env.TWILIO_ACCOUNT_SID,
+  process.env.TWILIO_AUTH_TOKEN
+);
+
+export default async function handler(
+  req: VercelRequest,
+  res: VercelResponse
+) {
   // Set CORS headers
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS,PATCH,DELETE,POST,PUT');
-  res.setHeader('Access-Control-Allow-Headers', 'X-CSRF-Token, X-Requested-With, Accept, Accept-Version, Content-Length, Content-MD5, Content-Type, Date, X-Api-Version');
-
-  console.log('=== AVAILABLE NUMBERS API START ===');
-  console.log('Request method:', req.method);
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
-    console.log('Handling OPTIONS request');
     return res.status(200).end();
   }
 
-  if (req.method !== 'POST') {
-    console.log('Rejecting non-POST request:', req.method);
-    return res.status(405).json({ error: 'Method not allowed' });
-  }
-
   try {
-    console.log('Request body:', JSON.stringify(req.body, null, 2));
-    const { companyId, userId, areaCode, countryCode = '1', callbackUrl, address } = req.body;
-
-    console.log('Parsed parameters:', { companyId, userId, areaCode, countryCode, address });
-
-    if (!companyId || !userId) {
-      console.log('Missing required parameters');
-      return res.status(400).json({ error: 'Missing required parameters' });
-    }
-
-    // Debug: Check the Supabase client configuration
-    console.log('Supabase client URL:', process.env.SUPABASE_URL);
-    console.log('Using Supabase service role key:', !!process.env.SUPABASE_SERVICE_ROLE_KEY);
-    
-    // Debug: Check if user exists in auth
-    console.log('Checking if user exists...');
-    const { data: userData, error: userError } = await supabase
-      .from('users')
-      .select('id, email')
-      .eq('id', userId)
-      .maybeSingle();
-      
-    console.log('User data:', userData);
-    console.log('User error:', userError);
-
-    // Debug: Check if company exists using direct query first
-    console.log('Checking company using direct query...');
-    const { data: directCompany, error: directCompanyError } = await supabase
-      .from('companies')
-      .select('id, name, twilio_phone_number, address, city, country')
-      .eq('id', companyId)
-      .maybeSingle();
-      
-    console.log('Direct company query result:', directCompany);
-    console.log('Direct company query error:', directCompanyError);
-
-    // Now try with security definer function
-    console.log('Checking company using security definer function...');
-    const { data: company, error: companyError } = await supabase
-      .rpc('find_company_by_id', { company_id_param: companyId })
-      .single();
-
-    console.log('Security definer company result:', company);
-    console.log('Security definer company error:', companyError);
-    
-    if (companyError || !company) {
-      console.error('Error fetching company with security definer function:', companyError);
-      return res.status(404).json({ error: 'Company not found' });
-    }
-
-    // Define company data interface to fix type issues
-    interface CompanyData {
-      id?: string;
-      name?: string;
-      twilio_phone_number?: string;
-      address?: string;
+    const {
+      areaCode,
+      city,
+      region,
+      postalCode,
+      countryCode = '1',
+      excludeTollFree = 'true'
+    } = req.query as {
+      areaCode?: string;
       city?: string;
-      country?: string;
+      region?: string;
+      postalCode?: string;
+      countryCode?: string;
+      excludeTollFree?: string;
+    };
+
+    // Validate country code
+    if (!countryCode) {
+      return res.status(400).json({ error: 'Country code is required' });
     }
 
-    // Check if company already has a number
-    console.log('Checking if company already has a phone number...');
-    const companyData: CompanyData = directCompany || {}; // Typed as CompanyData
-    
-    if (companyData.twilio_phone_number) {
-      console.log('Company already has a phone number:', companyData.twilio_phone_number);
-      return res.status(200).json({ 
-        success: true, 
-        message: 'Company already has a phone number', 
-        existingNumber: companyData.twilio_phone_number,
-        availableNumbers: []
-      });
+    // Build search params for local numbers only
+    const searchParams = {
+      limit: 20,
+      smsEnabled: true,
+      voiceEnabled: true,
+      excludeAllAddressRequired: true,
+      excludeLocalAddressRequired: true,
+      excludeForeignAddressRequired: true
+    } as any; // Type assertion since we know these are valid Twilio params
+
+    // Add location-based search parameters
+    if (areaCode) {
+      searchParams.areaCode = parseInt(areaCode, 10);
+    }
+    if (city) {
+      searchParams.inLocality = city;
+    }
+    if (region) {
+      searchParams.inRegion = region;
+    }
+    if (postalCode) {
+      searchParams.inPostalCode = postalCode;
     }
 
-    // Debug: Check company-member relationship
-    console.log('Debugging company-member relationship...');
-    const { data: membershipData, error: membershipError } = await supabase
-      .from('company_members')
-      .select('*')
-      .eq('company_id', companyId)
-      .eq('user_id', userId);
-      
-    console.log('Membership data:', membershipData);
-    console.log('Membership error:', membershipError);
-
-    // Initialize Twilio client
-    console.log('Initializing Twilio client...');
-    const twilioClient = twilio(
-      process.env.TWILIO_ACCOUNT_SID,
-      process.env.TWILIO_AUTH_TOKEN
-    );
-
-    // Get the area codes to search for
-    let areaCodesToTry: string[] = [];
-    let validatedAddressInfo = null;
-    
-    // First, try to validate the company address to get relevant area codes
-    if (companyData.address || address) {
-      console.log('Validating address to get area codes...');
-      validatedAddressInfo = await validateAddress(address || companyData.address);
-      
-      if (validatedAddressInfo) {
-        console.log('Address validation successful:', validatedAddressInfo);
-        
-        // Update company with validated geo data if needed
-        if (!companyData.city || !companyData.country) {
-          console.log('Updating company with validated geo data...');
-          await supabase
-            .from('companies')
-            .update({
-              city: validatedAddressInfo.city,
-              country: validatedAddressInfo.countryCode,
-              // Store any other useful data
-            })
-            .eq('id', companyId);
-        }
-        
-        // Use the area codes from the validated address
-        if (validatedAddressInfo.areaCodes && validatedAddressInfo.areaCodes.length > 0) {
-          areaCodesToTry = validatedAddressInfo.areaCodes;
-          console.log('Using area codes from validated address:', areaCodesToTry);
-        }
-      } else {
-        console.log('Address validation failed, falling back to defaults');
-      }
-    }
-    
-    // If we don't have area codes from the address or a manually specified one, use defaults
-    if (areaCodesToTry.length === 0) {
-      if (areaCode) {
-        console.log(`Using manually specified area code: ${areaCode}`);
-        areaCodesToTry = [areaCode];
-      } else {
-        console.log('No area codes found. Cannot proceed without either a valid address or specified area code.');
-        return res.status(400).json({
-          error: 'No valid area codes found',
-          message: 'Please provide a valid company address or specify an area code'
+    // Exclude toll-free numbers if specified
+    if (excludeTollFree === 'true') {
+      searchParams.excludeAllAddressRequired = true;
+      searchParams.excludeLocalAddressRequired = true;
+      searchParams.excludeForeignAddressRequired = true;
+      // Additional check to filter out toll-free area codes
+      const tollFreeAreaCodes = ['800', '888', '877', '866', '855', '844', '833'];
+      if (areaCode && tollFreeAreaCodes.includes(areaCode)) {
+        return res.status(400).json({ 
+          error: 'Toll-free numbers are not supported' 
         });
       }
     }
 
-    // Map dialing code to ISO country code
-    const countryCodeMap: Record<string, string> = {
-      "1": "US",
-      "44": "GB",
-      "61": "AU",
-      "64": "NZ",
-      // Add more as needed
-    };
+    // Search for available phone numbers
+    const availableNumbers = await client.availablePhoneNumbers(countryCode)
+      .local
+      .list(searchParams);
 
-    const isoCountryCode = countryCodeMap[countryCode] || "US";
-    console.log(`Using ISO country code: ${isoCountryCode} for dialing code: ${countryCode}`);
-
-    // Try each area code until we find numbers
-    console.log('Searching for numbers with area codes:', areaCodesToTry);
-    let allAvailableNumbers: any[] = [];
-    
-    for (const areaCodeToTry of areaCodesToTry) {
-      if (allAvailableNumbers.length >= 20) break; // Stop once we have enough numbers
-      
-      try {
-        console.log(`Trying area code: ${areaCodeToTry}`);
-        // Search for available phone numbers
-        const numberParams = { 
-          areaCode: parseInt(areaCodeToTry, 10), 
-          limit: 20 - allAvailableNumbers.length,
-          smsEnabled: true
-        };
-        
-        const newNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
-          .local
-          .list(numberParams);
-          
-        if (newNumbers && newNumbers.length > 0) {
-          console.log(`Found ${newNumbers.length} numbers with area code ${areaCodeToTry}`);
-          allAvailableNumbers = [...allAvailableNumbers, ...newNumbers];
-        }
-      } catch (error) {
-        console.error(`Error searching for numbers with area code ${areaCodeToTry}:`, error);
-        // Continue to the next area code
-      }
-    }
-
-    console.log(`Total available numbers found: ${allAvailableNumbers.length}`);
-
-    if (allAvailableNumbers.length === 0) {
-      console.log('No available numbers found in the specified area codes');
-      return res.status(404).json({ 
-        error: 'No available phone numbers found',
-        message: `No phone numbers found with any of the area codes: ${areaCodesToTry.join(', ')}. Please try a different area code or location.`
-      });
-    }
-
-    // Map the numbers to a simpler format with pricing info
-    const formattedNumbers = allAvailableNumbers.map(num => ({
-      phoneNumber: num.phoneNumber,
-      friendlyName: num.friendlyName,
-      locality: num.locality,
-      region: num.region,
-      capabilities: num.capabilities,
-      price: {
-        monthly: '1.00', // Standard price
-        purchase: '1.00' // One-time purchase fee
-      }
+    // Format the response
+    const numbers = availableNumbers.map(number => ({
+      phoneNumber: number.phoneNumber,
+      friendlyName: number.friendlyName,
+      locality: number.locality,
+      region: number.region,
+      postalCode: number.postalCode,
+      capabilities: number.capabilities
     }));
 
-    console.log('Returning success response with available numbers');
-    
-    // Return the available numbers along with address validation info
     return res.status(200).json({
       success: true,
-      availableNumbers: formattedNumbers,
-      addressInfo: validatedAddressInfo
+      numbers
     });
+
   } catch (error) {
-    console.error('Error searching for phone numbers:', error);
-    console.error('Error details:', error instanceof Error ? error.stack : 'Unknown error');
-    return res.status(500).json({ 
-      error: 'Failed to search for phone numbers',
-      details: error instanceof Error ? error.message : 'Unknown error'
+    console.error('Error fetching available numbers:', error);
+    return res.status(500).json({
+      error: error instanceof Error ? error.message : 'Failed to fetch available numbers'
     });
-  } finally {
-    console.log('=== AVAILABLE NUMBERS API END ===');
   }
 } 

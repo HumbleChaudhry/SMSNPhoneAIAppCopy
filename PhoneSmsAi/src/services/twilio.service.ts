@@ -116,9 +116,13 @@ export const testTwilioSetup = async (): Promise<boolean> => {
 
 // Get available Twilio numbers for a company
 export const getAvailableTwilioNumbers = async (
-  companyId: string,
   areaCode?: string,
-  countryCode: string = '1'
+  countryCode: string = '1',
+  location?: {
+    city?: string;
+    region?: string;
+    postalCode?: string;
+  }
 ): Promise<{
   success: boolean;
   availableNumbers?: Array<{
@@ -127,71 +131,35 @@ export const getAvailableTwilioNumbers = async (
     locality?: string;
     region?: string;
   }>;
-  existingNumber?: string;
   error?: string;
 }> => {
   try {
-    // Get current user to validate
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      throw new Error('User not authenticated');
-    }
+    // Build the search parameters
+    const searchParams = new URLSearchParams();
+    if (areaCode) searchParams.append('areaCode', areaCode);
+    if (location?.city) searchParams.append('city', location.city);
+    if (location?.region) searchParams.append('region', location.region);
+    if (location?.postalCode) searchParams.append('postalCode', location.postalCode);
+    searchParams.append('countryCode', countryCode);
+    searchParams.append('excludeTollFree', 'true'); // Explicitly exclude toll-free numbers
+    searchParams.append('capabilities', 'SMS,Voice'); // Ensure numbers support both SMS and Voice
 
-    console.log('Searching for Twilio numbers:', { companyId, areaCode, countryCode });
-    
-    // Use the API_URL from environment variables or fallback to the default
-    const apiUrl = API_URL || 'https://www.clientcomm.app';
-    
-    const response = await fetch(`${apiUrl}/api/twilio/available-numbers`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({
-        companyId,
-        userId: user.id,
-        areaCode,
-        countryCode,
-        // Include callback URL for Twilio authorization if needed
-        callbackUrl: TWILIO_CALLBACK_URL
-      }),
-    });
+    const response = await fetch(`/api/twilio/available-numbers?${searchParams.toString()}`);
+    const data = await response.json();
 
     if (!response.ok) {
-      const errorText = await response.text();
-      let errorMessage;
-      
-      try {
-        const errorJson = JSON.parse(errorText);
-        errorMessage = errorJson.error || errorJson.message || errorText;
-      } catch {
-        errorMessage = errorText;
-      }
-      
-      console.error('API Error Response for number search:', {
-        status: response.status,
-        statusText: response.statusText,
-        error: errorMessage
-      });
-      
-      return {
-        success: false,
-        error: errorMessage
-      };
+      throw new Error(data.error || 'Failed to fetch available numbers');
     }
 
-    const data = await response.json();
     return {
       success: true,
-      availableNumbers: data.availableNumbers,
-      existingNumber: data.existingNumber
+      availableNumbers: data.numbers
     };
   } catch (error) {
-    console.error('Failed to get available Twilio numbers:', error);
+    console.error('Error fetching available numbers:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error searching for numbers'
+      error: error instanceof Error ? error.message : 'Failed to fetch available numbers'
     };
   }
 };

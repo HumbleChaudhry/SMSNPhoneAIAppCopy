@@ -166,6 +166,15 @@ export default function OnboardingFlow({
   const [loadingNumbers, setLoadingNumbers] = useState(false);
   const [numbersError, setNumbersError] = useState<string | null>(null);
 
+  // Add this after the twilioStatus state
+  const [verificationStatus, setVerificationStatus] = useState<{
+    loading: boolean;
+    verified?: boolean;
+    error?: string;
+  }>({
+    loading: false
+  });
+
   // Focus input on step change if needed
   useEffect(() => {
     const currentStepData = steps[currentStep];
@@ -207,59 +216,26 @@ export default function OnboardingFlow({
         setNumbersError(null);
         
         try {
-          // Create the company first to have a companyId
-          if (!formData.companyId) {
-            const companyData = {
-              name: formData.name,
-              phone: formData.phone || undefined,
-              address: formData.address || undefined,
-              city: formData.city || undefined,
-              region: formData.region || undefined,
-              country: formData.country || undefined,
-              business_hours: formData.businessHours || '9am-5pm Monday to Friday',
-            };
-            
-            const company = await createCompany(companyData);
-            if (company && company.id) {
-              setFormData(prev => ({
-                ...prev,
-                companyId: company.id,
-              }));
-              
-              // Get available numbers - use address-derived area code if available
-              const areaCode = formData.city ? undefined : undefined; // You might need to implement a function to determine area code from city
-              const { success, availableNumbers: numbers, error } = 
-                await getAvailableTwilioNumbers(
-                  company.id,
-                  areaCode,
-                  formData.countryCode // Use country code from dial codes or from address
-                );
-              
-              if (success && numbers && numbers.length > 0) {
-                setAvailableNumbers(numbers);
-              } else {
-                setNumbersError(error || 'No phone numbers available. Please try a different country.');
+          // Get available numbers directly without creating company first
+          const { success, availableNumbers: numbers, error } = 
+            await getAvailableTwilioNumbers(
+              undefined, // areaCode
+              formData.countryCode, // countryCode
+              { // location object
+                city: formData.city,
+                region: formData.region,
+                postalCode: formData.postalCode
               }
-            }
+            );
+          
+          if (success && numbers && numbers.length > 0) {
+            setAvailableNumbers(numbers);
           } else {
-            // Company already created, just get available numbers
-            const areaCode = formData.city ? undefined : undefined; // You might need to implement a function to determine area code from city
-            const { success, availableNumbers: numbers, error } = 
-              await getAvailableTwilioNumbers(
-                formData.companyId,
-                areaCode,
-                formData.countryCode // Use country code from dial codes or from address
-              );
-            
-            if (success && numbers && numbers.length > 0) {
-              setAvailableNumbers(numbers);
-            } else {
-              setNumbersError(error || 'No phone numbers available. Please try a different country.');
-            }
+            setNumbersError(error || 'No phone numbers available. Please try a different country.');
           }
         } catch (err) {
           setNumbersError(
-            err instanceof Error ? err.message : 'Failed to fetch available phone numbers'
+            err instanceof Error ? err.message : 'Failed to fetch available numbers'
           );
         } finally {
           setLoadingNumbers(false);
@@ -268,7 +244,7 @@ export default function OnboardingFlow({
     };
     
     fetchAvailableNumbers();
-  }, [currentStep, formData.countryCode, formData.companyId]);
+  }, [currentStep, formData.countryCode]);
 
   // Add debounce function to limit API calls
   const debounce = (func: (...args: any[]) => void, delay: number) => {
@@ -346,18 +322,21 @@ export default function OnboardingFlow({
         }
       
       // Use Geocoding API to get details about the address
-      const response = await axios.get(
+      const response = await fetch(
         `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(suggestion)}&key=${googleMapsApiKey}`
       );
       
-      if (response.data.results && response.data.results.length > 0) {
-        const addressComponents = response.data.results[0].address_components;
+      const data = await response.json();
+      
+      if (data.status === 'OK' && data.results && data.results.length > 0) {
+        const addressComponents = data.results[0].address_components;
         
-        // Extract city, region, and country
+        // Extract city, region, country, and postal code
         let city: string | undefined;
         let region: string | undefined;
         let country: string | undefined;
         let countryCode: string | undefined;
+        let postalCode: string | undefined;
         
         for (const component of addressComponents) {
           const types = component.types;
@@ -369,17 +348,10 @@ export default function OnboardingFlow({
           } else if (types.includes('country')) {
             country = component.long_name;
             countryCode = component.short_name;
+          } else if (types.includes('postal_code')) {
+            postalCode = component.long_name;
           }
         }
-        
-        // Update state with extracted location data
-        const locationData = { 
-          city, 
-          region, 
-          country, 
-          countryCode 
-        };
-        setAddressLocation(locationData);
         
         // Update formData with the extracted location data
         setFormData(prev => ({
@@ -388,17 +360,147 @@ export default function OnboardingFlow({
           region: region || '',
           country: country || '',
           countryCode: countryCode || '',
+          postalCode: postalCode || ''
         }));
         
-        console.log('Extracted location data:', locationData);
+        console.log('Extracted location data:', {
+          city,
+          region,
+          country,
+          countryCode,
+          postalCode
+        });
       }
     } catch (error) {
       console.error('Error extracting location data:', error);
     }
   };
 
+  // Add this function to verify company
+  const verifyCompany = async (companyData: {
+    name: string;
+    address?: string;
+    city?: string;
+    region?: string;
+    country?: string;
+  }) => {
+    try {
+      setVerificationStatus({ loading: true });
+      
+      // Use Google Places API to verify business
+      const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
+      if (!googleMapsApiKey) {
+        throw new Error('Google Maps API key not configured');
+      }
+
+      // First, get place ID using Places API
+      const searchQuery = encodeURIComponent(`${companyData.name} ${companyData.address}`);
+      const placesResponse = await fetch(
+        `https://maps.googleapis.com/maps/api/place/findplacefromtext/json?input=${searchQuery}&inputtype=textquery&fields=place_id,business_status&key=${googleMapsApiKey}`
+      );
+
+      const placesData = await placesResponse.json();
+      
+      if (placesData.status === 'OK' && placesData.candidates?.length > 0) {
+        const placeId = placesData.candidates[0].place_id;
+        
+        // Get detailed place information
+        const detailsResponse = await fetch(
+          `https://maps.googleapis.com/maps/api/place/details/json?place_id=${placeId}&fields=name,formatted_address,business_status,types&key=${googleMapsApiKey}`
+        );
+        
+        const detailsData = await detailsResponse.json();
+        
+        if (detailsData.status === 'OK') {
+          const place = detailsData.result;
+          
+          // Check if it's actually a business
+          const isBusinessType = place.types.some((type: string) => 
+            ['establishment', 'point_of_interest', 'store', 'restaurant', 'local_business'].includes(type)
+          );
+          
+          if (!isBusinessType) {
+            setVerificationStatus({
+              loading: false,
+              verified: false,
+              error: 'Location does not appear to be a business'
+            });
+            return false;
+          }
+          
+          // Check business status
+          if (place.business_status === 'OPERATIONAL') {
+            setVerificationStatus({
+              loading: false,
+              verified: true
+            });
+            return true;
+          } else {
+            setVerificationStatus({
+              loading: false,
+              verified: false,
+              error: 'Business appears to be closed or not operational'
+            });
+            return false;
+          }
+        }
+      }
+      
+      setVerificationStatus({
+        loading: false,
+        verified: false,
+        error: 'Could not verify business. Please ensure the business name and address are correct.'
+      });
+      return false;
+      
+    } catch (error) {
+      console.error('Error verifying company:', error);
+      setVerificationStatus({
+        loading: false,
+        verified: false,
+        error: error instanceof Error ? error.message : 'Failed to verify business'
+      });
+      return false;
+    }
+  };
+
+  // Add this function to fetch available numbers
+  const fetchAvailableNumbers = async () => {
+    if (!formData.countryCode) {
+      setNumbersError('Country code is required');
+      return;
+    }
+
+    setLoadingNumbers(true);
+    setNumbersError(null);
+
+    try {
+      // Get available numbers using location data
+      const { success, availableNumbers: numbers, error } = await getAvailableTwilioNumbers(
+        undefined, // No area code needed since we're using location
+        formData.countryCode,
+        formData.city || formData.region || formData.postalCode ? {
+          city: formData.city || undefined,
+          region: formData.region || undefined,
+          postalCode: formData.postalCode || undefined
+        } : undefined
+      );
+
+      if (success && numbers && numbers.length > 0) {
+        setAvailableNumbers(numbers);
+      } else {
+        setNumbersError(error || 'No phone numbers available for this location. Please try a different area.');
+      }
+    } catch (err) {
+      setNumbersError(
+        err instanceof Error ? err.message : 'Failed to fetch available phone numbers'
+      );
+    } finally {
+      setLoadingNumbers(false);
+    }
+  };
+
   const moveToNextStep = async () => {
-    // Save current step data to form data
     const currentStepData = steps[currentStep];
 
     // Do basic validation
@@ -418,45 +520,53 @@ export default function OnboardingFlow({
       setLoading(true);
 
       try {
-        // If the user has selected a specificNumber, try to purchase it
-        if (formData.specificNumber && !twilioStatus.phoneNumber) {
+        // First verify the company if we have all the required data
+        if (formData.name && formData.address) {
+          const isVerified = await verifyCompany({
+            name: formData.name,
+            address: formData.address,
+            city: formData.city,
+            region: formData.region,
+            country: formData.country
+          });
+          if (!isVerified) {
+            setLoading(false);
+            return;
+          }
+        }
+
+        // If we have a selected phone number, create the company and assign number
+        if (formData.specificNumber) {
           setTwilioStatus({ loading: true });
 
-          // Ensure we have a company ID
-          let companyId = formData.companyId;
-          if (!companyId) {
           // Create the company first
-          const companyData = {
+          const company = await createCompany({
             name: formData.name,
             phone: formData.phone || undefined,
             address: formData.address || undefined,
-              city: formData.city || undefined,
-              region: formData.region || undefined,
-              country: formData.country || undefined,
-              business_hours: formData.businessHours || '9am-5pm Monday to Friday',
-            };
-
-            const company = await createCompany(companyData);
-            if (company && company.id) {
-              companyId = company.id;
-              setFormData(prev => ({ ...prev, companyId: company.id }));
-            } else {
-              setError('Failed to create company');
-              setLoading(false);
-              return;
+            city: formData.city || undefined,
+            region: formData.region || undefined,
+            country: formData.country || undefined,
+            business_hours: formData.businessHours || '9am-5pm Monday to Friday',
+            verification_status: verificationStatus.verified ? 'verified' : 'pending',
+            verification_details: {
+              verified_at: verificationStatus.verified ? new Date().toISOString() : undefined,
+              verification_method: 'google_places',
+              verification_error: verificationStatus.error || undefined
             }
-          }
+          });
 
-          // Purchase the specific Twilio number
+            if (company && company.id) {
+            // Purchase the specific Twilio number
               const {
                 success,
                 phoneNumber,
                 error: twilioError,
               } = await purchaseTwilioNumber(
-            companyId,
-            undefined,  // no area code, using specific number
-            formData.countryCode || '1',
-            formData.specificNumber
+                company.id,
+              undefined,
+              formData.countryCode || '1',
+              formData.specificNumber
               );
 
               if (success && phoneNumber) {
@@ -465,52 +575,40 @@ export default function OnboardingFlow({
                   phoneNumber,
                 });
 
-                // Add the purchased number to the form data
-                setFormData((prev) => ({
-                  ...prev,
-                  twilioPhoneNumber: phoneNumber,
-            }));
+              // Update the company with the Twilio phone number
+              try {
+                await supabase
+                  .from('companies')
+                  .update({ twilio_phone_number: phoneNumber })
+                  .eq('id', company.id);
 
-            // Explicitly update the company record with the Twilio phone number
-            try {
-              const { error: updateError } = await supabase
-                .from('companies')
-                .update({ twilio_phone_number: phoneNumber })
-                .eq('id', companyId);
-                
-              if (updateError) {
-                console.error('Error updating company with phone number:', updateError);
-              } else {
-                console.log('Company updated with Twilio phone number:', phoneNumber);
-              }
-            } catch (updateErr) {
-              console.error('Failed to update company with Twilio number:', updateErr);
-            }
+                // Show success toast
+                useToastStore.getState().show({
+                  message: `Phone number ${phoneNumber} assigned successfully!`,
+                  type: 'success',
+                  duration: 3000
+                });
 
-                // Complete the onboarding
-                setTimeout(() => {
-              // Show success toast
-              useToastStore.getState().showToast(`Phone number ${phoneNumber} assigned successfully!`, 'success');
+                // Complete onboarding
                   onComplete({
                     ...formData,
                     twilioPhoneNumber: phoneNumber,
+                  companyId: company.id
                   });
-                }, 1000);
+              } catch (updateErr) {
+                console.error('Failed to update company with Twilio number:', updateErr);
+                throw updateErr;
+              }
               } else {
                 setTwilioStatus({
                   loading: false,
                   error: twilioError || 'Failed to purchase phone number',
                 });
-
-                // Still return the company data
-                onComplete({
-                  ...formData,
-              companyId,
-                });
-              }
+              throw new Error(twilioError || 'Failed to purchase phone number');
+            }
+          }
             } else {
-          // No specific number provided or already have a number, just complete
-          onComplete(formData);
+          throw new Error('No phone number selected');
         }
       } catch (err) {
         console.error('Error in final onboarding step:', err);
@@ -860,7 +958,7 @@ export default function OnboardingFlow({
                 name="check-circle"
                 size={24}
                             color="#8f0b0b"
-                          />
+              />
                         )}
                       </TouchableOpacity>
                     )}
@@ -941,12 +1039,41 @@ export default function OnboardingFlow({
     return true;
   }
 
+  // Add sign out button
+  const renderSignOutButton = () => (
+    <TouchableOpacity
+      style={styles.signOutButton}
+      onPress={handleSignOut}
+      activeOpacity={0.7}
+    >
+      <Icon name="logout" size={20} color="#8F0B0B" />
+      <Text style={styles.signOutText}>Sign Out</Text>
+    </TouchableOpacity>
+  );
+
+  // Add back button
+  const renderBackButton = () => (
+    <TouchableOpacity
+      style={styles.backButton}
+      onPress={moveToPreviousStep}
+      activeOpacity={0.7}
+    >
+      <Icon name="arrow-back" size={24} color="#8F0B0B" />
+    </TouchableOpacity>
+  );
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
     >
+      {/* Add header with back and sign out buttons */}
+      <View style={styles.header}>
+        {currentStep > 0 && renderBackButton()}
+        {renderSignOutButton()}
+      </View>
+
       <View style={styles.progressIndicatorContainer}>
         {renderProgressIndicator()}
       </View>
@@ -1187,5 +1314,15 @@ const styles = StyleSheet.create({
   },
   button: {
     marginVertical: 8,
+  },
+  header: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: Platform.OS === 'ios' ? 60 : 20,
+    paddingBottom: 10,
+    width: '100%',
+    zIndex: 10,
   },
 });

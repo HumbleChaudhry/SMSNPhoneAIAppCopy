@@ -211,7 +211,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
 
   subscribeToMessages: () => {
     console.log('Setting up message subscription');
-
+    
     // Register notification response handler for tapping on notifications
     const responseListener = Notifications.addNotificationResponseReceivedListener(response => {
       const data = response.notification.request.content.data;
@@ -225,7 +225,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         Linking.openURL(`${Linking.createURL('/messages/')}${data.phoneNumber}`);
       }
     });
-
+    
     const channel = supabase
       .channel('messages-channel')
       .on(
@@ -274,7 +274,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
               if (!currentCompany || currentCompany.id !== newMessage.company_id) {
                 console.log('Message is for a different company than currently selected, skipping notification');
                 return;
-              }
+                }
               
               // Check if message notifications are enabled
               let messageNotificationsEnabled = true;
@@ -370,7 +370,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       .subscribe((status) => {
         console.log('Supabase real-time subscription status:', status);
       });
-
+    
     // Store the channel and response listener for cleanup
     set({ messageSubscription: { channel, responseListener } });
   },
@@ -480,19 +480,19 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         responseData = await response.json();
       }
 
-      // Update optimistic message in state with actual message ID
-      set(state => ({
-        messages: state.messages.map(m => 
-          m.id === tempId
-            ? {
-                ...m, 
-                status: 'sent',
+        // Update optimistic message in state with actual message ID
+        set(state => ({
+          messages: state.messages.map(m => 
+            m.id === tempId
+              ? {
+                  ...m, 
+                  status: 'sent',
                 id: responseData?.id || m.id,
                 message_id: responseData?.twilio_sid || responseData?.messageId || null
-              }
-            : m
-        ),
-      }));
+                }
+              : m
+          ),
+        }));
 
       return responseData;
     } catch (error) {
