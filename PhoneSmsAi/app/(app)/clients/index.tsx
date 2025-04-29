@@ -18,6 +18,11 @@ import { useCompany } from '../../../contexts/CompanyContext';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useCallStore } from '../../../src/stores/CallStore';
 import CallScreen from '../../../app/components/call/CallScreen';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system';
+import Papa from 'papaparse';
+import XLSX from 'xlsx';
+import { supabase } from '../../../lib/supabase';
 
 export default function ClientsScreen() {
   const theme = useTheme();
@@ -36,6 +41,10 @@ export default function ClientsScreen() {
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [callModalVisible, setCallModalVisible] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState('');
+  const [importSuccess, setImportSuccess] = useState('');
+  const [importModalVisible, setImportModalVisible] = useState(false);
 
   const handleSearch = async (query: string) => {
     setSearchQuery(query);
@@ -92,6 +101,72 @@ export default function ClientsScreen() {
     await refreshClients();
     setRefreshing(false);
   }, []);
+
+  const handleImportPress = () => setImportModalVisible(true);
+
+  const handleFileImport = async () => {
+    setImportError('');
+    setImportSuccess('');
+    setImporting(true);
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ['text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/pdf', 'application/vnd.ms-excel', 'text/plain'],
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.type !== 'success') {
+        setImporting(false);
+        return;
+      }
+      const { uri, name } = result;
+      let clients = [];
+      if (name.endsWith('.csv') || name.endsWith('.txt')) {
+        const fileString = await FileSystem.readAsStringAsync(uri);
+        const parsed = Papa.parse(fileString, { header: true });
+        clients = parsed.data;
+      } else if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
+        const b64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
+        const workbook = XLSX.read(b64, { type: 'base64' });
+        const sheetName = workbook.SheetNames[0];
+        clients = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
+      } else if (name.endsWith('.pdf')) {
+        setImportError('PDF import is not yet supported. Please use CSV or Excel.');
+        setImporting(false);
+        return;
+      } else {
+        setImportError('Unsupported file type. Please use CSV or Excel.');
+        setImporting(false);
+        return;
+      }
+      // Validate required fields
+      const requiredFields = ['name', 'phone'];
+      const missingFields = requiredFields.filter(f => !Object.keys(clients[0] || {}).includes(f));
+      if (missingFields.length > 0) {
+        setImportError(`Missing required fields: ${missingFields.join(', ')}`);
+        setImporting(false);
+        return;
+      }
+      // Import clients
+      let imported = 0;
+      for (const client of clients) {
+        if (client.name && client.phone) {
+          await supabase.from('clients').insert({
+            name: client.name,
+            phone: client.phone,
+            email: client.email || null,
+            notes: client.notes || null,
+            company_id: company?.id,
+          });
+          imported++;
+        }
+      }
+      setImportSuccess(`Successfully imported ${imported} clients.`);
+    } catch (err) {
+      setImportError('Failed to import clients.');
+    } finally {
+      setImporting(false);
+    }
+  };
 
   useEffect(() => {
     let isMounted = true;
@@ -224,20 +299,20 @@ export default function ClientsScreen() {
                       onPress={() => handleCallPress(client.phone, client.name)}
                       style={styles.actionButton}
                     />
-                    <IconButton
-                      icon="message-text"
-                      iconColor="#8f0b0b"
+                  <IconButton
+                    icon="message-text"
+                    iconColor="#8f0b0b"
                       size={20}
-                      onPress={() => router.push(`/messages/${client.id}`)}
+                    onPress={() => router.push(`/messages/${client.id}`)}
                       style={styles.actionButton}
-                    />
-                    <IconButton
-                      icon="delete"
-                      iconColor="#8f0b0b"
+                  />
+                  <IconButton
+                    icon="delete"
+                    iconColor="#8f0b0b"
                       size={20}
-                      onPress={() => handleDeletePress(client.id)}
+                    onPress={() => handleDeletePress(client.id)}
                       style={styles.actionButton}
-                    />
+                  />
                   </View>
                 </View>
               </TouchableOpacity>
@@ -272,6 +347,30 @@ export default function ClientsScreen() {
           <Dialog.Actions>
             <Button onPress={() => setShowDeleteDialog(false)}>Cancel</Button>
             <Button onPress={handleDeleteConfirm}>Delete</Button>
+          </Dialog.Actions>
+        </Dialog>
+      </Portal>
+
+      <Button
+        mode="contained"
+        onPress={handleImportPress}
+        style={{ margin: 8, backgroundColor: '#8f0b0b' }}
+        icon="file-upload"
+      >
+        Import Clients
+      </Button>
+
+      <Portal>
+        <Dialog visible={importModalVisible} onDismiss={() => setImportModalVisible(false)}>
+          <Dialog.Title>Import Clients</Dialog.Title>
+          <Dialog.Content>
+            <Text>Upload a CSV or Excel file with at least 'name' and 'phone' columns.</Text>
+            {importError ? <Text style={{ color: 'red' }}>{importError}</Text> : null}
+            {importSuccess ? <Text style={{ color: 'green' }}>{importSuccess}</Text> : null}
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button onPress={handleFileImport} loading={importing} disabled={importing}>Select File</Button>
+            <Button onPress={() => setImportModalVisible(false)}>Close</Button>
           </Dialog.Actions>
         </Dialog>
       </Portal>
