@@ -4,6 +4,30 @@
 
 @layer base {
   :root {
+    /* Light theme (default) */
+    --background: 0 0% 100%;
+    --foreground: 220 20% 16%;
+    --card: 0 0% 98%;
+    --card-foreground: 220 20% 16%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 220 20% 16%;
+    --primary: 0 85% 30%;  /* #8F0B0B - Dark red */
+    --primary-foreground: 0 0% 98%;
+    --secondary: 220 14% 96%;
+    --secondary-foreground: 220 20% 16%;
+    --muted: 220 14% 96%;
+    --muted-foreground: 220 10% 40%;
+    --accent: 220 14% 96%;
+    --accent-foreground: 220 20% 16%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 220 13% 91%;
+    --input: 220 13% 91%;
+    --ring: 0 85% 30%;
+    --radius: 0.5rem;
+  }
+
+  .dark {
     --background: 220 20% 14%;
     --foreground: 0 0% 98%;
     --card: 220 20% 14%;
@@ -23,7 +47,6 @@
     --border: 220 18% 20%;
     --input: 220 18% 20%;
     --ring: 0 85% 30%;
-    --radius: 0.5rem;
   }
 
   * {
@@ -98,6 +121,13 @@
 
   /* Glass effect */
   .glass-effect {
+    background: rgba(255, 255, 255, 0.7);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(0, 0, 0, 0.05);
+  }
+
+  .dark .glass-effect {
     background: rgba(30, 30, 30, 0.2);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);

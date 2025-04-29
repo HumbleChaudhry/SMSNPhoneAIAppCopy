@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils"
 import { motion, AnimatePresence } from "framer-motion"
 import { AnimatedButton } from "@/components/animated-button"
 import { GradientText } from "@/components/gradient-text"
+import { SimpleThemeToggle } from "@/components/theme-toggle"
 
 export function NavHeader() {
   const [isScrolled, setIsScrolled] = useState(false)
@@ -103,6 +104,8 @@ export function NavHeader() {
           </div>
 
           <div className="flex items-center gap-4">
+            <SimpleThemeToggle className="mr-2 text-foreground hover:text-primary" />
+
             <div className="hidden md:block">
               <AnimatedButton
                 href="/download"
@@ -186,6 +189,17 @@ export function NavHeader() {
                   ))}
 
                   <div className="h-px bg-border/40 my-4" />
+
+                  <motion.div
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -10 }}
+                    transition={{ duration: 0.2, delay: navItems.length * 0.05 + 0.05 }}
+                    className="flex items-center justify-between px-4 py-2"
+                  >
+                    <span className="text-sm font-medium">Toggle Theme</span>
+                    <SimpleThemeToggle className="text-foreground hover:text-primary" />
+                  </motion.div>
 
                   <motion.div
                     initial={{ opacity: 0, x: -10 }}

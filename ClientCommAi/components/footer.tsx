@@ -6,6 +6,7 @@ import { MessageSquareText, ArrowUpRight } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { motion } from "framer-motion"
 import { GradientText } from "@/components/gradient-text"
+import { ThemeToggle } from "@/components/theme-toggle"
 
 export function Footer() {
   const pathname = usePathname()
@@ -136,9 +137,12 @@ export function Footer() {
           transition={{ duration: 0.5, delay: 0.6 }}
         >
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
-            <p className="text-xs sm:text-sm text-muted-foreground order-2 md:order-1">
-              2025 © <span className="text-primary">ClientComm</span>
-            </p>
+            <div className="flex items-center gap-3 order-2 md:order-1">
+              <p className="text-xs sm:text-sm text-muted-foreground">
+                2025 © <span className="text-primary">ClientComm</span>
+              </p>
+              <ThemeToggle className="text-muted-foreground hover:text-foreground" />
+            </div>
             <div className="flex flex-wrap justify-center items-center gap-4 md:gap-6 order-1 md:order-2 mb-2 md:mb-0">
               {legalLinks.map((link) => (
                 <motion.div
