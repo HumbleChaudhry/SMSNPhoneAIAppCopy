@@ -10,17 +10,23 @@ export async function GET(request: NextRequest) {
   const code = requestUrl.searchParams.get('code')
   const type = requestUrl.searchParams.get('type')
 
-  if (code) {
-    const cookieStore = cookies()
-    const supabase = createRouteHandlerClient({ cookies: () => cookieStore })
+  try {
+    if (code) {
+      const cookieStore = cookies()
+      const supabase = createRouteHandlerClient({ cookies: () => cookieStore })
 
-    // Exchange the code for a session
-    await supabase.auth.exchangeCodeForSession(code)
+      // Exchange the code for a session
+      await supabase.auth.exchangeCodeForSession(code)
 
-    // If this is an email confirmation, redirect to the confirmation page
-    if (type === 'email_confirmation' || type === 'signup') {
-      return NextResponse.redirect(new URL('/auth/confirmed', requestUrl.origin))
+      // If this is an email confirmation, redirect to the confirmation page
+      if (type === 'email_confirmation' || type === 'signup') {
+        return NextResponse.redirect(new URL('/auth/confirmed', requestUrl.origin))
+      }
     }
+  } catch (error) {
+    console.error('Error in auth callback:', error)
+    // If there's an error, redirect to an error page or home page
+    return NextResponse.redirect(new URL('/?error=auth_callback_error', requestUrl.origin))
   }
 
   // For other auth flows, redirect to the home page or dashboard

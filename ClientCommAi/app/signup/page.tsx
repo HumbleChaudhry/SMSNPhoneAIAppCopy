@@ -24,6 +24,11 @@ export default function SignupPage() {
     setError(null)
 
     try {
+      // Check if Supabase client is available
+      if (!supabase) {
+        throw new Error("Authentication service is not configured. Please try again later.")
+      }
+
       // Sign up with Supabase
       const { error: signUpError } = await supabase.auth.signUp({
         email,
