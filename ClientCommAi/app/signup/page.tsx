@@ -8,17 +8,44 @@ import { Label } from "@/components/ui/label"
 import { MessageSquareText } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
+import { supabase } from "@/lib/supabase"
 
 export default function SignupPage() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [companyName, setCompanyName] = useState("")
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const router = useRouter()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    // TODO: Implement Supabase authentication
-    console.log("Signup attempt:", { email, password, companyName })
+    setLoading(true)
+    setError(null)
+
+    try {
+      // Sign up with Supabase
+      const { error: signUpError } = await supabase.auth.signUp({
+        email,
+        password,
+        options: {
+          data: {
+            company_name: companyName,
+          },
+        },
+      })
+
+      if (signUpError) {
+        throw signUpError
+      }
+
+      // Redirect to verification page or dashboard
+      router.push("/auth/verify?email=" + encodeURIComponent(email))
+    } catch (err: any) {
+      setError(err.message || "Failed to create account")
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
@@ -66,8 +93,14 @@ export default function SignupPage() {
             />
           </div>
 
-          <Button type="submit" className="w-full">
-            Create Account
+          {error && (
+            <div className="p-3 rounded-md bg-red-50 text-red-500 text-sm mb-4">
+              {error}
+            </div>
+          )}
+
+          <Button type="submit" className="w-full" disabled={loading}>
+            {loading ? "Creating Account..." : "Create Account"}
           </Button>
         </form>
 
