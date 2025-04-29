@@ -15,6 +15,8 @@ This document outlines how to set up Supabase authentication for the ClientComm 
 1. In your Supabase dashboard, go to **Authentication** > **Providers**
 2. Make sure **Email** is enabled
 3. Configure email templates if desired
+4. Enable "Confirm email" option to require email verification
+5. Customize the email confirmation template with your branding
 
 ### Configure URL Settings
 
@@ -37,13 +39,25 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=your-supabase-anon-key
 NEXT_PUBLIC_APP_URL=https://clientcomm.app
 ```
 
-## 4. Testing Authentication
+## 4. Email Confirmation Flow
+
+When a user signs up, they will:
+
+1. Receive a confirmation email with a verification link
+2. Clicking the link will redirect them to `/auth/callback` with a verification code
+3. The callback route will process the code and redirect to `/auth/confirmed`
+4. The confirmation page will show a success message and redirect to the login page
+5. The user can now log in with their verified account
+
+## 5. Testing Authentication
 
 1. Run your application locally
-2. Try signing up and logging in
-3. Verify that the authentication flow works correctly
+2. Try signing up and check for the confirmation email
+3. Click the verification link and confirm you're redirected to the confirmation page
+4. Try logging in with your verified account
+5. Verify that the entire authentication flow works correctly
 
-## 5. Mobile App Integration
+## 6. Mobile App Integration
 
 For mobile app integration, make sure your mobile app is configured to handle the deep link:
 
