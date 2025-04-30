@@ -6,6 +6,31 @@ const client = twilio(
   process.env.TWILIO_AUTH_TOKEN
 );
 
+// Add country code mapping
+const countryCodeMap: Record<string, string> = {
+  "1": "US",
+  "44": "GB",
+  "61": "AU",
+  "64": "NZ",
+  "CA": "CA", // Direct mapping for ISO codes
+  "US": "US",
+  "GB": "GB",
+  "AU": "AU",
+  "NZ": "NZ",
+  // Add more as needed
+};
+
+// Define interface for the phone number response
+interface PhoneNumberData {
+  phoneNumber: string;
+  friendlyName: string;
+  locality?: string;
+  region?: string;
+  postalCode?: string;
+  capabilities: any;
+  isTollFree?: boolean;
+}
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
@@ -25,7 +50,7 @@ export default async function handler(
       city,
       region,
       postalCode,
-      countryCode = '1',
+      countryCode = 'US',
       excludeTollFree = 'true'
     } = req.query as {
       areaCode?: string;
@@ -40,6 +65,10 @@ export default async function handler(
     if (!countryCode) {
       return res.status(400).json({ error: 'Country code is required' });
     }
+
+    // Convert dialing code to ISO country code if needed
+    const isoCountryCode = countryCodeMap[countryCode] || countryCode;
+    console.log(`Looking for numbers in country: ${isoCountryCode} (input: ${countryCode})`);
 
     // Build search params for local numbers only
     const searchParams = {
@@ -79,13 +108,18 @@ export default async function handler(
       }
     }
 
+    // Log the search parameters
+    console.log('Searching with params:', { ...searchParams, country: isoCountryCode });
+
     // Search for available phone numbers
-    const availableNumbers = await client.availablePhoneNumbers(countryCode)
+    const availableNumbers = await client.availablePhoneNumbers(isoCountryCode)
       .local
       .list(searchParams);
 
+    console.log(`Found ${availableNumbers.length} available numbers`);
+
     // Format the response
-    const numbers = availableNumbers.map(number => ({
+    const numbers: PhoneNumberData[] = availableNumbers.map(number => ({
       phoneNumber: number.phoneNumber,
       friendlyName: number.friendlyName,
       locality: number.locality,
@@ -93,6 +127,30 @@ export default async function handler(
       postalCode: number.postalCode,
       capabilities: number.capabilities
     }));
+
+    // If no local numbers found, try toll-free as fallback
+    if (numbers.length === 0 && excludeTollFree !== 'strict') {
+      console.log('No local numbers found, trying toll-free numbers');
+      const tollFreeNumbers = await client.availablePhoneNumbers(isoCountryCode)
+        .tollFree
+        .list({
+          limit: 10,
+          smsEnabled: true,
+          voiceEnabled: true
+        });
+
+      const tollFreeFormatted: PhoneNumberData[] = tollFreeNumbers.map(number => ({
+        phoneNumber: number.phoneNumber,
+        friendlyName: number.friendlyName,
+        locality: "Toll-Free",
+        region: isoCountryCode,
+        postalCode: number.postalCode || undefined,
+        capabilities: number.capabilities,
+        isTollFree: true
+      }));
+
+      numbers.push(...tollFreeFormatted);
+    }
 
     return res.status(200).json({
       success: true,

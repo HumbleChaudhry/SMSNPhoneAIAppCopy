@@ -2,6 +2,20 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 import { supabase } from '../../lib/supabase-api';
 
+// Add mapping for both dialing codes and ISO codes
+const countryCodeMap: Record<string, string> = {
+  "1": "US",
+  "44": "GB",
+  "61": "AU",
+  "64": "NZ",
+  "CA": "CA", // Direct mapping for ISO codes
+  "US": "US",
+  "GB": "GB",
+  "AU": "AU",
+  "NZ": "NZ",
+  // Add more as needed
+};
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   // Set CORS headers
   res.setHeader('Access-Control-Allow-Credentials', 'true');
@@ -22,7 +36,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       companyId, 
       userId, 
       areaCode = '415', 
-      countryCode = '1', 
+      countryCode = 'US', 
       specificNumber,
       callbackUrl,
       deauthorizeUrl
@@ -73,17 +87,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       process.env.TWILIO_AUTH_TOKEN
     );
 
-    // Add this mapping to purchase-number.ts
-    const countryCodeMap: Record<string, string> = {
-      "1": "US",
-      "44": "GB",
-      "61": "AU",
-      "64": "NZ",
-      // Add more as needed
-    };
-
-    const isoCountryCode = countryCodeMap[countryCode] || "US";
-    console.log(`Using ISO country code: ${isoCountryCode} for dialing code: ${countryCode}`);
+    // Convert dialing code to ISO country code if needed
+    const isoCountryCode = countryCodeMap[countryCode] || countryCode;
+    console.log(`Using ISO country code: ${isoCountryCode} for input code: ${countryCode}`);
 
     let phoneNumberToPurchase;
 
@@ -93,7 +99,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       console.log(`Using specific number provided by user: ${phoneNumberToPurchase}`);
     } else {
       // Search for available phone numbers
-      console.log(`Searching for a number with area code ${areaCode} in country ${countryCode}`);
+      console.log(`Searching for a number with area code ${areaCode} in country ${isoCountryCode}`);
       
       const numberParams = { 
         areaCode: parseInt(areaCode, 10), 
@@ -106,14 +112,28 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .list(numberParams);
 
       if (!availableNumbers || availableNumbers.length === 0) {
-        return res.status(404).json({ 
-          error: 'No available phone numbers found',
-          message: `No available phone numbers found with area code ${areaCode}. Please try a different area code.`
-        });
+        // Try toll-free as fallback
+        console.log('No local numbers found, trying toll-free numbers');
+        const tollFreeNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
+          .tollFree
+          .list({
+            limit: 1,
+            smsEnabled: true
+          });
+          
+        if (!tollFreeNumbers || tollFreeNumbers.length === 0) {
+          return res.status(404).json({ 
+            error: 'No available phone numbers found',
+            message: `No available phone numbers found in ${isoCountryCode}. Please try a different country code.`
+          });
+        }
+        
+        phoneNumberToPurchase = tollFreeNumbers[0].phoneNumber;
+        console.log(`Found toll-free number: ${phoneNumberToPurchase}`);
+      } else {
+        phoneNumberToPurchase = availableNumbers[0].phoneNumber;
+        console.log(`Found available local number: ${phoneNumberToPurchase}`);
       }
-
-      phoneNumberToPurchase = availableNumbers[0].phoneNumber;
-      console.log(`Found available number: ${phoneNumberToPurchase}`);
     }
 
     // Purchase the phone number
