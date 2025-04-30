@@ -714,15 +714,6 @@ export default function OnboardingFlow({
     if (error) setError(null);
   };
 
-  const handleSignOut = async () => {
-    try {
-      await supabase.auth.signOut();
-      router.replace('/(auth)/login');
-    } catch (error) {
-      console.error('Error signing out:', error);
-    }
-  };
-
   const renderCurrentStep = () => {
     const currentStepData = steps[currentStep];
     const userValue = formData[currentStepData.inputKey] || '';
@@ -1039,41 +1030,12 @@ export default function OnboardingFlow({
     return true;
   }
 
-  // Add sign out button
-  const renderSignOutButton = () => (
-    <TouchableOpacity
-      style={styles.signOutButton}
-      onPress={handleSignOut}
-      activeOpacity={0.7}
-    >
-      <Icon name="logout" size={20} color="#8F0B0B" />
-      <Text style={styles.signOutText}>Sign Out</Text>
-    </TouchableOpacity>
-  );
-
-  // Add back button
-  const renderBackButton = () => (
-    <TouchableOpacity
-      style={styles.backButton}
-      onPress={moveToPreviousStep}
-      activeOpacity={0.7}
-    >
-      <Icon name="arrow-back" size={24} color="#8F0B0B" />
-    </TouchableOpacity>
-  );
-
   return (
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 64 : 0}
     >
-      {/* Add header with back and sign out buttons */}
-      <View style={styles.header}>
-        {currentStep > 0 && renderBackButton()}
-        {renderSignOutButton()}
-      </View>
-
       <View style={styles.progressIndicatorContainer}>
         {renderProgressIndicator()}
       </View>
@@ -1212,21 +1174,6 @@ const styles = StyleSheet.create({
     color: 'green',
     marginLeft: 8,
   },
-  signOutButton: {
-    position: 'absolute',
-    top: 10,
-    right: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 8,
-    borderRadius: 5,
-    zIndex: 10,
-  },
-  signOutText: {
-    marginLeft: 5,
-    color: '#8F0B0B',
-    fontWeight: '500',
-  },
   phoneNumbersContainerWrapper: {
     width: '100%',
     marginTop: 16,
@@ -1314,15 +1261,5 @@ const styles = StyleSheet.create({
   },
   button: {
     marginVertical: 8,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'ios' ? 60 : 20,
-    paddingBottom: 10,
-    width: '100%',
-    zIndex: 10,
   },
 });

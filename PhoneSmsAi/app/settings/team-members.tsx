@@ -395,8 +395,23 @@ export default function TeamMembersScreen() {
 
   const copyInviteLink = (link: string) => {
     try {
+      // Ensure the link has a proper base URL
+      let fullLink = link;
+      if (!link.startsWith('http')) {
+        const baseUrl = Platform.OS === 'web' 
+          ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://app.clientcomm.com')
+          : 'https://app.clientcomm.com'; // Fallback for mobile
+        
+        // Handle both formats: just the token or the relative path
+        if (link.startsWith('invite/')) {
+          fullLink = `${baseUrl}/${link}`;
+        } else {
+          fullLink = `${baseUrl}/invite/${link}`;
+        }
+      }
+      
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-        navigator.clipboard.writeText(link);
+        navigator.clipboard.writeText(fullLink);
         Alert.alert('Success', 'Invitation link copied to clipboard');
       } else {
         Linking.canOpenURL('sms:').then(supported => {
@@ -409,13 +424,13 @@ export default function TeamMembersScreen() {
                 { 
                   text: 'Share via SMS', 
                   onPress: () => {
-                    Linking.openURL(`sms:?body=${encodeURIComponent(link)}`);
+                    Linking.openURL(`sms:?body=${encodeURIComponent(fullLink)}`);
                   } 
                 }
               ]
             );
           } else {
-            Alert.alert('Info', 'Copy this link manually: ' + link);
+            Alert.alert('Info', 'Copy this link manually: ' + fullLink);
           }
         });
       }
@@ -473,46 +488,74 @@ export default function TeamMembersScreen() {
     </Surface>
   );
 
-  const renderInvitationItem = ({ item }: { item: Invitation }) => (
-    <Surface style={styles.inviteCard} elevation={1}>
-      <View style={styles.inviteCardContent}>
-        <View style={styles.inviteInfo}>
-          <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
-          <View style={styles.inviteDetails}>
-            <Text variant="titleMedium">{item.email}</Text>
-            <View style={styles.inviteStatusRow}>
-              <Chip 
-                style={{ backgroundColor: '#E1BEE7' }}
-                textStyle={{ color: '#333' }}
-              >
-                {item.role in ROLES ? ROLES[item.role as RoleType].label : item.role}
-              </Chip>
-              <Text variant="bodySmall" style={{ marginLeft: 8, color: '#757575' }}>
-                Pending
-              </Text>
+  const renderInvitationItem = ({ item }: { item: Invitation }) => {
+    // Generate a proper invitation link if one doesn't exist
+    const handleCopyLink = () => {
+      if (item.invitation_link) {
+        copyInviteLink(item.invitation_link);
+      } else if (item.id) {
+        // Fallback if invitation_link isn't provided
+        const baseUrl = Platform.OS === 'web' 
+          ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://app.clientcomm.com')
+          : 'https://app.clientcomm.com';
+        
+        // Fetch token first if available
+        supabase
+          .from('company_invitations')
+          .select('token')
+          .eq('id', item.id)
+          .single()
+          .then(({ data, error }) => {
+            if (error || !data) {
+              Alert.alert('Error', 'Could not generate invitation link');
+              return;
+            }
+            
+            const inviteLink = `${baseUrl}/invite/${item.id}/${data.token}`;
+            copyInviteLink(inviteLink);
+          });
+      }
+    };
+    
+    return (
+      <Surface style={styles.inviteCard} elevation={1}>
+        <View style={styles.inviteCardContent}>
+          <View style={styles.inviteInfo}>
+            <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
+            <View style={styles.inviteDetails}>
+              <Text variant="titleMedium">{item.email}</Text>
+              <View style={styles.inviteStatusRow}>
+                <Chip 
+                  style={{ backgroundColor: '#E1BEE7' }}
+                  textStyle={{ color: '#333' }}
+                >
+                  {item.role in ROLES ? ROLES[item.role as RoleType].label : item.role}
+                </Chip>
+                <Text variant="bodySmall" style={{ marginLeft: 8, color: '#757575' }}>
+                  Pending
+                </Text>
+              </View>
             </View>
           </View>
-        </View>
-        
-        <View style={styles.inviteActions}>
-          {item.invitation_link && (
+          
+          <View style={styles.inviteActions}>
             <IconButton
               icon="content-copy"
               size={20}
               iconColor="#1976D2"
-              onPress={() => copyInviteLink(item.invitation_link!)}
+              onPress={handleCopyLink}
             />
-          )}
-          <IconButton
-            icon="close"
-            size={20}
-            iconColor="#D32F2F"
-            onPress={() => cancelInvitation(item.id)}
-          />
+            <IconButton
+              icon="close"
+              size={20}
+              iconColor="#D32F2F"
+              onPress={() => cancelInvitation(item.id)}
+            />
+          </View>
         </View>
-      </View>
-    </Surface>
-  );
+      </Surface>
+    );
+  };
 
   return (
     <View style={styles.container}>
