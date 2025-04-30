@@ -12,8 +12,14 @@ export default function ConfirmationScreen() {
   useEffect(() => {
     // Extract email from params and ensure it's a string
     const emailParam = params.email;
-    const email = typeof emailParam === 'string' ? emailParam : 
-                 (Array.isArray(emailParam) ? emailParam[0] : '');
+    
+    // Improved handling of the email parameter
+    let email = '';
+    if (typeof emailParam === 'string') {
+      email = emailParam;
+    } else if (Array.isArray(emailParam) && emailParam.length > 0) {
+      email = emailParam[0];
+    }
     
     // Set the email for display
     setDisplayEmail(email);
