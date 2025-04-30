@@ -269,15 +269,15 @@ export default function ClientsScreen() {
       {/* Custom Search Bar */}
       <View style={styles.searchContainer}>
         <View style={styles.searchRow}>
-          <View style={styles.searchBar}>
-            <MaterialCommunityIcons name="magnify" size={22} color="#8f0b0b" style={styles.searchIcon} />
-            <TextInput
-              placeholder="Search"
-              value={searchQuery}
-              onChangeText={handleSearch}
-              style={styles.searchInput}
-              placeholderTextColor="#666666"
-            />
+        <View style={styles.searchBar}>
+          <MaterialCommunityIcons name="magnify" size={22} color="#8f0b0b" style={styles.searchIcon} />
+          <TextInput
+            placeholder="Search"
+            value={searchQuery}
+            onChangeText={handleSearch}
+            style={styles.searchInput}
+            placeholderTextColor="#666666"
+          />
           </View>
           <TouchableOpacity 
             style={styles.importButton}
