@@ -2217,7 +2217,7 @@ DO NOT proceed to another tool without first responding to confirm what you just
         const isOnlyCheckingAvailability = toolState.originalClientIntent.toLowerCase().includes('check') && 
           !toolState.originalClientIntent.toLowerCase().includes('book') && 
           !toolState.originalClientIntent.toLowerCase().includes('schedule') &&
-          !toolState.originalClientIntent.toLowerCase().includes('set up') &&
+          !toolStatealClientIntent.toLowerCase().includes('set up') &&
           !toolState.originalClientIntent.toLowerCase().includes('make appointment');
         
         console.log(`Is client only checking availability? ${isOnlyCheckingAvailability ? 'YES' : 'NO'}`);
