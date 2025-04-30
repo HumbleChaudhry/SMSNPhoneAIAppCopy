@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, Alert, FlatList } from 'react-native';
+import { View, StyleSheet, ScrollView, Alert, FlatList, Platform, Linking } from 'react-native';
 import { Text, Button, List, Surface, IconButton, Portal, Modal, TextInput, Menu, Divider, Avatar, Chip, useTheme } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import { supabase } from '../../lib/supabase';
@@ -238,7 +238,9 @@ export default function TeamMembersScreen() {
         const token = inviteData.token;
         
         // Generate an invitation link
-        const baseUrl = window.location.origin || 'https://app.clientcomm.com';
+        const baseUrl = Platform.OS === 'web' 
+          ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://app.clientcomm.com')
+          : 'https://app.clientcomm.com'; // Fallback for mobile
         const inviteLink = `${baseUrl}/invite/${invitationId}/${token}`;
           
           // Show success alert with the invitation link
@@ -249,14 +251,7 @@ export default function TeamMembersScreen() {
               { 
                 text: 'Copy Link', 
                 onPress: () => {
-                  try {
-                    // Copy to clipboard functionality
-                  if (navigator && navigator.clipboard) {
-                      navigator.clipboard.writeText(inviteLink);
-                    }
-                  } catch (err) {
-                    console.error('Failed to copy: ', err);
-                  }
+                  copyInviteLink(inviteLink);
                 } 
               },
               { text: 'OK' }
@@ -292,10 +287,11 @@ export default function TeamMembersScreen() {
     try {
       setLoading(true);
       
-      const { error } = await supabase
-        .from('company_invitations')
-        .update({ status: 'cancelled' })
-        .eq('id', invitationId);
+      // Use the new secure RPC function instead of direct table access
+      const { data, error } = await supabase
+        .rpc('cancel_company_invitation', {
+          p_invitation_id: invitationId
+        });
       
       if (error) throw error;
       
@@ -399,15 +395,33 @@ export default function TeamMembersScreen() {
 
   const copyInviteLink = (link: string) => {
     try {
-      if (navigator.clipboard) {
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
         navigator.clipboard.writeText(link);
         Alert.alert('Success', 'Invitation link copied to clipboard');
       } else {
-        Alert.alert('Error', 'Unable to copy link to clipboard');
+        Linking.canOpenURL('sms:').then(supported => {
+          if (supported) {
+            Alert.alert(
+              'Share Invitation Link',
+              'Would you like to share this invitation link via SMS?',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                { 
+                  text: 'Share via SMS', 
+                  onPress: () => {
+                    Linking.openURL(`sms:?body=${encodeURIComponent(link)}`);
+                  } 
+                }
+              ]
+            );
+          } else {
+            Alert.alert('Info', 'Copy this link manually: ' + link);
+          }
+        });
       }
     } catch (err) {
-      console.error('Failed to copy:', err);
-      Alert.alert('Error', 'Failed to copy link to clipboard');
+      console.error('Failed to copy or share:', err);
+      Alert.alert('Info', 'Copy this link manually: ' + link);
     }
   };
 
