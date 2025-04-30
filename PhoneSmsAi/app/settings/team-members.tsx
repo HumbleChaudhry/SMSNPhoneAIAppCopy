@@ -240,40 +240,40 @@ export default function TeamMembersScreen() {
         // Generate an invitation link
         const baseUrl = window.location.origin || 'https://app.clientcomm.com';
         const inviteLink = `${baseUrl}/invite/${invitationId}/${token}`;
-        
-        // Show success alert with the invitation link
-        Alert.alert(
-          'Invitation Sent',
-          `An invitation has been sent to ${inviteForm.email}.\n\nShare this link manually if needed:\n${inviteLink}`,
-          [
-            { 
-              text: 'Copy Link', 
-              onPress: () => {
-                try {
-                  // Copy to clipboard functionality
+          
+          // Show success alert with the invitation link
+          Alert.alert(
+            'Invitation Sent',
+            `An invitation has been sent to ${inviteForm.email}.\n\nShare this link manually if needed:\n${inviteLink}`,
+            [
+              { 
+                text: 'Copy Link', 
+                onPress: () => {
+                  try {
+                    // Copy to clipboard functionality
                   if (navigator && navigator.clipboard) {
-                    navigator.clipboard.writeText(inviteLink);
+                      navigator.clipboard.writeText(inviteLink);
+                    }
+                  } catch (err) {
+                    console.error('Failed to copy: ', err);
                   }
-                } catch (err) {
-                  console.error('Failed to copy: ', err);
-                }
-              } 
-            },
-            { text: 'OK' }
-          ]
-        );
-        
-        // Refresh invitations list
-        fetchInvitations();
-        
-        // Reset form
-        setInviteForm({
-          email: '',
-          name: '',
-          role: 'member',
-        });
-        
-        setInviteModalVisible(false);
+                } 
+              },
+              { text: 'OK' }
+            ]
+          );
+      
+      // Refresh invitations list
+      fetchInvitations();
+      
+      // Reset form
+      setInviteForm({
+        email: '',
+        name: '',
+        role: 'member',
+      });
+      
+      setInviteModalVisible(false);
       }
     } catch (error: any) {
       console.error('Error sending invitation:', error);
