@@ -194,43 +194,17 @@ export default function TeamMembersScreen() {
     if (!company) return;
     
     try {
+      // Use the new SECURITY DEFINER function to safely get invitations
       const { data, error } = await supabase
-        .from('company_invitations')
-        .select('*')
-        .eq('company_id', company.id)
-        .eq('status', 'pending');
+        .rpc('get_company_invitations', { p_company_id: company.id });
       
       if (error) throw error;
       
-      // Get invitation links for each invitation
-      const invitationsWithLinks = await Promise.all((data || []).map(async (invitation) => {
-        try {
-          // Use the new generate_invitation_link function
-          const { data: linkData, error: linkError } = await supabase
-            .rpc('generate_invitation_link', { invitation_id: invitation.id });
-          
-          if (linkError) {
-            console.error('Error generating invitation link:', linkError);
-            return invitation;
-          }
-          
-          // Create the full URL (including origin)
-          const baseUrl = window.location.origin || 'https://app.clientcomm.com';
-          const invitationLink = linkData ? `${baseUrl}/${linkData}` : undefined;
-          
-          return {
-            ...invitation,
-            invitation_link: invitationLink
-          };
-        } catch (linkErr) {
-          console.error('Error processing invitation link:', linkErr);
-          return invitation;
-        }
-      }));
-      
-      setInvitations(invitationsWithLinks);
-    } catch (error) {
+      // Data already includes invitation links and user info
+      setInvitations(data || []);
+    } catch (error: any) {
       console.error('Error fetching invitations:', error);
+      // Don't display alert to the user as this isn't critical
     }
   };
 
