@@ -20,7 +20,9 @@ import { useCallStore } from '../../../src/stores/CallStore';
 import CallScreen from '../../../app/components/call/CallScreen';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system';
+// @ts-ignore
 import Papa from 'papaparse';
+// @ts-ignore
 import XLSX from 'xlsx';
 import { supabase } from '../../../lib/supabase';
 
@@ -114,22 +116,28 @@ export default function ClientsScreen() {
         copyToCacheDirectory: true,
         multiple: false,
       });
-      if (result.type !== 'success') {
+      
+      if (!result.assets || result.assets.length === 0) {
         setImporting(false);
         return;
       }
-      const { uri, name } = result;
+      
+      const file = result.assets[0];
+      const { uri, name, mimeType } = file;
+      
       let clients = [];
-      if (name.endsWith('.csv') || name.endsWith('.txt')) {
+      if (name.endsWith('.csv') || name.endsWith('.txt') || mimeType === 'text/csv') {
         const fileString = await FileSystem.readAsStringAsync(uri);
         const parsed = Papa.parse(fileString, { header: true });
         clients = parsed.data;
-      } else if (name.endsWith('.xlsx') || name.endsWith('.xls')) {
+      } else if (name.endsWith('.xlsx') || name.endsWith('.xls') || 
+                mimeType === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' || 
+                mimeType === 'application/vnd.ms-excel') {
         const b64 = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
         const workbook = XLSX.read(b64, { type: 'base64' });
         const sheetName = workbook.SheetNames[0];
         clients = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName]);
-      } else if (name.endsWith('.pdf')) {
+      } else if (name.endsWith('.pdf') || mimeType === 'application/pdf') {
         setImportError('PDF import is not yet supported. Please use CSV or Excel.');
         setImporting(false);
         return;
@@ -138,6 +146,14 @@ export default function ClientsScreen() {
         setImporting(false);
         return;
       }
+      
+      // Check if we have any clients
+      if (!clients || clients.length === 0) {
+        setImportError('No client data found in the file.');
+        setImporting(false);
+        return;
+      }
+      
       // Validate required fields
       const requiredFields = ['name', 'phone'];
       const missingFields = requiredFields.filter(f => !Object.keys(clients[0] || {}).includes(f));
@@ -146,23 +162,45 @@ export default function ClientsScreen() {
         setImporting(false);
         return;
       }
+      
       // Import clients
       let imported = 0;
+      let errors = 0;
+      
       for (const client of clients) {
         if (client.name && client.phone) {
-          await supabase.from('clients').insert({
-            name: client.name,
-            phone: client.phone,
-            email: client.email || null,
-            notes: client.notes || null,
-            company_id: company?.id,
-          });
-          imported++;
+          try {
+            const { error } = await supabase.from('clients').insert({
+              name: client.name,
+              phone: client.phone,
+              email: client.email || null,
+              notes: client.notes || null,
+              company_id: company?.id,
+            });
+            
+            if (error) {
+              console.error('Error importing client:', error);
+              errors++;
+            } else {
+              imported++;
+            }
+          } catch (err) {
+            console.error('Error importing client:', err);
+            errors++;
+          }
         }
       }
-      setImportSuccess(`Successfully imported ${imported} clients.`);
+      
+      if (imported > 0) {
+        setImportSuccess(`Successfully imported ${imported} clients.${errors > 0 ? ` (${errors} failed)` : ''}`);
+        // Refresh the client list
+        refreshClients();
+      } else {
+        setImportError('Failed to import any clients. Check your file format and try again.');
+      }
     } catch (err) {
-      setImportError('Failed to import clients.');
+      console.error('Import error:', err);
+      setImportError('Failed to import clients. Please try again.');
     } finally {
       setImporting(false);
     }
@@ -230,15 +268,23 @@ export default function ClientsScreen() {
     <View style={styles.container}>
       {/* Custom Search Bar */}
       <View style={styles.searchContainer}>
-        <View style={styles.searchBar}>
-          <MaterialCommunityIcons name="magnify" size={22} color="#8f0b0b" style={styles.searchIcon} />
-          <TextInput
-            placeholder="Search"
-            value={searchQuery}
-            onChangeText={handleSearch}
-            style={styles.searchInput}
-            placeholderTextColor="#666666"
-          />
+        <View style={styles.searchRow}>
+          <View style={styles.searchBar}>
+            <MaterialCommunityIcons name="magnify" size={22} color="#8f0b0b" style={styles.searchIcon} />
+            <TextInput
+              placeholder="Search"
+              value={searchQuery}
+              onChangeText={handleSearch}
+              style={styles.searchInput}
+              placeholderTextColor="#666666"
+            />
+          </View>
+          <TouchableOpacity 
+            style={styles.importButton}
+            onPress={handleImportPress}
+          >
+            <MaterialCommunityIcons name="file-import" size={22} color="#8f0b0b" />
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -351,26 +397,30 @@ export default function ClientsScreen() {
         </Dialog>
       </Portal>
 
-      <Button
-        mode="contained"
-        onPress={handleImportPress}
-        style={{ margin: 8, backgroundColor: '#8f0b0b' }}
-        icon="file-upload"
-      >
-        Import Clients
-      </Button>
-
       <Portal>
         <Dialog visible={importModalVisible} onDismiss={() => setImportModalVisible(false)}>
           <Dialog.Title>Import Clients</Dialog.Title>
           <Dialog.Content>
-            <Text>Upload a CSV or Excel file with at least 'name' and 'phone' columns.</Text>
-            {importError ? <Text style={{ color: 'red' }}>{importError}</Text> : null}
-            {importSuccess ? <Text style={{ color: 'green' }}>{importSuccess}</Text> : null}
+            <Text style={styles.dialogText}>
+              Upload a file containing client data. The file must include at least 'name' and 'phone' columns.
+            </Text>
+            <Text style={styles.dialogSubtext}>
+              Supported formats: CSV, Excel (.xlsx, .xls)
+            </Text>
+            {importError ? <Text style={styles.errorText}>{importError}</Text> : null}
+            {importSuccess ? <Text style={styles.successText}>{importSuccess}</Text> : null}
           </Dialog.Content>
           <Dialog.Actions>
-            <Button onPress={handleFileImport} loading={importing} disabled={importing}>Select File</Button>
-            <Button onPress={() => setImportModalVisible(false)}>Close</Button>
+            <Button onPress={() => setImportModalVisible(false)}>Cancel</Button>
+            <Button 
+              onPress={handleFileImport} 
+              loading={importing} 
+              disabled={importing}
+              buttonColor="#8f0b0b"
+              textColor="white"
+            >
+              {importing ? 'Importing...' : 'Select File'}
+            </Button>
           </Dialog.Actions>
         </Dialog>
       </Portal>
@@ -389,6 +439,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#E0E0E0',
   },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -396,6 +450,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     height: 40,
     paddingHorizontal: 12,
+    flex: 1,
   },
   searchIcon: {
     marginRight: 8,
@@ -406,6 +461,15 @@ const styles = StyleSheet.create({
     color: '#333333',
     padding: 0,
     height: 40,
+  },
+  importButton: {
+    marginLeft: 8,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#F0F0F0',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   list: {
     flex: 1,
@@ -464,8 +528,9 @@ const styles = StyleSheet.create({
     color: '#000',
   },
   errorText: {
-    color: '#8f0b0b',
-    marginBottom: 10,
+    color: '#F44336',
+    marginTop: 12,
+    fontSize: 16,
   },
   retryButton: {
     minWidth: 120,
@@ -482,5 +547,20 @@ const styles = StyleSheet.create({
   },
   addButton: {
     minWidth: 200,
+  },
+  dialogText: {
+    marginBottom: 12,
+    fontSize: 16,
+    lineHeight: 22,
+  },
+  dialogSubtext: {
+    marginBottom: 16,
+    fontSize: 14,
+    color: '#666',
+  },
+  successText: {
+    color: '#4CAF50',
+    marginTop: 12,
+    fontSize: 16,
   },
 });
