@@ -205,7 +205,7 @@ export default function TeamMembersScreen() {
       // Get invitation links for each invitation
       const invitationsWithLinks = await Promise.all((data || []).map(async (invitation) => {
         try {
-          // Generate an invitation link using the function
+          // Use the new generate_invitation_link function
           const { data: linkData, error: linkError } = await supabase
             .rpc('generate_invitation_link', { invitation_id: invitation.id });
           
@@ -214,9 +214,13 @@ export default function TeamMembersScreen() {
             return invitation;
           }
           
+          // Create the full URL (including origin)
+          const baseUrl = window.location.origin || 'https://app.clientcomm.com';
+          const invitationLink = linkData ? `${baseUrl}/${linkData}` : undefined;
+          
           return {
             ...invitation,
-            invitation_link: linkData ? `${window.location.origin}/${linkData}` : undefined
+            invitation_link: invitationLink
           };
         } catch (linkErr) {
           console.error('Error processing invitation link:', linkErr);
@@ -241,71 +245,70 @@ export default function TeamMembersScreen() {
     try {
       setLoading(true);
       
-      // Create the invitation
-      const { data, error } = await supabase
-        .from('company_invitations')
-        .insert({
-          company_id: company.id,
-          inviter_id: user.id,
-          email: inviteForm.email.trim(),
-          name: inviteForm.name.trim() || null,
-          role: inviteForm.role,
-          status: 'pending',
-        })
-        .select()
-        .single();
-      
-      if (error) throw error;
-      
-      // Generate invitation link
-      if (data) {
-        const { data: linkData, error: linkError } = await supabase
-          .rpc('generate_invitation_link', { invitation_id: data.id });
-        
-        if (linkError) {
-          console.error('Error generating invitation link:', linkError);
-        } else if (linkData) {
-          // Share invitation link
-          const inviteLink = `${window.location.origin}/${linkData}`;
-          
-          // Show success alert with the invitation link
-          Alert.alert(
-            'Invitation Sent',
-            `An invitation has been sent to ${inviteForm.email}.\n\nShare this link manually if needed:\n${inviteLink}`,
-            [
-              { 
-                text: 'Copy Link', 
-                onPress: () => {
-                  try {
-                    // Copy to clipboard functionality
-                    if (navigator.clipboard) {
-                      navigator.clipboard.writeText(inviteLink);
-                    }
-                  } catch (err) {
-                    console.error('Failed to copy: ', err);
-                  }
-                } 
-              },
-              { text: 'OK' }
-            ]
-          );
-        }
-      }
-      
-      // Refresh invitations list
-      fetchInvitations();
-      
-      // Reset form
-      setInviteForm({
-        email: '',
-        name: '',
-        role: 'member',
+      // Call the new RPC function instead of directly inserting
+      const { data, error } = await supabase.rpc('send_company_invitation', {
+        p_company_id: company.id,
+        p_email: inviteForm.email.trim(),
+        p_role: inviteForm.role,
+        p_message: inviteForm.name.trim() || null
       });
       
-      setInviteModalVisible(false);
-    } catch (error) {
+      if (error) {
+        throw error;
+      }
+      
+      if (data) {
+        // The function returns a JSON object with all invitation details
+        const inviteData = data;
+        const invitationId = inviteData.invitation_id;
+        const token = inviteData.token;
+        
+        // Generate an invitation link
+        const baseUrl = window.location.origin || 'https://app.clientcomm.com';
+        const inviteLink = `${baseUrl}/invite/${invitationId}/${token}`;
+        
+        // Show success alert with the invitation link
+        Alert.alert(
+          'Invitation Sent',
+          `An invitation has been sent to ${inviteForm.email}.\n\nShare this link manually if needed:\n${inviteLink}`,
+          [
+            { 
+              text: 'Copy Link', 
+              onPress: () => {
+                try {
+                  // Copy to clipboard functionality
+                  if (navigator && navigator.clipboard) {
+                    navigator.clipboard.writeText(inviteLink);
+                  }
+                } catch (err) {
+                  console.error('Failed to copy: ', err);
+                }
+              } 
+            },
+            { text: 'OK' }
+          ]
+        );
+        
+        // Refresh invitations list
+        fetchInvitations();
+        
+        // Reset form
+        setInviteForm({
+          email: '',
+          name: '',
+          role: 'member',
+        });
+        
+        setInviteModalVisible(false);
+      }
+    } catch (error: any) {
       console.error('Error sending invitation:', error);
-      Alert.alert('Error', 'Failed to send invitation');
+      // Check for specific error messages
+      if (error.message?.includes('permission')) {
+        Alert.alert('Error', 'You do not have permission to invite users');
+      } else {
+        Alert.alert('Error', 'Failed to send invitation. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
