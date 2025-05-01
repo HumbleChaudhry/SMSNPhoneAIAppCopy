@@ -219,7 +219,7 @@ export default function TeamMembersScreen() {
     try {
       setLoading(true);
       
-      // Call the new RPC function instead of directly inserting
+      // Call the RPC function to create the invitation in the database
       const { data, error } = await supabase.rpc('send_company_invitation', {
         p_company_id: company.id,
         p_email: inviteForm.email.trim(),
@@ -242,6 +242,16 @@ export default function TeamMembersScreen() {
           ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://app.clientcomm.com')
           : 'https://app.clientcomm.com'; // Fallback for mobile
         const inviteLink = `${baseUrl}/invite/${invitationId}/${token}`;
+        
+        // Send the email directly from the frontend
+        // This is a temporary measure until the Edge Function is properly deployed
+        try {
+          await sendInvitationEmail({
+            email: inviteForm.email.trim(),
+            inviteLink,
+            companyName: company.name,
+            inviterEmail: user.email || 'noreply@clientcomm.com'
+          });
           
           // Show success alert with the invitation link
           Alert.alert(
@@ -257,6 +267,24 @@ export default function TeamMembersScreen() {
               { text: 'OK' }
             ]
           );
+        } catch (emailError) {
+          console.error('Error sending invitation email:', emailError);
+          
+          // Show a partial success alert with the invitation link
+          Alert.alert(
+            'Invitation Created',
+            `The invitation was created but we couldn't send an email automatically.\n\nPlease share this link manually:\n${inviteLink}`,
+            [
+              { 
+                text: 'Copy Link', 
+                onPress: () => {
+                  copyInviteLink(inviteLink);
+                } 
+              },
+              { text: 'OK' }
+            ]
+          );
+      }
       
       // Refresh invitations list
       fetchInvitations();
@@ -280,6 +308,52 @@ export default function TeamMembersScreen() {
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Function to send invitation email using the Edge Function
+  const sendInvitationEmail = async ({ 
+    email, 
+    inviteLink, 
+    companyName, 
+    inviterEmail 
+  }: { 
+    email: string; 
+    inviteLink: string; 
+    companyName: string; 
+    inviterEmail: string;
+  }) => {
+    // Call the Supabase Edge Function directly
+    try {
+      const { data, error } = await supabase.functions.invoke('send-invite-email', {
+        body: {
+          email,
+          invitation_link: inviteLink,
+          company_name: companyName,
+          inviter_email: inviterEmail
+        }
+      });
+      
+      if (error) throw error;
+      return data;
+    } catch (error) {
+      console.error('Edge function error:', error);
+      
+      // If the Edge Function call fails, show a message about manual invitation
+      Alert.alert(
+        'Automatic Email Failed',
+        `We couldn't send an automatic email to ${email}. Please share this invitation link manually.`,
+        [
+          { 
+            text: 'Copy Link', 
+            onPress: () => copyInviteLink(inviteLink)
+          },
+          { text: 'OK' }
+        ]
+      );
+      
+      // Still return success since the invitation was created
+      return { success: true, method: 'manual' };
     }
   };
 
@@ -518,43 +592,43 @@ export default function TeamMembersScreen() {
     };
     
     return (
-      <Surface style={styles.inviteCard} elevation={1}>
-        <View style={styles.inviteCardContent}>
-          <View style={styles.inviteInfo}>
-            <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
-            <View style={styles.inviteDetails}>
-              <Text variant="titleMedium">{item.email}</Text>
-              <View style={styles.inviteStatusRow}>
-                <Chip 
-                  style={{ backgroundColor: '#E1BEE7' }}
-                  textStyle={{ color: '#333' }}
-                >
-                  {item.role in ROLES ? ROLES[item.role as RoleType].label : item.role}
-                </Chip>
-                <Text variant="bodySmall" style={{ marginLeft: 8, color: '#757575' }}>
-                  Pending
-                </Text>
-              </View>
+    <Surface style={styles.inviteCard} elevation={1}>
+      <View style={styles.inviteCardContent}>
+        <View style={styles.inviteInfo}>
+          <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
+          <View style={styles.inviteDetails}>
+            <Text variant="titleMedium">{item.email}</Text>
+            <View style={styles.inviteStatusRow}>
+              <Chip 
+                style={{ backgroundColor: '#E1BEE7' }}
+                textStyle={{ color: '#333' }}
+              >
+                {item.role in ROLES ? ROLES[item.role as RoleType].label : item.role}
+              </Chip>
+              <Text variant="bodySmall" style={{ marginLeft: 8, color: '#757575' }}>
+                Pending
+              </Text>
             </View>
           </View>
-          
-          <View style={styles.inviteActions}>
+        </View>
+        
+        <View style={styles.inviteActions}>
             <IconButton
               icon="content-copy"
               size={20}
               iconColor="#1976D2"
               onPress={handleCopyLink}
             />
-            <IconButton
-              icon="close"
-              size={20}
-              iconColor="#D32F2F"
-              onPress={() => cancelInvitation(item.id)}
-            />
-          </View>
+          <IconButton
+            icon="close"
+            size={20}
+            iconColor="#D32F2F"
+            onPress={() => cancelInvitation(item.id)}
+          />
         </View>
-      </Surface>
-    );
+      </View>
+    </Surface>
+  );
   };
 
   return (
