@@ -132,28 +132,74 @@ export const getAvailableTwilioNumbers = async (
     region?: string;
   }>;
   error?: string;
+  message?: string;
+  suggestion?: string;
+  retryable?: boolean;
 }> => {
   try {
+    // Determine if countryCode is a dial code or ISO code
+    const isDialCode = /^\d+$/.test(countryCode);
+    const dialCode = isDialCode ? countryCode : '1'; // Default to 1 if it's an ISO code
+    const isoCode = isDialCode ? '' : countryCode.toUpperCase();
+    
     // Build the search parameters
     const searchParams = new URLSearchParams();
     if (areaCode) searchParams.append('areaCode', areaCode);
-    if (location?.city) searchParams.append('city', location.city);
-    if (location?.region) searchParams.append('region', location.region);
+    
+    // Ensure we're properly passing location parameters
+    if (location?.city) {
+      searchParams.append('city', location.city);
+      console.log(`Adding city parameter: ${location.city}`);
+    }
+    
+    if (location?.region) {
+      searchParams.append('region', location.region);
+      console.log(`Adding region parameter: ${location.region}`);
+    }
+    
     if (location?.postalCode) searchParams.append('postalCode', location.postalCode);
-    searchParams.append('countryCode', countryCode);
+    
+    searchParams.append('countryCode', dialCode);
+    if (isoCode) searchParams.append('countryIsoCode', isoCode);
     searchParams.append('excludeTollFree', 'true'); // Explicitly exclude toll-free numbers
     searchParams.append('capabilities', 'SMS,Voice'); // Ensure numbers support both SMS and Voice
 
-    const response = await fetch(`/api/twilio/available-numbers?${searchParams.toString()}`);
+    // Fix: Use absolute URL with API_URL instead of relative URL
+    const apiUrl = `${API_URL}/api/twilio/available-numbers?${searchParams.toString()}`;
+    console.log('Fetching available numbers from:', apiUrl);
+    
+    const response = await fetch(apiUrl);
+    
     const data = await response.json();
 
     if (!response.ok) {
-      throw new Error(data.error || 'Failed to fetch available numbers');
+      console.error('API returned error:', data);
+      return {
+        success: false,
+        error: data.error || 'Failed to fetch available numbers',
+        message: data.message,
+        suggestion: data.suggestion,
+        retryable: data.retryable
+      };
     }
 
+    // Log the successful response 
+    const numbersCount = data.availableNumbers?.length || 0;
+    console.log('Successfully fetched available numbers:', numbersCount);
+    
+    // If there are results, log a sample for debugging
+    if (numbersCount > 0) {
+      const sample = data.availableNumbers[0];
+      console.log('Sample number:', {
+        phoneNumber: sample.phoneNumber,
+        region: sample.region,
+        locality: sample.locality
+      });
+    }
+    
     return {
       success: true,
-      availableNumbers: data.numbers
+      availableNumbers: data.availableNumbers || data.numbers
     };
   } catch (error) {
     console.error('Error fetching available numbers:', error);
@@ -182,12 +228,28 @@ export const purchaseTwilioNumber = async (
       throw new Error('User not authenticated');
     }
 
+    // Determine if countryCode is a dial code or ISO code
+    const isDialCode = /^\d+$/.test(countryCode);
+    const dialCode = isDialCode ? countryCode : '1'; // Default to 1 if it's an ISO code
+    const isoCode = isDialCode ? '' : countryCode.toUpperCase();
+
     console.log('Purchasing Twilio number for company:', companyId);
+    console.log('Purchase parameters:', {
+      companyId,
+      userId: user.id,
+      areaCode,
+      dialCode,
+      isoCode,
+      specificNumber: specificNumber ? 'Specific number provided' : 'No specific number'
+    });
     
     // Use the API_URL from environment variables or fallback to the default
     const apiUrl = API_URL || 'https://www.clientcomm.app';
+    const purchaseUrl = `${apiUrl}/api/twilio/purchase-number`;
     
-    const response = await fetch(`${apiUrl}/api/twilio/purchase-number`, {
+    console.log('Making purchase request to:', purchaseUrl);
+    
+    const response = await fetch(purchaseUrl, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -197,7 +259,8 @@ export const purchaseTwilioNumber = async (
         companyId,
         userId: user.id,
         areaCode,
-        countryCode,
+        countryCode: dialCode,
+        countryIsoCode: isoCode,
         specificNumber,
         // Include callback and deauthorize URLs for Twilio
         callbackUrl: TWILIO_CALLBACK_URL,
@@ -229,6 +292,8 @@ export const purchaseTwilioNumber = async (
     }
 
     const data = await response.json();
+    console.log('Successfully purchased number:', data.phoneNumber);
+    
     return {
       success: true,
       phoneNumber: data.phoneNumber
