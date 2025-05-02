@@ -9,6 +9,7 @@ import {
   ScrollView,
   TouchableOpacity,
   FlatList,
+  Alert,
 } from 'react-native';
 import {
   Text,
@@ -165,6 +166,8 @@ export default function OnboardingFlow({
   }>>([]);
   const [loadingNumbers, setLoadingNumbers] = useState(false);
   const [numbersError, setNumbersError] = useState<string | null>(null);
+  const [retryableError, setRetryableError] = useState<boolean>(false);
+  const [retryCountdown, setRetryCountdown] = useState<number>(0);
 
   // Add this after the twilioStatus state
   const [verificationStatus, setVerificationStatus] = useState<{
@@ -212,28 +215,74 @@ export default function OnboardingFlow({
         !availableNumbers.length && 
         !loadingNumbers
       ) {
+        console.log('Starting fetching available numbers for:', {
+          countryCode: formData.countryCode,
+          countryIsoCode: formData.countryIsoCode,
+          city: formData.city,
+          region: formData.region,
+          postalCode: formData.postalCode
+        });
+        
         setLoadingNumbers(true);
         setNumbersError(null);
         
         try {
-          // Get available numbers directly without creating company first
-          const { success, availableNumbers: numbers, error } = 
+          // Explicitly set CA for Canadian addresses, keeping the country code consistent
+          let countryIsoForRequest = formData.countryIsoCode;
+          if (formData.region && ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 
+                    'Newfoundland and Labrador', 'Nova Scotia', 'Ontario', 
+                    'Prince Edward Island', 'Quebec', 'Saskatchewan'].includes(formData.region)) {
+            countryIsoForRequest = 'CA';
+            console.log('Canadian province detected, forcing country code to CA');
+          }
+          
+          // Get available numbers with all the location information
+          const response = 
             await getAvailableTwilioNumbers(
-              undefined, // areaCode
-              formData.countryCode, // countryCode
-              { // location object
+              undefined, // Don't pass area code - let the server handle finding all numbers for the region
+              countryIsoForRequest || formData.countryIsoCode || formData.countryCode, // Use ISO code if available
+              { // location object with all available info
                 city: formData.city,
                 region: formData.region,
                 postalCode: formData.postalCode
               }
             );
           
-          if (success && numbers && numbers.length > 0) {
-            setAvailableNumbers(numbers);
+          console.log('API response:', { 
+            success: response.success, 
+            numbersCount: response.availableNumbers?.length, 
+            error: response.error,
+            message: response.message,
+            suggestion: response.suggestion
+          });
+          
+          if (response.success && response.availableNumbers && response.availableNumbers.length > 0) {
+            console.log('Setting available numbers:', response.availableNumbers);
+            setAvailableNumbers(response.availableNumbers);
+            setRetryableError(false);
           } else {
-            setNumbersError(error || 'No phone numbers available. Please try a different country.');
+            console.error('Error fetching numbers:', response.error);
+            
+            // Store any suggestion provided by the API
+            if (response.suggestion) {
+              setFormData(prev => ({
+                ...prev,
+                errorSuggestion: response.suggestion || ''
+              }));
+            }
+            
+            // Check if this is a retryable network error
+            if (response.retryable) {
+              setRetryableError(true);
+              setRetryCountdown(15); // 15 second countdown
+            } else {
+              setRetryableError(false);
+            }
+            
+            setNumbersError(response.message || response.error || 'No phone numbers available for this location. Please try a different location.');
           }
         } catch (err) {
+          console.error('Exception fetching numbers:', err);
           setNumbersError(
             err instanceof Error ? err.message : 'Failed to fetch available numbers'
           );
@@ -353,6 +402,33 @@ export default function OnboardingFlow({
           }
         }
         
+        // For Canadian and US addresses, see if we can extract the area code
+        // This is a heuristic approach - we'll try to use area code data in production
+        if (countryCode === 'CA') {
+          // Lookup based on Canadian provinces/cities
+          const canadianProvinceCodes: Record<string, string[]> = {
+            'Alberta': ['403', '587', '780', '825'],
+            'British Columbia': ['236', '250', '604', '672', '778'],
+            'Manitoba': ['204', '431'],
+            'New Brunswick': ['506'],
+            'Newfoundland and Labrador': ['709'],
+            'Northwest Territories': ['867'],
+            'Nova Scotia': ['782', '902'],
+            'Nunavut': ['867'],
+            'Ontario': ['226', '249', '289', '343', '365', '416', '437', '519', '548', '613', '647', '705', '807', '905'],
+            'Prince Edward Island': ['782', '902'],
+            'Quebec': ['418', '438', '450', '514', '579', '581', '819', '873'],
+            'Saskatchewan': ['306', '639'],
+            'Yukon': ['867']
+          };
+          
+          if (region && canadianProvinceCodes[region]) {
+            // Store all area codes for the region
+            const areaCodes = canadianProvinceCodes[region];
+            console.log(`Found ${areaCodes.length} area codes for ${region}:`, areaCodes);
+          }
+        }
+        
         // Update formData with the extracted location data
         setFormData(prev => ({
           ...prev,
@@ -360,7 +436,7 @@ export default function OnboardingFlow({
           region: region || '',
           country: country || '',
           countryCode: countryCode || '',
-          postalCode: postalCode || ''
+          postalCode: postalCode || '',
         }));
         
         console.log('Extracted location data:', {
@@ -368,7 +444,7 @@ export default function OnboardingFlow({
           region,
           country,
           countryCode,
-          postalCode
+          postalCode,
         });
       }
     } catch (error) {
@@ -464,41 +540,98 @@ export default function OnboardingFlow({
     }
   };
 
-  // Add this function to fetch available numbers
-  const fetchAvailableNumbers = async () => {
+  // Add this function for manual retrying
+  const handleRetryFetchNumbers = async () => {
     if (!formData.countryCode) {
       setNumbersError('Country code is required');
       return;
     }
-
+    
+    console.log('Manually retrying fetch numbers for:', {
+      countryCode: formData.countryCode,
+      countryIsoCode: formData.countryIsoCode,
+      city: formData.city,
+      region: formData.region,
+      postalCode: formData.postalCode
+    });
+    
     setLoadingNumbers(true);
     setNumbersError(null);
-
+    setRetryableError(false);
+    
     try {
-      // Get available numbers using location data
-      const { success, availableNumbers: numbers, error } = await getAvailableTwilioNumbers(
-        undefined, // No area code needed since we're using location
-        formData.countryCode,
-        formData.city || formData.region || formData.postalCode ? {
-          city: formData.city || undefined,
-          region: formData.region || undefined,
-          postalCode: formData.postalCode || undefined
-        } : undefined
+      // Explicitly set CA for Canadian addresses
+      let countryIsoForRequest = formData.countryIsoCode;
+      if (formData.region && ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 
+                'Newfoundland and Labrador', 'Nova Scotia', 'Ontario', 
+                'Prince Edward Island', 'Quebec', 'Saskatchewan'].includes(formData.region)) {
+        countryIsoForRequest = 'CA';
+        console.log('Canadian province detected, forcing country code to CA');
+      }
+      
+      const response = await getAvailableTwilioNumbers(
+        undefined, // Don't pass area code - let the server handle finding numbers for the region
+        countryIsoForRequest || formData.countryIsoCode || formData.countryCode,
+        {
+          city: formData.city,
+          region: formData.region,
+          postalCode: formData.postalCode
+        }
       );
-
-      if (success && numbers && numbers.length > 0) {
-        setAvailableNumbers(numbers);
+      
+      console.log('Retry API response:', response);
+      
+      if (response.success && response.availableNumbers && response.availableNumbers.length > 0) {
+        setAvailableNumbers(response.availableNumbers);
+        setRetryableError(false);
       } else {
-        setNumbersError(error || 'No phone numbers available for this location. Please try a different area.');
+        // Store any suggestion provided by the API
+        if (response.suggestion) {
+          setFormData(prev => ({
+            ...prev,
+            errorSuggestion: response.suggestion || ''
+          }));
+        }
+        
+        // Check if this is a retryable network error
+        if (response.retryable) {
+          setRetryableError(true);
+          setRetryCountdown(15); // 15 second countdown
+        } else {
+          setRetryableError(false);
+        }
+        
+        setNumbersError(response.message || response.error || 'No phone numbers available for this location. Please try a different location.');
       }
     } catch (err) {
+      console.error('Exception in retry fetch numbers:', err);
       setNumbersError(
-        err instanceof Error ? err.message : 'Failed to fetch available phone numbers'
+        err instanceof Error ? err.message : 'Failed to fetch available numbers'
       );
+      setRetryableError(false);
     } finally {
       setLoadingNumbers(false);
     }
   };
+
+  // Add this useEffect after the other useEffects
+  // Add countdown timer for auto-retry
+  useEffect(() => {
+    let timer: NodeJS.Timeout;
+    
+    if (retryCountdown > 0) {
+      timer = setTimeout(() => {
+        setRetryCountdown(prevCount => prevCount - 1);
+      }, 1000);
+    } else if (retryCountdown === 0 && retryableError) {
+      // Auto-retry when countdown reaches zero
+      handleRetryFetchNumbers();
+    }
+    
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [retryCountdown, retryableError]);
 
   const moveToNextStep = async () => {
     const currentStepData = steps[currentStep];
@@ -510,7 +643,7 @@ export default function OnboardingFlow({
     }
 
     // Special validation for address
-    if (currentStepData?.inputType === 'address' && !addressSelected) {
+    if (currentStepData?.inputType === 'address' && addressInputValue.trim().length > 0 && !addressSelected) {
       setError('Please select a valid address from the suggestions');
       return;
     }
@@ -565,7 +698,7 @@ export default function OnboardingFlow({
               } = await purchaseTwilioNumber(
                 company.id,
               undefined,
-              formData.countryCode || '1',
+              formData.countryIsoCode || formData.countryCode || '1',
               formData.specificNumber
               );
 
@@ -837,7 +970,7 @@ export default function OnboardingFlow({
               >
                 <Text style={styles.countryPickerText}>
                   {userValue
-                    ? `Selected: ${userValue}`
+                    ? `Country: ${formData.countryName || ''}`
                     : 'Tap to select country'}
                 </Text>
               </TouchableOpacity>
@@ -846,10 +979,19 @@ export default function OnboardingFlow({
                 show={showCountryPicker}
                 lang="en"
                 pickerButtonOnPress={(item: CountryItem) => {
+                  console.log('Country selected:', {
+                    name: item.name.en,
+                    code: item.code,
+                    dialCode: item.dial_code,
+                  });
+                  
+                  // Special case handling for Canada (1) vs US (1)
+                  // For countries with ambiguous dial codes, we'll prioritize the ISO code
                   setFormData({
                     ...formData,
                     [currentStepData.inputKey]: item.dial_code.replace('+', ''),
                     countryName: item.name.en,
+                    countryIsoCode: item.code, // Store the ISO code (US, CA, etc.)
                   });
                   setShowCountryPicker(false);
                   if (error) setError(null);
@@ -910,12 +1052,41 @@ export default function OnboardingFlow({
                 ) : numbersError ? (
                   <View style={styles.errorContainer}>
                     <Text style={styles.errorText}>{numbersError}</Text>
+                    
+                    {/* Display suggestion if available */}
+                    {formData.errorSuggestion && (
+                      <Text style={styles.suggestionText}>{formData.errorSuggestion}</Text>
+                    )}
+                    
+                    {retryableError && retryCountdown > 0 ? (
+                      <View style={styles.retryContainer}>
+                        <Text style={styles.retryText}>
+                          Retrying in {retryCountdown} seconds...
+                        </Text>
+                        <Button 
+                          mode="outlined" 
+                          onPress={() => setRetryCountdown(0)}
+                          style={[styles.button, { marginTop: 8 }]}
+                        >
+                          Retry Now
+                        </Button>
+                      </View>
+                    ) : (
+                      <Button 
+                        mode="contained" 
+                        onPress={handleRetryFetchNumbers}
+                        style={[styles.button, { marginTop: 16 }]}
+                      >
+                        Retry
+                      </Button>
+                    )}
+                    
                     <Button 
                       mode="contained" 
                       onPress={moveToPreviousStep}
                       style={[styles.button, { marginTop: 16 }]}
                     >
-                      Try different country
+                      Try Different Location
                     </Button>
                   </View>
                 ) : (
@@ -945,16 +1116,65 @@ export default function OnboardingFlow({
                         </View>
                         
                         {formData[currentStepData.inputKey] === number.phoneNumber && (
-              <MaterialCommunityIcons
-                name="check-circle"
-                size={24}
+                          <MaterialCommunityIcons
+                            name="check-circle"
+                            size={24}
                             color="#8f0b0b"
-              />
+                          />
                         )}
                       </TouchableOpacity>
                     )}
                     showsVerticalScrollIndicator={true}
                     contentContainerStyle={styles.phoneNumbersListContent}
+                    ListHeaderComponent={() => {
+                      // Check if we have numbers from regions other than what was requested
+                      if (availableNumbers.length > 0) {
+                        const requestedLocation = formData.region || formData.city;
+                        
+                        // Count numbers by region to show distribution
+                        const regionCount: Record<string, number> = {};
+                        let matchingRegionCount = 0;
+                        
+                        availableNumbers.forEach(num => {
+                          const region = num.region || 'Unknown';
+                          
+                          if (!regionCount[region]) {
+                            regionCount[region] = 0;
+                          }
+                          regionCount[region]++;
+                          
+                          // Count numbers that match requested region
+                          if (region && formData.region && 
+                              region.toLowerCase() === formData.region.toLowerCase()) {
+                            matchingRegionCount++;
+                          }
+                        });
+                        
+                        // If we have numbers from multiple regions, show info
+                        const regionsFound = Object.keys(regionCount);
+                        const hasMultipleRegions = regionsFound.length > 1;
+                        const totalNumbers = availableNumbers.length;
+                        
+                        if (hasMultipleRegions && requestedLocation) {
+                          let headerMessage = '';
+                          
+                          if (matchingRegionCount > 0) {
+                            headerMessage = `Found ${matchingRegionCount} numbers in your selected region and ${totalNumbers - matchingRegionCount} numbers from nearby areas. Numbers from your area are listed first.`;
+                          } else {
+                            headerMessage = `No numbers available in your exact location. Showing ${totalNumbers} numbers from nearby regions in Canada.`;
+                          }
+                          
+                          return (
+                            <View style={styles.phoneNumberListHeader}>
+                              <Text style={styles.phoneNumberListHeaderText}>
+                                {headerMessage}
+                              </Text>
+                            </View>
+                          );
+                        }
+                      }
+                      return null;
+                    }}
                   />
                 )}
               </View>
@@ -1030,6 +1250,75 @@ export default function OnboardingFlow({
     return true;
   }
 
+  // Add a new useEffect to test API connectivity when reaching the phone number step
+  useEffect(() => {
+    const checkApiConnectivity = async () => {
+      // Only check when we reach the phone number selection step
+      if (steps[currentStep].id === 'choose_number') {
+        console.log('Testing API connectivity...');
+
+        // We'll just do a silent connectivity check to log information
+        // but won't show any alerts to the user
+        try {
+          // Check basic internet connectivity
+          let isConnected = true;
+          
+          try {
+            const connectivityTest = await fetch('https://www.google.com', { 
+              method: 'HEAD',
+            });
+            
+            isConnected = connectivityTest.ok;
+          } catch (netError) {
+            console.error('Network connectivity check failed:', netError);
+            isConnected = false;
+          }
+
+          console.log('Network connectivity test result:', isConnected);
+          
+          // Silent logging only, no alerts
+          if (!isConnected) {
+            console.error('Network appears to be offline');
+            return;
+          }
+          
+          // Test API server connectivity silently
+          const apiUrl = process.env.EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app';
+          console.log('Testing connection to API server:', apiUrl);
+          
+          try {
+            const response = await fetch(`${apiUrl}/api/health-check`, { 
+              method: 'GET',
+            });
+            
+            console.log('API connectivity test:', {
+              status: response.status,
+              ok: response.ok
+            });
+          } catch (apiError) {
+            console.error('API server connectivity test failed:', apiError);
+            
+            // Silent fallback test
+            try {
+              console.log('Trying direct connection to Twilio endpoint...');
+              const twilioResponse = await fetch(`${apiUrl}/api/twilio/available-numbers?countryCode=US`);
+              console.log('Direct Twilio endpoint test:', {
+                status: twilioResponse.status,
+                ok: twilioResponse.ok
+              });
+            } catch (twilioError) {
+              console.error('Direct Twilio endpoint test failed:', twilioError);
+            }
+          }
+        } catch (error) {
+          console.error('API connectivity test failed:', error);
+        }
+      }
+    };
+    
+    checkApiConnectivity();
+  }, [currentStep]);
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -1040,12 +1329,9 @@ export default function OnboardingFlow({
         {renderProgressIndicator()}
       </View>
       
-      <ScrollView
-        contentContainerStyle={styles.container}
-        keyboardShouldPersistTaps="handled"
-      >
+      <View style={styles.container}>
         {renderCurrentStep()}
-      </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -1214,7 +1500,8 @@ const styles = StyleSheet.create({
   },
   phoneNumberLocation: {
     fontSize: 14,
-    opacity: 0.7,
+    fontWeight: '500',
+    color: '#555',
     marginTop: 4,
   },
   errorContainer: {
@@ -1261,5 +1548,31 @@ const styles = StyleSheet.create({
   },
   button: {
     marginVertical: 8,
+  },
+  suggestionText: {
+    fontSize: 14,
+    color: '#666',
+    marginTop: 8,
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  retryContainer: {
+    marginTop: 12,
+    alignItems: 'center',
+  },
+  retryText: {
+    color: '#666',
+    marginBottom: 8,
+  },
+  phoneNumberListHeader: {
+    padding: 12,
+    backgroundColor: '#f0f0f0',
+    borderRadius: 4,
+    marginBottom: 8,
+  },
+  phoneNumberListHeaderText: {
+    fontSize: 12,
+    color: '#666',
+    textAlign: 'center',
   },
 });

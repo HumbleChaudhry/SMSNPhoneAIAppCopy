@@ -2,6 +2,8 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import twilio from 'twilio';
 import { supabase } from '../../lib/supabase-api';
 import axios from 'axios';
+import { LookupAddress } from 'dns';
+import https from 'https';
 
 // Add mapping for both dialing codes and ISO codes
 const countryCodeMap: Record<string, string> = {
@@ -17,19 +19,162 @@ const countryCodeMap: Record<string, string> = {
   // Add more as needed
 };
 
+// Helper to determine if a string is an ISO country code
+const isIsoCountryCode = (code: string): boolean => {
+  return /^[A-Z]{2}$/.test(code);
+};
+
+// Set up HTTP debugging
+// Create custom HTTP agents for different SSL validation settings
+const secureHttpsAgent = new https.Agent({ 
+  keepAlive: true,
+  rejectUnauthorized: true, // Enforce SSL validation
+  timeout: 15000
+});
+
+// For testing connectivity issues, provide an agent that ignores SSL errors
+const relaxedHttpsAgent = new https.Agent({
+  keepAlive: true,
+  rejectUnauthorized: false, // Don't fail on SSL validation issues (use only for testing)
+  timeout: 15000
+});
+
+// Default to secure agent
+const httpsAgent = secureHttpsAgent;
+
+// Set up Axios interceptors for detailed request/response logging
+const setupAxiosInterceptors = () => {
+  // Clear previous interceptors first
+  axios.interceptors.request.clear();
+  axios.interceptors.response.clear();
+  
+  // Add request interceptor
+  axios.interceptors.request.use(request => {
+    console.log('Starting Axios request:');
+    console.log('  - URL:', request.url);
+    console.log('  - Method:', request.method);
+    console.log('  - Headers:', JSON.stringify(request.headers));
+    
+    // Add request ID for tracking
+    if (request.headers) {
+      request.headers['X-Request-Trace-ID'] = `trace-${Date.now()}`;
+    }
+    
+    return request;
+  }, error => {
+    console.error('Axios request setup error:', error);
+    return Promise.reject(error);
+  });
+
+  // Add response interceptor
+  axios.interceptors.response.use(response => {
+    console.log('Axios response received:');
+    console.log('  - Status:', response.status, response.statusText);
+    console.log('  - From URL:', response.config.url);
+    console.log('  - Headers:', JSON.stringify(response.headers));
+    return response;
+  }, error => {
+    console.error('Axios response error:');
+    console.error('  - Error name:', error.name);
+    console.error('  - Error message:', error.message);
+    if (error.response) {
+      console.error('  - Status:', error.response.status);
+      console.error('  - Headers:', JSON.stringify(error.response.headers));
+      console.error('  - Data:', error.response.data);
+    } else if (error.request) {
+      console.error('  - No response received');
+      console.error('  - Request details:', JSON.stringify(error.request));
+    } else {
+      console.error('  - Error setting up request:', error.message);
+    }
+    return Promise.reject(error);
+  });
+};
+
+// Call this to set up the interceptors
+setupAxiosInterceptors();
+
 // Test connectivity function
 async function testConnectivity() {
+  // Add DNS resolution check
   try {
-    console.log('Testing internet connectivity...');
-    const response = await axios.get('https://api.twilio.com', { 
-      timeout: 5000,
-      validateStatus: () => true // Accept any status code
+    const dns = require('dns');
+    console.log('Performing DNS lookup for api.twilio.com...');
+    const addresses = await new Promise((resolve, reject) => {
+      dns.lookup('api.twilio.com', { all: true }, (err: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => {
+        if (err) reject(err);
+        else resolve(addresses);
+      });
     });
-    console.log(`Connectivity test result: Status ${response.status}`);
+    console.log('DNS lookup result:', JSON.stringify(addresses));
+  } catch (dnsError) {
+    console.error('DNS lookup failed:', dnsError);
+  }
+  
+  try {
+    console.log('Testing connectivity with strict SSL validation...');
+    const secureResponse = await axios.get('https://api.twilio.com', { 
+      timeout: 5000,
+      validateStatus: () => true,
+      headers: {
+        'User-Agent': 'PhoneSmsAiApp/1.0',
+        'X-Debug-Request-ID': `debug-${Date.now()}`
+      },
+      httpsAgent: secureHttpsAgent
+    });
+    console.log(`Secure connectivity test result: Status ${secureResponse.status}`);
+    console.log('Response headers:', JSON.stringify(secureResponse.headers));
+    console.log('Response data preview:', JSON.stringify(secureResponse.data).substring(0, 200));
+    
     return true;
-  } catch (error) {
-    console.error('Connectivity test failed:', error);
-    return false;
+  } catch (secureError) {
+    console.error('Secure connection test failed:', secureError);
+    
+    // If secure connection fails, try with relaxed SSL
+    console.log('Testing connectivity with relaxed SSL validation...');
+    try {
+      const relaxedResponse = await axios.get('https://api.twilio.com', { 
+        timeout: 5000,
+        validateStatus: () => true,
+        headers: {
+          'User-Agent': 'PhoneSmsAiApp/1.0',
+          'X-Debug-Request-ID': `debug-${Date.now()}-relaxed`
+        },
+        httpsAgent: relaxedHttpsAgent
+      });
+      console.log(`Relaxed connectivity test result: Status ${relaxedResponse.status}`);
+      
+      console.warn('WARNING: Connection succeeded with relaxed SSL, but failed with secure SSL. This indicates a potential SSL certificate issue.');
+      return true;
+    } catch (relaxedError) {
+      console.error('Even relaxed connection test failed:', relaxedError);
+      
+      if (axios.isAxiosError(relaxedError)) {
+        console.error('Axios error details:');
+        console.error('  - Request URL:', relaxedError.config?.url);
+        console.error('  - Request method:', relaxedError.config?.method);
+        console.error('  - Request headers:', JSON.stringify(relaxedError.config?.headers));
+        console.error('  - Error code:', relaxedError.code);
+        console.error('  - Network error?:', relaxedError.message.includes('Network Error'));
+        
+        // Log DNS resolution info if it's a network error
+        if (relaxedError.code === 'ENOTFOUND' || relaxedError.message.includes('getaddrinfo')) {
+          console.error('  - DNS resolution error detected. This could indicate network connectivity or DNS issues.');
+        }
+        
+        // Check for proxy or firewall issues
+        if (relaxedError.code === 'ECONNREFUSED') {
+          console.error('  - Connection refused. This could indicate a firewall blocking the connection.');
+        }
+        
+        // Check for timeout issues
+        if (relaxedError.code === 'ETIMEDOUT' || relaxedError.message.includes('timeout')) {
+          console.error('  - Request timed out. This could indicate network latency or service unavailability.');
+        }
+      }
+      
+      return false;
+    }
   }
 }
 
@@ -47,6 +192,16 @@ interface PurchasedPhoneNumber {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
+  // Enhanced request logging
+  console.log('=== PURCHASE NUMBER REQUEST RECEIVED ===');
+  console.log('Timestamp:', new Date().toISOString());
+  console.log('Request method:', req.method);
+  console.log('Request URL:', req.url);
+  console.log('Request query params:', JSON.stringify(req.query));
+  console.log('Request headers:', JSON.stringify(req.headers, null, 2));
+  console.log('User agent:', req.headers['user-agent'] || 'Unknown');
+  console.log('Request source IP:', req.headers['x-forwarded-for'] || 'Unknown');
+
   // Set CORS headers
   res.setHeader('Access-Control-Allow-Credentials', 'true');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -61,22 +216,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  // Log the request details
-  console.log('Request details:', {
-    method: req.method,
-    body: {
-      ...req.body,
-      // Redact sensitive info if present
-      userId: req.body.userId ? '[REDACTED]' : undefined,
-    },
-    headers: req.headers,
-    url: req.url
+  // Log the body safely
+  console.log('Request body:', {
+    ...req.body,
+    // Redact sensitive info if present
+    userId: req.body.userId ? '[REDACTED]' : undefined,
   });
 
   // Test connectivity before making API calls
   const isConnected = await testConnectivity();
   if (!isConnected) {
     console.warn('Connectivity test failed - proceeding with caution');
+    // Log environment details when connectivity test fails
+    console.warn('Environment details:');
+    console.warn('  - NODE_ENV:', process.env.NODE_ENV);
+    console.warn('  - VERCEL_ENV:', process.env.VERCEL_ENV);
+    console.warn('  - VERCEL_REGION:', process.env.VERCEL_REGION);
+    console.warn('  - API_URL:', process.env.EXPO_PUBLIC_API_URL || 'Not defined');
   }
 
   try {
@@ -84,7 +240,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       companyId, 
       userId, 
       areaCode = '415', 
-      countryCode = 'US', 
+      countryCode = 'US',
+      countryIsoCode = '',
       specificNumber,
       callbackUrl,
       deauthorizeUrl
@@ -152,14 +309,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Initialize Twilio client
     const twilioClient = twilio(accountSid, authToken);
 
-    // Convert dialing code to ISO country code if needed
-    const isoCountryCode = countryCodeMap[countryCode] || countryCode;
-    console.log(`Using ISO country code: ${isoCountryCode} for input code: ${countryCode}`);
+    // Determine the ISO country code
+    let isoCountryCode;
+    
+    // If explicit ISO code provided, use it
+    if (countryIsoCode && isIsoCountryCode(countryIsoCode)) {
+      isoCountryCode = countryIsoCode.toUpperCase();
+    } 
+    // Special handling for North America (US/Canada)
+    else if (countryCode === '1') {
+      // For now, default to US for North American numbers
+      // This will be more sophisticated in the future
+      isoCountryCode = 'US';
+      
+      // Check for Canadian provinces which indicates this is a Canadian number
+      if (req.body.region && ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 
+                    'Newfoundland and Labrador', 'Nova Scotia', 'Ontario', 
+                    'Prince Edward Island', 'Quebec', 'Saskatchewan'].includes(req.body.region)) {
+        isoCountryCode = 'CA';
+        console.log('Canadian province detected in purchase request, setting country to CA');
+      }
+    }
+    // Otherwise look up in map or default to the code itself
+    else {
+      isoCountryCode = countryCodeMap[countryCode] || countryCode;
+    }
+    
+    console.log(`Using ISO country code: ${isoCountryCode} for input code: ${countryCode}, iso code: ${countryIsoCode}`);
 
     let phoneNumberToPurchase: string | undefined;
 
     // Try alternative direct API approach first if a specific number is not provided
     if (!specificNumber) {
+      console.log('=== FINDING AVAILABLE NUMBERS VIA DIRECT API ===');
       console.log('Trying direct API approach to find available numbers');
       try {
         // Build direct API URL to Twilio's REST API
@@ -172,19 +354,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         params.append('Limit', '1');
         
         console.log(`Making direct API call to: ${twilioBaseUrl}`);
+        console.log('Request parameters:', params.toString());
+        console.log('Authentication: Using AccountSid (credentials available:', !!accountSid, !!authToken, ')');
         
+        const startTime = Date.now();
         const response = await axios.get(`${twilioBaseUrl}?${params.toString()}`, {
           auth: {
             username: accountSid,
             password: authToken
           },
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            'User-Agent': 'PhoneSmsAiApp/1.0',
+            'X-Debug-Request-ID': `debug-${Date.now()}`
           },
-          timeout: 10000  // 10 second timeout
+          timeout: 10000,
+          httpsAgent
         });
+        const endTime = Date.now();
         
         console.log(`Direct API response status: ${response.status}`);
+        console.log(`API call duration: ${endTime - startTime}ms`);
+        console.log('API response headers:', JSON.stringify(response.headers));
+        console.log('API response data preview:', JSON.stringify(response.data).substring(0, 500));
         
         if (response.data && response.data.available_phone_numbers && response.data.available_phone_numbers.length > 0) {
           phoneNumberToPurchase = response.data.available_phone_numbers[0].phone_number;
@@ -204,9 +396,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               password: authToken
             },
             headers: {
-              'Content-Type': 'application/json'
+              'Content-Type': 'application/json',
+              'User-Agent': 'PhoneSmsAiApp/1.0',
+              'X-Debug-Request-ID': `debug-${Date.now()}`
             },
-            timeout: 10000
+            timeout: 10000,
+            httpsAgent
           });
           
           if (tollFreeResponse.data && 
@@ -217,7 +412,45 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }
         }
       } catch (directApiError) {
-        console.error('Direct API approach failed:', directApiError);
+        console.error('=== DIRECT API ERROR ===');
+        console.error('Direct API approach failed:');
+        
+        if (axios.isAxiosError(directApiError)) {
+          console.error('Axios error details:');
+          console.error('  - Request URL:', directApiError.config?.url);
+          console.error('  - Request method:', directApiError.config?.method);
+          console.error('  - Request headers:', JSON.stringify(directApiError.config?.headers));
+          console.error('  - Error code:', directApiError.code);
+          console.error('  - Network error?:', directApiError.message.includes('Network Error'));
+          console.error('  - Response status:', directApiError.response?.status);
+          console.error('  - Response data:', JSON.stringify(directApiError.response?.data));
+          
+          // Log specific network errors
+          if (directApiError.code === 'ENOTFOUND') {
+            console.error('  - DNS lookup failed - check your network connection and the hostname');
+          } else if (directApiError.code === 'ECONNREFUSED') {
+            console.error('  - Connection refused - server may be down or firewall blocking');
+          } else if (directApiError.code === 'ETIMEDOUT') {
+            console.error('  - Request timed out - server may be slow or network issue');
+          }
+          
+          // Check for specific Twilio error codes in response data
+          if (directApiError.response?.data) {
+            const twilioData = directApiError.response.data;
+            if (twilioData.code) {
+              console.error('  - Twilio error code:', twilioData.code);
+              console.error('  - Twilio error message:', twilioData.message);
+              console.error('  - Twilio error more info:', twilioData.more_info);
+            }
+          }
+        } else if (directApiError instanceof Error) {
+          console.error('  - Error name:', directApiError.name);
+          console.error('  - Error message:', directApiError.message);
+          console.error('  - Error stack:', directApiError.stack);
+        } else {
+          console.error('  - Unknown error type:', directApiError);
+        }
+        
         console.log('Falling back to Twilio SDK approach');
       }
     }
@@ -290,48 +523,149 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       });
     }
 
+    let purchasedNumber: PurchasedPhoneNumber | undefined;
+    let usedDirectApi = false;
+
     try {
-      // Purchase the phone number
-      console.log(`Attempting to purchase number: ${phoneNumberToPurchase}`);
+      console.log('=== ATTEMPTING DIRECT API PURCHASE ===');
+      console.log('Trying direct API approach for purchasing');
+      const purchaseUrl = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/IncomingPhoneNumbers.json`;
       
-      // Try direct API approach for purchasing
-      let purchasedNumber: PurchasedPhoneNumber | undefined;
-      let usedDirectApi = false;
+      // Log the URL and parameters we're using
+      console.log('Purchase URL:', purchaseUrl);
+      console.log('Phone number to purchase:', phoneNumberToPurchase);
+      console.log('SMS URL:', `${process.env.EXPO_PUBLIC_API_URL || 'https://www.clientcomm.app'}/api/webhook/incoming-message`);
+      console.log('Status callback URL:', `${process.env.EXPO_PUBLIC_API_URL || 'https://www.clientcomm.app'}/api/webhook/message-status`);
       
+      const purchaseParams = new URLSearchParams();
+      purchaseParams.append('PhoneNumber', phoneNumberToPurchase);
+      purchaseParams.append('SmsUrl', `${process.env.EXPO_PUBLIC_API_URL || 'https://www.clientcomm.app'}/api/webhook/incoming-message`);
+      purchaseParams.append('StatusCallback', `${process.env.EXPO_PUBLIC_API_URL || 'https://www.clientcomm.app'}/api/webhook/message-status`);
+      
+      console.log('Request parameters:', purchaseParams.toString());
+      
+      // Test network connectivity to Twilio before making the purchase request
+      console.log('Testing network connectivity to Twilio before purchase...');
       try {
-        console.log('Trying direct API approach for purchasing');
-        const purchaseUrl = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/IncomingPhoneNumbers.json`;
-        const purchaseParams = new URLSearchParams();
-        purchaseParams.append('PhoneNumber', phoneNumberToPurchase);
-        purchaseParams.append('SmsUrl', `${process.env.EXPO_PUBLIC_API_URL || 'https://www.clientcomm.app'}/api/webhook/incoming-message`);
-        purchaseParams.append('StatusCallback', `${process.env.EXPO_PUBLIC_API_URL || 'https://www.clientcomm.app'}/api/webhook/message-status`);
-        
-        const purchaseResponse = await axios.post(purchaseUrl, purchaseParams.toString(), {
+        const pingResponse = await axios.get('https://api.twilio.com/2010-04-01/', {
           auth: {
             username: accountSid,
             password: authToken
           },
           headers: {
-            'Content-Type': 'application/x-www-form-urlencoded'
+            'User-Agent': 'PhoneSmsAiApp/1.0',
+            'X-Debug-Request-ID': `debug-${Date.now()}`
           },
-          timeout: 15000
+          timeout: 5000,
+          validateStatus: () => true // Accept any status code for debugging
         });
-        
-        if (purchaseResponse.data && purchaseResponse.data.sid) {
-          usedDirectApi = true;
-          purchasedNumber = {
-            phoneNumber: purchaseResponse.data.phone_number,
-            sid: purchaseResponse.data.sid
-          };
-          console.log(`Successfully purchased number via direct API: ${purchasedNumber.phoneNumber} (SID: ${purchasedNumber.sid})`);
-        }
-      } catch (directPurchaseError) {
-        console.error('Direct API purchase failed:', directPurchaseError);
-        console.log('Falling back to Twilio SDK for purchase');
+        console.log('Ping test result:', {
+          status: pingResponse.status,
+          statusText: pingResponse.statusText,
+          dataPreview: JSON.stringify(pingResponse.data).substring(0, 100)
+        });
+      } catch (pingError) {
+        console.error('Ping test failed:', pingError instanceof Error ? pingError.message : pingError);
       }
       
-      // If direct API failed, use the SDK
-      if (!usedDirectApi) {
+      const startTime = Date.now();
+      console.log('Starting purchase request at:', new Date().toISOString());
+      
+      // Add a trace log for the request
+      try {
+        const { exec } = require('child_process');
+        exec('traceroute -n -w 1 -q 1 api.twilio.com', (error: Error | null, stdout: string, stderr: string) => {
+          console.log('Traceroute before purchase:');
+          if (error) {
+            console.log('Traceroute failed:', error);
+            return;
+          }
+          console.log(stdout || stderr);
+        });
+      } catch (traceError) {
+        console.log('Failed to run traceroute:', traceError);
+      }
+      
+      const purchaseResponse = await axios.post(purchaseUrl, purchaseParams.toString(), {
+        auth: {
+          username: accountSid,
+          password: authToken
+        },
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'User-Agent': 'PhoneSmsAiApp/1.0',
+          'X-Debug-Request-ID': `debug-${Date.now()}`
+        },
+        timeout: 15000,
+        validateStatus: () => true, // Accept any status code for debugging
+        httpsAgent
+      });
+      const endTime = Date.now();
+      
+      console.log(`Direct API purchase response status: ${purchaseResponse.status}`);
+      console.log(`API call duration: ${endTime - startTime}ms`);
+      console.log('Response status text:', purchaseResponse.statusText);
+      console.log('API response headers:', JSON.stringify(purchaseResponse.headers));
+      console.log('API response data preview:', JSON.stringify(purchaseResponse.data).substring(0, 500));
+      
+      if (purchaseResponse.data && purchaseResponse.data.sid) {
+        usedDirectApi = true;
+        purchasedNumber = {
+          phoneNumber: purchaseResponse.data.phone_number,
+          sid: purchaseResponse.data.sid
+        };
+        console.log(`Successfully purchased number via direct API: ${purchasedNumber.phoneNumber} (SID: ${purchasedNumber.sid})`);
+      } else {
+        console.log('Direct API purchase response did not include SID. Will fall back to SDK.');
+      }
+    } catch (directPurchaseError) {
+      console.error('=== DIRECT PURCHASE API ERROR ===');
+      console.error('Direct API purchase failed:');
+      
+      if (axios.isAxiosError(directPurchaseError)) {
+        console.error('Axios error details:');
+        console.error('  - Request URL:', directPurchaseError.config?.url);
+        console.error('  - Request method:', directPurchaseError.config?.method);
+        console.error('  - Request headers:', JSON.stringify(directPurchaseError.config?.headers));
+        console.error('  - Request data:', directPurchaseError.config?.data);
+        console.error('  - Error code:', directPurchaseError.code);
+        console.error('  - Network error?:', directPurchaseError.message.includes('Network Error'));
+        console.error('  - Response status:', directPurchaseError.response?.status);
+        console.error('  - Response data:', JSON.stringify(directPurchaseError.response?.data));
+        
+        // Log specific network errors
+        if (directPurchaseError.code === 'ENOTFOUND') {
+          console.error('  - DNS lookup failed - check your network connection and the hostname');
+        } else if (directPurchaseError.code === 'ECONNREFUSED') {
+          console.error('  - Connection refused - server may be down or firewall blocking');
+        } else if (directPurchaseError.code === 'ETIMEDOUT') {
+          console.error('  - Request timed out - server may be slow or network issue');
+        }
+        
+        // Check for specific Twilio error codes in response data
+        if (directPurchaseError.response?.data) {
+          const twilioData = directPurchaseError.response.data;
+          if (twilioData.code) {
+            console.error('  - Twilio error code:', twilioData.code);
+            console.error('  - Twilio error message:', twilioData.message);
+            console.error('  - Twilio error more info:', twilioData.more_info);
+          }
+        }
+      } else if (directPurchaseError instanceof Error) {
+        console.error('  - Error name:', directPurchaseError.name);
+        console.error('  - Error message:', directPurchaseError.message);
+        console.error('  - Error stack:', directPurchaseError.stack);
+      } else {
+        console.error('  - Unknown error type:', directPurchaseError);
+      }
+      
+      console.log('Falling back to Twilio SDK for purchase');
+    }
+    
+    // If direct API failed, use the SDK
+    if (!usedDirectApi) {
+      console.log('=== ATTEMPTING PURCHASE VIA TWILIO SDK ===');
+      try {
         purchasedNumber = await twilioClient.incomingPhoneNumbers
           .create({
             phoneNumber: phoneNumberToPurchase,
@@ -341,79 +675,156 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
 
         console.log(`Successfully purchased number via SDK: ${purchasedNumber.phoneNumber} (SID: ${purchasedNumber.sid})`);
-      }
-
-      if (!purchasedNumber) {
-        throw new Error('Failed to purchase phone number - both direct API and SDK methods failed');
-      }
-
-      // Update the company with the new phone number
-      const { error: updateError } = await supabase
-        .from('companies')
-        .update({ 
-          twilio_phone_number: purchasedNumber.phoneNumber
-        })
-        .eq('id', companyId);
-
-      if (updateError) {
-        console.error('Error updating company with phone number:', updateError);
-        // Don't return error, we've already purchased the number
-      } else {
-        console.log(`Updated company ${companyId} with phone number ${purchasedNumber.phoneNumber}`);
-      }
-
-      // Record the number change
-      try {
-        const { error: recordError } = await supabase
-          .from('phone_number_changes')
-          .insert({
-            company_id: companyId,
-            user_id: userId,
-            phone_number: purchasedNumber.phoneNumber,
-            action: 'purchase'
-          });
-
-        if (recordError) {
-          console.error('Error recording phone number change:', recordError);
-          // Don't fail the operation if we can't record the change
-        } else {
-          console.log('Successfully recorded phone number change');
-        }
-      } catch (recordErr) {
-        console.error('Exception recording phone number change:', recordErr);
-      }
-
-      return res.status(200).json({
-        success: true,
-        phoneNumber: purchasedNumber.phoneNumber,
-        sid: purchasedNumber.sid
-      });
-    } catch (purchaseErr) {
-      console.error('Error purchasing phone number:', purchaseErr);
-      
-      // More detailed error logging
-      if (purchaseErr instanceof Error) {
-        console.error('Error name:', purchaseErr.name);
-        console.error('Error message:', purchaseErr.message);
-        console.error('Error stack:', purchaseErr.stack);
+      } catch (sdkError) {
+        console.error('=== TWILIO SDK PURCHASE ERROR ===');
+        console.error('SDK purchase attempt failed:');
         
-        // Check for network-related errors
-        if (purchaseErr.message.includes('Network request failed') || 
-            purchaseErr.message.includes('ENOTFOUND') ||
-            purchaseErr.message.includes('ETIMEDOUT') ||
-            purchaseErr.message.includes('ECONNREFUSED')) {
-          console.error('NETWORK ERROR DETECTED: This appears to be a connectivity issue.');
+        if (sdkError instanceof Error) {
+          console.error('Error name:', sdkError.name);
+          console.error('Error message:', sdkError.message);
+          console.error('Error stack:', sdkError.stack);
+          
+          // Check for Twilio-specific errors
+          if (sdkError.name === 'TwilioError' || 
+              sdkError.name === 'RestException' ||
+              (typeof sdkError === 'object' && sdkError !== null && 'code' in sdkError)) {
+            console.error('Twilio API error detected:');
+            console.error('  - Error code:', (sdkError as any).code);
+            console.error('  - More info:', (sdkError as any).moreInfo);
+            console.error('  - Status:', (sdkError as any).status);
+          }
+        }
+        
+        throw new Error('Both direct API and SDK methods failed to purchase the phone number');
+      }
+    }
+
+    if (!purchasedNumber) {
+      throw new Error('Failed to purchase phone number - both direct API and SDK methods failed');
+    }
+
+    // Update the company with the new phone number
+    const { error: updateError } = await supabase
+      .from('companies')
+      .update({ 
+        twilio_phone_number: purchasedNumber.phoneNumber
+      })
+      .eq('id', companyId);
+
+    if (updateError) {
+      console.error('Error updating company with phone number:', updateError);
+      // Don't return error, we've already purchased the number
+    } else {
+      console.log(`Updated company ${companyId} with phone number ${purchasedNumber.phoneNumber}`);
+    }
+
+    // Record the number change
+    try {
+      const { error: recordError } = await supabase
+        .from('phone_number_changes')
+        .insert({
+          company_id: companyId,
+          user_id: userId,
+          phone_number: purchasedNumber.phoneNumber,
+          action: 'purchase'
+        });
+
+      if (recordError) {
+        console.error('Error recording phone number change:', recordError);
+        // Don't fail the operation if we can't record the change
+      } else {
+        console.log('Successfully recorded phone number change');
+      }
+    } catch (recordErr) {
+      console.error('Exception recording phone number change:', recordErr);
+    }
+
+    return res.status(200).json({
+      success: true,
+      phoneNumber: purchasedNumber.phoneNumber,
+      sid: purchasedNumber.sid
+    });
+  } catch (error) {
+    console.error('=== ERROR PROCESSING PURCHASE REQUEST ===');
+    console.error('Timestamp:', new Date().toISOString());
+    console.error('Error purchasing phone number:');
+    
+    // Log request details for context
+    console.error('Request details when error occurred:');
+    console.error('  - Method:', req.method);
+    console.error('  - URL:', req.url);
+    console.error('  - Query:', JSON.stringify(req.query));
+    console.error('  - Body:', JSON.stringify(req.body, (key, value) => 
+      key === 'userId' ? '[REDACTED]' : value
+    ));
+    
+    // More detailed error logging
+    if (error instanceof Error) {
+      console.error('Error name:', error.name);
+      console.error('Error message:', error.message);
+      console.error('Error stack:', error.stack);
+      
+      // Check for network-related errors
+      if (error.message.includes('Network') || 
+          error.message.includes('ENOTFOUND') ||
+          error.message.includes('ETIMEDOUT') ||
+          error.message.includes('ECONNREFUSED')) {
+        console.error('NETWORK ERROR DETECTED: This appears to be a connectivity issue.');
+        
+        // Add environment info
+        console.error('Environment info:');
+        console.error('  - NODE_ENV:', process.env.NODE_ENV);
+        console.error('  - VERCEL_ENV:', process.env.VERCEL_ENV);
+        console.error('  - VERCEL_REGION:', process.env.VERCEL_REGION);
+        console.error('  - API_URL:', process.env.EXPO_PUBLIC_API_URL || 'Not defined');
+        
+        // Log DNS info
+        try {
+          const { networkInterfaces } = require('os');
+          console.error('Network interfaces:', JSON.stringify(networkInterfaces()));
+        } catch (netError) {
+          console.error('Could not log network interfaces:', netError);
         }
       }
       
-      throw purchaseErr; // Re-throw for the outer catch block
+      // Check for Axios-specific errors
+      if (axios.isAxiosError(error)) {
+        console.error('Axios error detected:');
+        console.error('  - Request URL:', error.config?.url);
+        console.error('  - Request method:', error.config?.method);
+        console.error('  - Response status:', error.response?.status);
+        console.error('  - Response data:', error.response?.data);
+        
+        // Log request and response details
+        if (error.request) {
+          console.error('  - Request details:', {
+            host: error.request._currentUrl,
+            path: error.request.path,
+            method: error.request.method,
+          });
+        }
+      }
+      
+      // Check for Twilio-specific errors
+      if (error.name === 'TwilioError' || 
+          error.name === 'RestException' ||
+          (typeof error === 'object' && error !== null && 'code' in error && 'moreInfo' in error)) {
+        console.error('Twilio API error detected:');
+        console.error('  - Error code:', (error as any).code);
+        console.error('  - More info:', (error as any).moreInfo);
+        console.error('  - Status:', (error as any).status);
+        console.error('  - Details:', (error as any).details);
+      }
     }
-  } catch (error) {
-    console.error('Error purchasing phone number:', error);
+    
     return res.status(500).json({ 
       error: 'Failed to purchase phone number',
       details: error instanceof Error ? error.message : 'Unknown error',
-      stack: error instanceof Error ? error.stack : undefined
+      stack: error instanceof Error ? error.stack : undefined,
+      // Add more diagnostic info
+      timestamp: new Date().toISOString(),
+      env: process.env.NODE_ENV,
+      requestId: req.headers['x-request-id'] || 'unknown'
     });
   }
 }
