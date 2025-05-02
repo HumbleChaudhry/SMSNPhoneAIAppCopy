@@ -219,84 +219,102 @@ export default function TeamMembersScreen() {
     try {
       setLoading(true);
       
-      // Call the RPC function to create the invitation in the database
-      const { data, error } = await supabase.rpc('send_company_invitation', {
-        p_company_id: company.id,
-        p_email: inviteForm.email.trim(),
-        p_role: inviteForm.role,
-        p_message: inviteForm.name.trim() || null
-      });
+      // Prepare invitation details but don't create it in the database yet
+      const emailToInvite = inviteForm.email.trim();
+      const roleName = inviteForm.role;
+      const message = inviteForm.name.trim() || null;
       
-      if (error) {
-        throw error;
-      }
+      // First try to send the email to ensure it works before creating the invitation
+      // Generate a temporary token for testing the email
+      const tempToken = Math.random().toString(36).substring(2, 15);
+      const tempInvitationId = Math.random().toString(36).substring(2, 15);
       
-      if (data) {
-        // The function returns a JSON object with all invitation details
-        const inviteData = data;
-        const invitationId = inviteData.invitation_id;
-        const token = inviteData.token;
+      // Generate a temporary invitation link for the email test
+      const baseUrl = Platform.OS === 'web' 
+        ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://app.clientcomm.com')
+        : 'https://app.clientcomm.com'; // Fallback for mobile
+      const tempInviteLink = `${baseUrl}/invite/${tempInvitationId}/${tempToken}`;
+      
+      try {
+        // Test if the email works first
+        const emailResult = await sendInvitationEmail({
+          email: emailToInvite,
+          inviteLink: tempInviteLink,
+          companyName: company.name,
+          inviterEmail: user.email || 'noreply@clientcomm.com'
+        });
         
-        // Generate an invitation link
-        const baseUrl = Platform.OS === 'web' 
-          ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://app.clientcomm.com')
-          : 'https://app.clientcomm.com'; // Fallback for mobile
-        const inviteLink = `${baseUrl}/invite/${invitationId}/${token}`;
-        
-        // Send the email directly from the frontend
-        // This is a temporary measure until the Edge Function is properly deployed
-        try {
-          await sendInvitationEmail({
-            email: inviteForm.email.trim(),
-            inviteLink,
-            companyName: company.name,
-            inviterEmail: user.email || 'noreply@clientcomm.com'
+        // If email was successful, now create the real invitation in the database
+        if (emailResult && emailResult.success) {
+          // Now call the RPC function to create the invitation in the database
+          const { data, error } = await supabase.rpc('send_company_invitation', {
+            p_company_id: company.id,
+            p_email: emailToInvite,
+            p_role: roleName,
+            p_message: message
           });
           
-          // Show success alert with the invitation link
-          Alert.alert(
-            'Invitation Sent',
-            `An invitation has been sent to ${inviteForm.email}.\n\nShare this link manually if needed:\n${inviteLink}`,
-            [
-              { 
-                text: 'Copy Link', 
-                onPress: () => {
-                  copyInviteLink(inviteLink);
-                } 
-              },
-              { text: 'OK' }
-            ]
-          );
-        } catch (emailError) {
-          console.error('Error sending invitation email:', emailError);
+          if (error) {
+            throw error;
+          }
           
-          // Show a partial success alert with the invitation link
-          Alert.alert(
-            'Invitation Created',
-            `The invitation was created but we couldn't send an email automatically.\n\nPlease share this link manually:\n${inviteLink}`,
-            [
-              { 
-                text: 'Copy Link', 
-                onPress: () => {
-                  copyInviteLink(inviteLink);
-                } 
-              },
-              { text: 'OK' }
-            ]
-          );
-      }
-      
-      // Refresh invitations list
-      fetchInvitations();
-      
-      // Reset form
-      setInviteForm({
-        email: '',
-        name: '',
-        role: 'member',
-      });
-      
-      setInviteModalVisible(false);
+          if (data) {
+            // The function returns a JSON object with all invitation details
+            const inviteData = data;
+            const invitationId = inviteData.invitation_id;
+            const token = inviteData.token;
+            
+            // Generate the real invitation link
+            const realInviteLink = `${baseUrl}/invite/${invitationId}/${token}`;
+            
+            // Now send the real email with the correct link
+            await sendInvitationEmail({
+              email: emailToInvite,
+              inviteLink: realInviteLink,
+              companyName: company.name,
+              inviterEmail: user.email || 'noreply@clientcomm.com'
+            });
+            
+            // Show success alert with the invitation link
+            Alert.alert(
+              'Invitation Sent',
+              `An invitation has been sent to ${emailToInvite}.\n\nInvitation link:\n${realInviteLink}`,
+              [
+                { 
+                  text: 'Copy Link', 
+                  onPress: () => {
+                    copyInviteLink(realInviteLink);
+                  } 
+                },
+                { text: 'OK' }
+              ]
+            );
+            
+            // Refresh invitations list
+            fetchInvitations();
+            
+            // Reset form
+            setInviteForm({
+              email: '',
+              name: '',
+              role: 'member',
+            });
+            
+            setInviteModalVisible(false);
+          }
+        } else {
+          // Email test failed
+          throw new Error("Failed to send test email");
+        }
+      } catch (emailError) {
+        console.error('Error testing email sending:', emailError);
+        
+        // Show alert about email failure but don't create invitation
+        Alert.alert(
+          'Email Error',
+          `We couldn't verify that emails can be sent to ${emailToInvite}. Invitation was not created. Please try again or contact support.`,
+          [{ text: 'OK' }]
+        );
       }
     } catch (error: any) {
       console.error('Error sending invitation:', error);
@@ -325,6 +343,8 @@ export default function TeamMembersScreen() {
   }) => {
     // Call the Supabase Edge Function directly
     try {
+      console.log('Sending invitation email via Edge Function:', { email, inviteLink });
+      
       const { data, error } = await supabase.functions.invoke('send-invite-email', {
         body: {
           email,
@@ -334,26 +354,28 @@ export default function TeamMembersScreen() {
         }
       });
       
-      if (error) throw error;
+      if (error) {
+        console.error('Edge function invocation error:', error);
+        throw error;
+      }
+      
+      // Check the response for success flag
+      if (!data || data.success === false) {
+        console.error('Edge function returned error:', data?.error || 'Unknown error');
+        throw new Error(data?.error || 'Email sending failed');
+      }
+      
+      console.log('Email sent successfully:', data);
       return data;
     } catch (error) {
       console.error('Edge function error:', error);
       
-      // If the Edge Function call fails, show a message about manual invitation
-      Alert.alert(
-        'Automatic Email Failed',
-        `We couldn't send an automatic email to ${email}. Please share this invitation link manually.`,
-        [
-          { 
-            text: 'Copy Link', 
-            onPress: () => copyInviteLink(inviteLink)
-          },
-          { text: 'OK' }
-        ]
-      );
-      
-      // Still return success since the invitation was created
-      return { success: true, method: 'manual' };
+      // Return failure instead of showing alert (handled by calling function)
+      return { 
+        success: false, 
+        error: error instanceof Error ? error.message : 'Unknown error occurred',
+        method: 'failed' 
+      };
     }
   };
 

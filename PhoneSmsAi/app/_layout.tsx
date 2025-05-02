@@ -24,6 +24,7 @@ import { CompanySwitchProvider } from '../src/contexts/CompanySwitchContext';
 import { CompanySwitchManager } from '../src/components/CompanySwitchManager';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
+import PendingInvitations from './components/PendingInvitations';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -135,6 +136,7 @@ export default function RootLayout() {
             <ClientProvider>
               <CompanySwitchProvider>
                 <CompanySwitchManager />
+                <PendingInvitations />
                 <GestureHandlerRootView style={styles.container}>
                   <NavigationGuard />
                   <OrientationManager />
