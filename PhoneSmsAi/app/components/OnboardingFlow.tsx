@@ -163,11 +163,21 @@ export default function OnboardingFlow({
     friendlyName: string;
     locality?: string;
     region?: string;
+    postalCode?: string;
+    capabilities?: any;
+    matchType?: 'exact' | 'region' | 'other';
   }>>([]);
   const [loadingNumbers, setLoadingNumbers] = useState(false);
   const [numbersError, setNumbersError] = useState<string | null>(null);
   const [retryableError, setRetryableError] = useState<boolean>(false);
   const [retryCountdown, setRetryCountdown] = useState<number>(0);
+  const [locationStats, setLocationStats] = useState<{
+    exactMatches: number;
+    regionMatches: number;
+    otherNumbers: number;
+    requestedRegion?: string;
+    requestedCity?: string;
+  } | null>(null);
 
   // Add this after the twilioStatus state
   const [verificationStatus, setVerificationStatus] = useState<{
@@ -259,6 +269,15 @@ export default function OnboardingFlow({
           if (response.success && response.availableNumbers && response.availableNumbers.length > 0) {
             console.log('Setting available numbers:', response.availableNumbers);
             setAvailableNumbers(response.availableNumbers);
+            
+            // Store location stats if available
+            if (response.locationStats) {
+              console.log('Location stats:', response.locationStats);
+              setLocationStats(response.locationStats);
+            } else {
+              setLocationStats(null);
+            }
+            
             setRetryableError(false);
           } else {
             console.error('Error fetching numbers:', response.error);
@@ -558,6 +577,7 @@ export default function OnboardingFlow({
     setLoadingNumbers(true);
     setNumbersError(null);
     setRetryableError(false);
+    setLocationStats(null); // Reset location stats
     
     try {
       // Explicitly set CA for Canadian addresses
@@ -583,6 +603,15 @@ export default function OnboardingFlow({
       
       if (response.success && response.availableNumbers && response.availableNumbers.length > 0) {
         setAvailableNumbers(response.availableNumbers);
+        
+        // Store location stats if available
+        if (response.locationStats) {
+          console.log('Location stats from retry:', response.locationStats);
+          setLocationStats(response.locationStats);
+        } else {
+          setLocationStats(null);
+        }
+        
         setRetryableError(false);
       } else {
         // Store any suggestion provided by the API
@@ -1099,6 +1128,8 @@ export default function OnboardingFlow({
                         style={[
                           styles.phoneNumberItem,
                           formData[currentStepData.inputKey] === number.phoneNumber && styles.phoneNumberItemSelected,
+                          number.matchType === 'exact' && styles.phoneNumberItemExactMatch,
+                          number.matchType === 'region' && styles.phoneNumberItemRegionMatch,
                         ]}
                         onPress={() => handleInputChange(number.phoneNumber)}
                       >
@@ -1112,6 +1143,12 @@ export default function OnboardingFlow({
                                 .filter(Boolean)
                                 .join(', ')}
                             </Text>
+                          )}
+                          {number.matchType === 'exact' && (
+                            <Text style={styles.matchBadge}>Exact match</Text>
+                          )}
+                          {number.matchType === 'region' && (
+                            <Text style={styles.regionMatchBadge}>Region match</Text>
                           )}
                         </View>
                         
@@ -1127,7 +1164,53 @@ export default function OnboardingFlow({
                     showsVerticalScrollIndicator={true}
                     contentContainerStyle={styles.phoneNumbersListContent}
                     ListHeaderComponent={() => {
-                      // Check if we have numbers from regions other than what was requested
+                      // Check if we have location stats available
+                      if (locationStats) {
+                        const { exactMatches, regionMatches, otherNumbers, requestedCity, requestedRegion } = locationStats;
+                        
+                        // Format the location display
+                        const location = [requestedCity, requestedRegion].filter(Boolean).join(', ');
+                        
+                        // Create an appropriate header message based on match types available
+                        let headerMessage = '';
+                        
+                        if (exactMatches > 0) {
+                          // We found numbers in the exact city and region
+                          headerMessage = `Found ${exactMatches} number${exactMatches !== 1 ? 's' : ''} in ${location}`;
+                          
+                          if (regionMatches > 0) {
+                            headerMessage += ` and ${regionMatches} number${regionMatches !== 1 ? 's' : ''} in ${requestedRegion}`;
+                          }
+                          
+                          if (otherNumbers > 0) {
+                            headerMessage += `. Also showing ${otherNumbers} other available number${otherNumbers !== 1 ? 's' : ''} from nearby areas.`;
+                          }
+                        } else if (regionMatches > 0) {
+                          // We found numbers in the region but not the exact city
+                          headerMessage = `Found ${regionMatches} number${regionMatches !== 1 ? 's' : ''} in ${requestedRegion}`;
+                          
+                          if (requestedCity) {
+                            headerMessage += ` (none specifically in ${requestedCity})`;
+                          }
+                          
+                          if (otherNumbers > 0) {
+                            headerMessage += `. Also showing ${otherNumbers} other available number${otherNumbers !== 1 ? 's' : ''} from nearby areas.`;
+                          }
+                        } else if (otherNumbers > 0 && (requestedCity || requestedRegion)) {
+                          // No matches in either city or region, but we have other numbers
+                          headerMessage = `No numbers available in ${location}. Showing ${otherNumbers} available number${otherNumbers !== 1 ? 's' : ''} from other regions.`;
+                        }
+                        
+                        return headerMessage ? (
+                          <View style={styles.phoneNumberListHeader}>
+                            <Text style={styles.phoneNumberListHeaderText}>
+                              {headerMessage}
+                            </Text>
+                          </View>
+                        ) : null;
+                      }
+                      
+                      // Fall back to the original counting code if location stats aren't available
                       if (availableNumbers.length > 0) {
                         const requestedLocation = formData.region || formData.city;
                         
@@ -1173,6 +1256,7 @@ export default function OnboardingFlow({
                           );
                         }
                       }
+                      
                       return null;
                     }}
                   />
@@ -1574,5 +1658,33 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#666',
     textAlign: 'center',
+  },
+  phoneNumberItemExactMatch: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#4CAF50',
+  },
+  phoneNumberItemRegionMatch: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#2196F3',
+  },
+  matchBadge: {
+    backgroundColor: '#4CAF50',
+    color: 'white',
+    fontSize: 10,
+    padding: 2,
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  regionMatchBadge: {
+    backgroundColor: '#2196F3',
+    color: 'white',
+    fontSize: 10,
+    padding: 2,
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 2,
   },
 });

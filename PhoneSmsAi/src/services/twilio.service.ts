@@ -130,17 +130,44 @@ export const getAvailableTwilioNumbers = async (
     friendlyName: string;
     locality?: string;
     region?: string;
+    postalCode?: string;
+    capabilities?: any;
+    matchType?: 'exact' | 'region' | 'other'; // Add a match type to indicate relevance
   }>;
   error?: string;
   message?: string;
   suggestion?: string;
   retryable?: boolean;
+  locationStats?: { // Add location stats for UI information
+    exactMatches: number;
+    regionMatches: number;
+    otherNumbers: number;
+    requestedRegion?: string;
+    requestedCity?: string;
+  };
 }> => {
   try {
     // Determine if countryCode is a dial code or ISO code
     const isDialCode = /^\d+$/.test(countryCode);
     const dialCode = isDialCode ? countryCode : '1'; // Default to 1 if it's an ISO code
     const isoCode = isDialCode ? '' : countryCode.toUpperCase();
+    
+    // Log the country and location parameters
+    console.log('Country selected:', {
+      code: countryCode,
+      dialCode: `+${dialCode}`,
+      name: isoCode || 'Unknown'
+    });
+    
+    if (location) {
+      console.log('Starting fetching available numbers for:', {
+        city: location.city,
+        countryCode: dialCode,
+        countryIsoCode: isoCode,
+        postalCode: location.postalCode,
+        region: location.region
+      });
+    }
     
     // Build the search parameters
     const searchParams = new URLSearchParams();
@@ -167,6 +194,23 @@ export const getAvailableTwilioNumbers = async (
     // Fix: Use absolute URL with API_URL instead of relative URL
     const apiUrl = `${API_URL}/api/twilio/available-numbers?${searchParams.toString()}`;
     console.log('Fetching available numbers from:', apiUrl);
+    
+    // First, let's check if we have internet connectivity
+    try {
+      console.log('Testing API connectivity...');
+      const connectivityTest = await fetch('https://www.google.com', { method: 'HEAD' });
+      console.log('Network connectivity test result:', connectivityTest.ok);
+      
+      // Check API server connectivity
+      console.log('Testing connection to API server:', API_URL);
+      const apiTest = await fetch(`${API_URL}/api/health-check`, { method: 'HEAD' });
+      console.log('API connectivity test:', {
+        ok: apiTest.ok,
+        status: apiTest.status
+      });
+    } catch (connectError) {
+      console.error('Connectivity test failed:', connectError);
+    }
     
     const response = await fetch(apiUrl);
     
@@ -197,9 +241,82 @@ export const getAvailableTwilioNumbers = async (
       });
     }
     
+    // Create a type for the phone number
+    type PhoneNumberWithMatch = {
+      phoneNumber: string;
+      friendlyName: string;
+      locality?: string;
+      region?: string;
+      postalCode?: string;
+      capabilities?: any;
+      matchType?: 'exact' | 'region' | 'other';
+    };
+    
+    // Process and sort the numbers based on location relevance
+    let availableNumbers = (data.availableNumbers || data.numbers || []) as PhoneNumberWithMatch[];
+    let locationStats = {
+      exactMatches: 0,
+      regionMatches: 0,
+      otherNumbers: 0,
+      requestedRegion: location?.region,
+      requestedCity: location?.city
+    };
+    
+    // Categorize numbers based on region and city
+    if (location?.region || location?.city) {
+      // Create a copy of the numbers for processing
+      availableNumbers = availableNumbers.map((number: PhoneNumberWithMatch) => {
+        // Already categorized by server
+        if (number.matchType) {
+          if (number.matchType === 'exact') locationStats.exactMatches++;
+          else if (number.matchType === 'region') locationStats.regionMatches++;
+          else locationStats.otherNumbers++;
+          return number;
+        }
+        
+        // Need to categorize client-side
+        const requestedRegion = location?.region?.toLowerCase().trim();
+        const requestedCity = location?.city?.toLowerCase().trim();
+        
+        // Extract region without any parentheses (like "ON (ON)" -> "ON")
+        let regionForMatch = (number.region || '');
+        if (regionForMatch.includes('(')) {
+          regionForMatch = regionForMatch.split('(')[0].trim();
+        }
+        regionForMatch = regionForMatch.toLowerCase().trim();
+        
+        const locality = (number.locality || '').toLowerCase().trim();
+        
+        // Exact match: both city and region match
+        if (requestedCity && requestedRegion && 
+            locality === requestedCity && 
+            regionForMatch === requestedRegion) {
+          locationStats.exactMatches++;
+          return { ...number, matchType: 'exact' as const };
+        }
+        
+        // Region match: only region matches
+        if (requestedRegion && regionForMatch === requestedRegion) {
+          locationStats.regionMatches++;
+          return { ...number, matchType: 'region' as const };
+        }
+        
+        // Other
+        locationStats.otherNumbers++;
+        return { ...number, matchType: 'other' as const };
+      });
+      
+      // Sort numbers by match type
+      availableNumbers.sort((a: PhoneNumberWithMatch, b: PhoneNumberWithMatch) => {
+        const matchOrder: Record<string, number> = { exact: 0, region: 1, other: 2 };
+        return matchOrder[a.matchType || 'other'] - matchOrder[b.matchType || 'other'];
+      });
+    }
+    
     return {
       success: true,
-      availableNumbers: data.availableNumbers || data.numbers
+      availableNumbers,
+      locationStats
     };
   } catch (error) {
     console.error('Error fetching available numbers:', error);
