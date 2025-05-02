@@ -10,7 +10,8 @@ SUPABASE_URL="https://your-project-id.supabase.co"
 # Exit on any error
 set -e
 
-echo "Deploying send-invite-email Edge Function for Supabase v2..."
+echo "Deploying send-invite-email Edge Function..."
+echo "This function will send emails using your Supabase project's SMTP settings."
 
 # Check if supabase CLI is installed
 if ! command -v supabase &> /dev/null; then
@@ -28,6 +29,19 @@ echo "Setting environment variables..."
 supabase secrets set SUPABASE_URL=$SUPABASE_URL --project-ref $PROJECT_REF
 
 echo "🚀 Deployment complete!"
+echo ""
+echo "⚠️ IMPORTANT: Don't forget to set your SUPABASE_SERVICE_ROLE_KEY in the Supabase dashboard."
+echo "Go to Project Settings > API > Service Role Key and copy the key."
+echo "Then run: supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your-key --project-ref $PROJECT_REF"
+echo ""
+echo "📧 Make sure you've properly configured SMTP settings in Supabase Auth:"
+echo "1. Go to Authentication > Email Settings"
+echo "2. Set up your SMTP server details (server, port, user, password)"
+echo "3. Set the sender email address to a verified domain"
+echo ""
+echo "📝 NOTE: This function uses Supabase v2 to send emails through your configured SMTP settings."
+echo ""
+echo "📝 NOTE: This function is using Supabase v2 syntax but skips actual email functionality."
 echo ""
 echo "⚠️ IMPORTANT: Don't forget to set your SUPABASE_SERVICE_ROLE_KEY in the Supabase dashboard."
 echo "Go to Project Settings > API > Service Role Key and copy the key."

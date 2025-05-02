@@ -2,7 +2,8 @@
 // https://deno.land/manual/getting_started/setup_your_environment
 // This enables autocomplete, go to definition, etc.
 
-// Supabase Edge Function for sending invitation emails without creating users prematurely
+// Supabase Edge Function for sending invitation emails
+// Uses the SMTP settings configured in your Supabase project
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.38.4';
 
 // CORS Headers for cross-origin requests
@@ -57,7 +58,7 @@ Deno.serve(async (req) => {
     // Generate invitation link if not provided
     let inviteLink = body.invitation_link;
     if (!inviteLink && body.invitation_id && body.token) {
-      inviteLink = `https://app.clientcomm.com/invite/${body.invitation_id}/${body.token}`;
+      inviteLink = `https://www.clientcomm.app/invite/${body.invitation_id}/${body.token}`;
     }
 
     if (!inviteLink) {
@@ -68,55 +69,44 @@ Deno.serve(async (req) => {
     }
 
     // Get Supabase URL and key from environment variables
-    const supabaseUrl = Deno.env.get('SUPABASE_URL');
-    const supabaseServiceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    const supabaseUrl = Deno.env.get('PROJECT_URL');
+    const supabaseServiceKey = Deno.env.get('SERVICE_ROLE_KEY');
     
     if (!supabaseUrl || !supabaseServiceKey) {
       throw new Error("Missing Supabase configuration");
     }
 
-    // Create Supabase client with service role key (admin privileges)
+    // Create Supabase client with admin privileges
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Template variables for email
-    const templateVars = {
-      company_name: body.company_name || 'ClientComm',
-      inviter_email: body.inviter_email || 'noreply@clientcomm.com',
-      role: body.role || 'member',
-      message: body.message || '',
-      has_message: !!body.message,
-      invitation_link: inviteLink,
-      app_url: 'https://app.clientcomm.com'
-    };
-
-    // Use Supabase's email service to send a custom email
-    // This approach doesn't create a user in the auth system
-    const { error } = await supabase.auth.admin.sendEmail(
-      body.email,
-      {
-        type: 'invite',
-        email_template: 'invite-user',
-        email_subject: `You've been invited to join ${body.company_name} on ClientComm`,
-        template_variables: templateVars
+    // Use Supabase's built-in auth API to create a custom invitation email
+    // This will leverage your existing SMTP configuration
+    const { data, error } = await supabase.auth.admin.inviteUserByEmail(body.email, {
+      redirectTo: inviteLink,
+      data: {
+        company_name: body.company_name || 'ClientComm',
+        inviter_email: body.inviter_email || 'noreply@clientcomm.app',
+        role: body.role || 'member',
+        custom_message: body.message || '',
+        invitation_link: inviteLink
+      },
+      // Use a simple template that avoids Go template syntax issues
+      emailTemplate: {
+        subject: `You've been invited to join ${body.company_name || 'ClientComm'}`,
+        content: `
+          <h2>You've been invited to join ${body.company_name || 'ClientComm'}</h2>
+          <p>You have been invited by ${body.inviter_email || 'noreply@clientcomm.app'} to join as a ${body.role || 'member'}.</p>
+          ${body.message ? `<p>Message from inviter: ${body.message}</p>` : ''}
+          <p>Click the button below to accept your invitation:</p>
+          <a href="${inviteLink}" style="background-color: #8F0B0B; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Accept Invitation</a>
+          <p>Or copy and paste this URL: ${inviteLink}</p>
+        `
       }
-    );
+    });
 
     if (error) {
-      console.error("Email API error:", error);
-      
-      // Check for specific errors
-      if (error.message?.includes('rate limit')) {
-        return new Response(
-          JSON.stringify({ 
-            success: false, 
-            rate_limited: true,
-            error: "Email rate limit reached. Please try again later."
-          }),
-          { status: 429, headers: CORS_HEADERS }
-        );
-      }
-      
-      throw error;
+      console.error("Email sending error:", error);
+      throw new Error(`Failed to send email: ${error.message}`);
     }
 
     console.log("Invitation email sent successfully");
@@ -132,7 +122,7 @@ Deno.serve(async (req) => {
       { status: 200, headers: CORS_HEADERS }
     );
     
-  } catch (error: unknown) {
+  } catch (error) {
     console.error("Error sending invitation email:", error);
     
     return new Response(

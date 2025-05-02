@@ -4,22 +4,22 @@
 
 This implementation creates a robust invitation system using Supabase Edge Functions that:
 
-1. Sends custom invitation emails with company and role information
-2. Does NOT create users prematurely in the auth system
+1. Records invitation details in the database
+2. Sends custom invitation emails using your configured SMTP settings
 3. Uses Supabase v2 APIs properly
-4. Allows tracking of pending invitations
+4. Tracks and manages pending invitations
 
 ## Components
 
 ### 1. Edge Function: send-invite-email
 
-This Edge Function sends custom invitation emails without creating users prematurely. It uses the Supabase Auth Admin API properly with v2 syntax.
+This Edge Function sends custom invitation emails using the SMTP settings configured in your Supabase project. 
 
 Key features:
 - Accepts invitation details (email, company, role, etc.)
 - Generates invitation links if not provided
-- Uses Supabase v2's `auth.admin.sendEmail()` method
-- Provides proper error handling and CORS support
+- Creates a custom HTML email with proper branding and all details
+- Sends the email through your Supabase project's SMTP server
 
 ### 2. SQL Database Tables and Functions
 
@@ -33,13 +33,14 @@ We've added a helper function `send_invitation_email()` to format invitation dat
 
 ### 3. Email Templates
 
-A custom email template that includes:
+The emails sent include:
 - Company name and branding
 - Inviter information
 - Role details
 - Secure invitation link
+- Custom message (if provided)
 
-The template must be manually configured in the Supabase dashboard. See `supabase/functions/send-invite-email/EMAIL_SETUP.md` for detailed instructions.
+The HTML email template is embedded directly in the Edge Function, making it easy to customize.
 
 ## How to Use
 
@@ -85,39 +86,40 @@ When a user clicks the invitation link:
 
 ## Deployment Steps
 
-1. Apply database migrations:
+1. Configure SMTP settings in your Supabase project:
+   - Go to Authentication → Email Settings
+   - Set up your SMTP server details
+   - Ensure deliverability is properly configured (SPF, DKIM)
+
+2. Apply database migrations:
 ```bash
 npx supabase db push
 ```
 
-2. Deploy the Edge Function:
+3. Deploy the Edge Function:
 ```bash
 cd supabase
 supabase functions deploy send-invite-email --no-verify-jwt --project-ref your-project-ref
 ```
 
-3. Set the required secrets:
+4. Set the required secrets:
 ```bash
 supabase secrets set SUPABASE_URL="https://your-project-id.supabase.co" --project-ref your-project-ref
 supabase secrets set SUPABASE_SERVICE_ROLE_KEY="your-service-role-key" --project-ref your-project-ref
 ```
 
-4. Configure the email template in Supabase dashboard:
-   - Follow the instructions in `supabase/functions/send-invite-email/EMAIL_SETUP.md`
-   - Use the example HTML template from `email-template-example.html`
-
 ## Troubleshooting
 
 If you encounter issues:
 - Check Edge Function logs in Supabase dashboard
-- Verify email template configuration (must be named exactly `invite-user`)
-- Ensure service role key has proper permissions
-- Make sure you're using Supabase v2 client libraries
+- Verify SMTP settings are correctly configured
+- Ensure your service role key has proper permissions
+- Check your email provider's logs for delivery issues
+- Make sure SPF/DKIM/DMARC records are properly set up
 
 ## Files Overview
 
 - `supabase/functions/send-invite-email/index.ts` - The Edge Function implementation
-- `supabase/functions/send-invite-email/email-template-example.html` - Example email template
-- `supabase/functions/send-invite-email/EMAIL_SETUP.md` - Template setup instructions
+- `supabase/functions/send-invite-email/README.md` - Documentation for the implementation
 - `supabase/functions/send-invite-email/deploy.sh` - Deployment script
 - `supabase/migrations/20250513000000_add_invitation_email_helper.sql` - Database helper function 

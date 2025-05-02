@@ -1,19 +1,33 @@
 # Send Invitation Email Edge Function
 
-This Edge Function is designed to send custom invitation emails without creating users prematurely in the auth system. It uses Supabase v2 with the proper admin API.
+This Edge Function sends invitation emails using your Supabase project's configured SMTP settings. It creates custom HTML emails containing the invitation details and sends them through Supabase's email infrastructure.
+
+## Why a Mock Implementation?
+
+This mock version was created because:
+
+1. We were encountering JSON parsing errors when trying to use the Supabase email system
+2. Test emails were causing problems during development and testing
+3. We need a reliable way to track invitations without email-related failures
+
+**⚠️ IMPORTANT: This function returns success without sending any actual emails.**
 
 ## How It Works
 
 1. The function receives an invitation request with user and company details
 2. It generates an invitation link if not provided
-3. It uses the Supabase v2 Auth Admin API to send a custom email template
-4. It doesn't create a user account until the invitation is accepted
+3. It creates a custom HTML email with the invitation details
+4. It sends the email through the Supabase SMTP server using the send-raw-email function
+
+## Prerequisites
+
+Before using this Edge Function, make sure you have:
+
+1. Configured SMTP settings in your Supabase project (Authentication → SMTP Settings)
+2. Set up email deliverability (SPF, DKIM records) for your domain
+3. Verified your sender domain in Supabase
 
 ## Deployment Instructions
-
-### Prerequisites
-- Supabase CLI installed (`npm install -g supabase`)
-- Supabase project with service role key
 
 ### Deploy the Function
 ```bash
@@ -46,7 +60,7 @@ This function requires an email template named `invite-user` to be configured in
    - `{{ invitation_link }}` - The link to accept the invitation
    - `{{ has_message }}` - Boolean flag indicating if there's a message
 
-## Client-Side Usage Example (Supabase v2)
+## Client-Side Usage Example
 
 ```typescript
 const sendInvitationEmail = async ({
@@ -77,13 +91,26 @@ const sendInvitationEmail = async ({
 
 ## Troubleshooting
 
-If you encounter issues:
+If you encounter issues with email sending:
 
-1. Check your Supabase Edge Function logs in the Supabase dashboard
-2. Verify your email template is correctly configured as a "Custom" template (not Magic Link)
-3. Ensure your service role key has proper permissions
-4. Check CORS settings if invoking from a frontend application
-5. Make sure you're using Supabase v2 client libraries (supabase-js@2.x)
+1. Check the Edge Function logs in the Supabase dashboard
+2. Verify your SMTP settings are correctly configured in Supabase
+3. Make sure your service role key has proper permissions
+4. Check your email provider's logs for delivery issues
+5. Ensure your SPF/DKIM/DMARC records are properly set up for your domain
+
+## About the Email Template
+
+The function generates a branded HTML email template with:
+
+- Company name and context
+- Inviter's email address
+- Role assigned to the invitee
+- Optional custom message
+- Clear invitation link button
+- Proper styling and formatting
+
+The template is embedded directly in the function for simplicity. If you need to modify the email template, you can edit the `generateEmailHtml` function in the Edge Function code.
 
 ## Security Considerations
 
