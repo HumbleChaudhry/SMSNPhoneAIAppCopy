@@ -87,13 +87,11 @@ export default function TeamMembersScreen() {
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
   
-  // Form data for invitations
-  const [inviteForm, setInviteForm] = useState({
-    email: '',
-    name: '',
-    role: 'member' as RoleType,
-  });
-
+  // Use separate state variables for each form field to prevent re-renders
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [inviteRole, setInviteRole] = useState<RoleType>('member');
+  
   // State for role selection menu
   const [roleMenuVisible, setRoleMenuVisible] = useState(false);
   const [roleEditMenuVisible, setRoleEditMenuVisible] = useState(false);
@@ -211,7 +209,7 @@ export default function TeamMembersScreen() {
   const sendInvitation = async () => {
     if (!company || !user) return;
     
-    if (!inviteForm.email.trim()) {
+    if (!inviteEmail.trim()) {
       Alert.alert('Error', 'Email is required');
       return;
     }
@@ -219,111 +217,99 @@ export default function TeamMembersScreen() {
     try {
       setLoading(true);
       
-      // Prepare invitation details but don't create it in the database yet
-      const emailToInvite = inviteForm.email.trim();
-      const roleName = inviteForm.role;
-      const message = inviteForm.name.trim() || null;
+      // Prepare invitation details
+      const emailToInvite = inviteEmail.trim();
+      const roleName = inviteRole;
+      const message = inviteName.trim() || null;
       
-      // First try to send the email to ensure it works before creating the invitation
-      // Generate a temporary token for testing the email
-      const tempToken = Math.random().toString(36).substring(2, 15);
-      const tempInvitationId = Math.random().toString(36).substring(2, 15);
-      
-      // Generate a temporary invitation link for the email test
+      // Generate the base URL
       const baseUrl = Platform.OS === 'web' 
-        ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://app.clientcomm.com')
-        : 'https://app.clientcomm.com'; // Fallback for mobile
-      const tempInviteLink = `${baseUrl}/invite/${tempInvitationId}/${tempToken}`;
+        ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://www.clientcomm.app')
+        : 'https://www.clientcomm.app'; // Fallback for mobile
       
-      try {
-        // Test if the email works first
-        const emailResult = await sendInvitationEmail({
-          email: emailToInvite,
-          inviteLink: tempInviteLink,
-          companyName: company.name,
-          inviterEmail: user.email || 'noreply@clientcomm.com'
-        });
+      // Create the invitation in the database directly
+      const { data, error } = await supabase.rpc('send_company_invitation', {
+        p_company_id: company.id,
+        p_email: emailToInvite,
+        p_role: roleName,
+        p_message: message
+      });
+      
+      if (error) {
+        console.error('Error creating invitation:', error);
         
-        // If email was successful, now create the real invitation in the database
-        if (emailResult && emailResult.success) {
-          // Now call the RPC function to create the invitation in the database
-          const { data, error } = await supabase.rpc('send_company_invitation', {
-            p_company_id: company.id,
-            p_email: emailToInvite,
-            p_role: roleName,
-            p_message: message
+        if (error.message?.includes('permission')) {
+          Alert.alert('Error', 'You do not have permission to invite users');
+        } else {
+          Alert.alert('Error', 'Failed to create invitation. Please try again.');
+        }
+        return;
+      }
+      
+      if (data) {
+        // The function returns a JSON object with all invitation details
+        const inviteData = data;
+        const invitationId = inviteData.invitation_id;
+        const token = inviteData.token;
+        
+        // Generate the real invitation link
+        const realInviteLink = `${baseUrl}/invite/${invitationId}/${token}`;
+        
+        // Now send the email with the correct link
+        try {
+          await sendInvitationEmail({
+            email: emailToInvite,
+            inviteLink: realInviteLink,
+            companyName: company.name,
+            inviterEmail: user.email || 'noreply@clientcomm.app'
           });
           
-          if (error) {
-            throw error;
-          }
+          // Show success alert with the invitation link
+          Alert.alert(
+            'Invitation Sent',
+            `An invitation has been sent to ${emailToInvite}.\n\nInvitation link:\n${realInviteLink}`,
+            [
+              { 
+                text: 'Copy Link', 
+                onPress: () => {
+                  copyInviteLink(realInviteLink);
+                } 
+              },
+              { text: 'OK' }
+            ]
+          );
+        } catch (emailError) {
+          console.error('Email sending error:', emailError);
           
-          if (data) {
-            // The function returns a JSON object with all invitation details
-            const inviteData = data;
-            const invitationId = inviteData.invitation_id;
-            const token = inviteData.token;
-            
-            // Generate the real invitation link
-            const realInviteLink = `${baseUrl}/invite/${invitationId}/${token}`;
-            
-            // Now send the real email with the correct link
-            await sendInvitationEmail({
-              email: emailToInvite,
-              inviteLink: realInviteLink,
-              companyName: company.name,
-              inviterEmail: user.email || 'noreply@clientcomm.com'
-            });
-            
-            // Show success alert with the invitation link
-            Alert.alert(
-              'Invitation Sent',
-              `An invitation has been sent to ${emailToInvite}.\n\nInvitation link:\n${realInviteLink}`,
-              [
-                { 
-                  text: 'Copy Link', 
-                  onPress: () => {
-                    copyInviteLink(realInviteLink);
-                  } 
-                },
-                { text: 'OK' }
-              ]
-            );
-            
-            // Refresh invitations list
-            fetchInvitations();
-            
-            // Reset form
-            setInviteForm({
-              email: '',
-              name: '',
-              role: 'member',
-            });
-            
-            setInviteModalVisible(false);
-          }
-        } else {
-          // Email test failed
-          throw new Error("Failed to send test email");
+          // Invitation was created but email failed - still show success with manual link
+          Alert.alert(
+            'Invitation Created',
+            `Invitation created but email couldn't be sent. Share this link manually:\n\n${realInviteLink}`,
+            [
+              { 
+                text: 'Copy Link', 
+                onPress: () => {
+                  copyInviteLink(realInviteLink);
+                } 
+              },
+              { text: 'OK' }
+            ]
+          );
         }
-      } catch (emailError) {
-        console.error('Error testing email sending:', emailError);
         
-        // Show alert about email failure but don't create invitation
-        Alert.alert(
-          'Email Error',
-          `We couldn't verify that emails can be sent to ${emailToInvite}. Invitation was not created. Please try again or contact support.`,
-          [{ text: 'OK' }]
-        );
+        // Refresh invitations list
+        fetchInvitations();
+        
+        // Reset form fields
+        setInviteEmail('');
+        setInviteName('');
+        setInviteRole('member');
+        
+        setInviteModalVisible(false);
       }
     } catch (error: any) {
       console.error('Error sending invitation:', error);
-      // Check for specific error messages
-      if (error.message?.includes('permission')) {
-        Alert.alert('Error', 'You do not have permission to invite users');
-      } else {
-        Alert.alert('Error', 'Failed to send invitation. Please try again.');
-      }
+      Alert.alert('Error', 'Failed to send invitation. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -495,8 +481,8 @@ export default function TeamMembersScreen() {
       let fullLink = link;
       if (!link.startsWith('http')) {
         const baseUrl = Platform.OS === 'web' 
-          ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://app.clientcomm.com')
-          : 'https://app.clientcomm.com'; // Fallback for mobile
+          ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://www.clientcomm.app')
+          : 'https://www.clientcomm.app'; // Fallback for mobile
         
         // Handle both formats: just the token or the relative path
         if (link.startsWith('invite/')) {
@@ -592,8 +578,8 @@ export default function TeamMembersScreen() {
       } else if (item.id) {
         // Fallback if invitation_link isn't provided
         const baseUrl = Platform.OS === 'web' 
-          ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://app.clientcomm.com')
-          : 'https://app.clientcomm.com';
+          ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://www.clientcomm.app')
+          : 'https://www.clientcomm.app';
         
         // Fetch token first if available
         supabase
@@ -762,20 +748,22 @@ export default function TeamMembersScreen() {
           
           <TextInput
             label="Email"
-            value={inviteForm.email}
-            onChangeText={(text) => setInviteForm(prev => ({ ...prev, email: text }))}
+            value={inviteEmail}
+            onChangeText={setInviteEmail}
             style={styles.input}
             mode="outlined"
             keyboardType="email-address"
             autoCapitalize="none"
+            returnKeyType="next"
           />
           
           <TextInput
             label="Name (optional)"
-            value={inviteForm.name}
-            onChangeText={(text) => setInviteForm(prev => ({ ...prev, name: text }))}
+            value={inviteName}
+            onChangeText={setInviteName}
             style={styles.input}
             mode="outlined"
+            returnKeyType="done"
           />
           
           <Menu
@@ -787,7 +775,7 @@ export default function TeamMembersScreen() {
                 mode="outlined"
                 style={styles.roleButton}
               >
-                Role: {ROLES[inviteForm.role].label}
+                Role: {ROLES[inviteRole].label}
               </Button>
             }
           >
@@ -795,7 +783,7 @@ export default function TeamMembersScreen() {
               <Menu.Item
                 key={key}
                 onPress={() => {
-                  setInviteForm(prev => ({ ...prev, role: key as RoleType }));
+                  setInviteRole(key as RoleType);
                   setRoleMenuVisible(false);
                 }}
                 title={value.label}

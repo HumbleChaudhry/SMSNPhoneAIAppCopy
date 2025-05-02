@@ -164,13 +164,38 @@ export const getAvailableTwilioNumbers = async (
     // Determine if countryCode is a dial code or ISO code
     const isDialCode = /^\d+$/.test(countryCode);
     const dialCode = isDialCode ? countryCode : '1'; // Default to 1 if it's an ISO code
-    const isoCode = isDialCode ? '' : countryCode.toUpperCase();
+    let isoCode = isDialCode ? '' : countryCode.toUpperCase();
+    
+    // Special handling for Canada - if location is in Canada but countryCode is just '1'
+    // We need to set the proper ISO code
+    if (dialCode === '1' && !isoCode) {
+      // If we have Canadian region names or postal code format, use CA
+      if (location?.region && [
+        'Alberta', 'British Columbia', 'Manitoba', 'New Brunswick',
+        'Newfoundland and Labrador', 'Nova Scotia', 'Ontario',
+        'Prince Edward Island', 'Quebec', 'Saskatchewan',
+        'Northwest Territories', 'Nunavut', 'Yukon'
+      ].some(province => location.region?.includes(province))) {
+        isoCode = 'CA';
+        console.log('Detected Canadian province, setting country to CA');
+      } 
+      // Check for Canadian postal code format (A1A 1A1)
+      else if (location?.postalCode && /^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$/.test(location.postalCode)) {
+        isoCode = 'CA';
+        console.log('Detected Canadian postal code format, setting country to CA');
+      }
+      // Default to US if not clearly Canadian
+      else {
+        isoCode = 'US';
+      }
+    }
     
     // Log the country and location parameters
     console.log('Country selected:', {
       code: countryCode,
       dialCode: `+${dialCode}`,
-      name: isoCode || 'Unknown'
+      name: isoCode || 'Unknown',
+      autoDetected: !isoCode && dialCode === '1' && !!isoCode
     });
     
     if (location) {
@@ -198,7 +223,11 @@ export const getAvailableTwilioNumbers = async (
       console.log(`Adding region parameter: ${location.region}`);
     }
     
-    if (location?.postalCode) searchParams.append('postalCode', location.postalCode);
+    if (location?.postalCode) {
+      // Format postal code properly (preserve spaces for human readability)
+      searchParams.append('postalCode', location.postalCode);
+      console.log(`Adding postalCode parameter: ${location.postalCode}`);
+    }
     
     searchParams.append('countryCode', dialCode);
     if (isoCode) searchParams.append('countryIsoCode', isoCode);

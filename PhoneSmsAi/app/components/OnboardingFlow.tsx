@@ -1155,9 +1155,9 @@ export default function OnboardingFlow({
                           </View>
                           
                           {formData[currentStepData.inputKey] === number.phoneNumber && (
-                            <MaterialCommunityIcons
-                              name="check-circle"
-                              size={24}
+              <MaterialCommunityIcons
+                name="check-circle"
+                size={24}
                               color="#8f0b0b"
                             />
                           )}
@@ -1209,7 +1209,7 @@ export default function OnboardingFlow({
                           <View style={styles.phoneNumberListHeader}>
                             <Text style={styles.phoneNumberListHeaderText}>
                               {headerMessage}
-                            </Text>
+              </Text>
                           </View>
                         ) : null;
                       }

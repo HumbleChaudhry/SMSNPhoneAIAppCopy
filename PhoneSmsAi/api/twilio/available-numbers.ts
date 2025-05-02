@@ -414,29 +414,32 @@ export default async function handler(
     
     console.log(`Looking for numbers in country: ${isoCountryCode} (input code: ${countryCode}, iso code: ${countryIsoCode})`);
 
-    // Build search params for local numbers only
+    // Build search params for local numbers only with proper Twilio parameter format
     const searchParams = {
-      limit: 20,
+      limit: 100, // Increase limit for better chances of finding local numbers
       smsEnabled: true,
       voiceEnabled: true,
-      excludeAllAddressRequired: true,
-      excludeLocalAddressRequired: true,
-      excludeForeignAddressRequired: true
+      mmsEnabled: true
     } as any; // Type assertion since we know these are valid Twilio params
 
-    // Add location-based search parameters
+    // Add location-based search parameters with proper Twilio naming convention
     if (areaCode) {
       searchParams.areaCode = parseInt(areaCode, 10);
       console.log(`Using area code: ${areaCode} for search`);
     }
     if (city) {
       searchParams.inLocality = city;
+      console.log(`Using city/locality: ${city} for search`);
     }
     if (region) {
       searchParams.inRegion = region;
+      console.log(`Using region: ${region} for search`);
     }
     if (postalCode) {
-      searchParams.inPostalCode = postalCode;
+      // For Canadian postal codes, format them correctly (remove spaces)
+      const formattedPostalCode = postalCode.replace(/\s+/g, '');
+      searchParams.inPostalCode = formattedPostalCode;
+      console.log(`Using postal code: ${formattedPostalCode} for search`);
     }
 
     // Special handling for Canadian numbers
@@ -487,11 +490,32 @@ export default async function handler(
         // Build direct API URL to Twilio's REST API
         const twilioBaseUrl = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/AvailablePhoneNumbers/${isoCountryCode}/Local.json`;
         
-        // Convert searchParams to URL query params
+        // Convert searchParams to URL query params - ensure proper Twilio parameter format
         const queryParams = new URLSearchParams();
-        Object.entries(searchParams).forEach(([key, value]) => {
-          queryParams.append(key, String(value));
-        });
+        // Twilio uses proper parameter case: AreaCode, InRegion, InPostalCode, etc.
+        if (searchParams.areaCode) {
+          queryParams.append('AreaCode', searchParams.areaCode.toString());
+        }
+        if (searchParams.inLocality) {
+          queryParams.append('InLocality', searchParams.inLocality);
+          console.log(`Adding InLocality parameter: ${searchParams.inLocality}`);
+        }
+        if (searchParams.inRegion) {
+          queryParams.append('InRegion', searchParams.inRegion);
+          console.log(`Adding InRegion parameter: ${searchParams.inRegion}`);
+        }
+        if (searchParams.inPostalCode) {
+          // For Canadian postal codes, format them correctly (remove spaces)
+          const formattedPostalCode = searchParams.inPostalCode.replace(/\s+/g, '');
+          queryParams.append('InPostalCode', formattedPostalCode);
+          console.log(`Adding InPostalCode parameter: ${formattedPostalCode}`);
+        }
+        // Ensure we're properly filtering for SMS and Voice capabilities
+        queryParams.append('SmsEnabled', 'true');
+        queryParams.append('VoiceEnabled', 'true');
+        queryParams.append('MmsEnabled', 'true');
+        // Set a higher limit to ensure we get enough numbers to filter from
+        queryParams.append('PageSize', '100');
         
         // Log the complete URL we're calling
         const fullUrl = `${twilioBaseUrl}?${queryParams.toString()}`;
@@ -627,8 +651,8 @@ export default async function handler(
             // Combine the arrays with priority order
             const sortedNumbers = [...exactMatches, ...postalMatches, ...cityMatches, ...regionMatches, ...otherNumbers];
             
-            return res.status(200).json({ 
-              success: true, 
+      return res.status(200).json({ 
+        success: true, 
               availableNumbers: sortedNumbers,
               filterStats: {
                 exactMatches: exactMatches.length,
@@ -651,11 +675,40 @@ export default async function handler(
 
     // Search for available phone numbers using standard Twilio SDK
     console.log('Attempting to use Twilio SDK...');
+
+    // Create SDK-specific params object with correct parameter names
+    const sdkParams: any = {
+      limit: 100, // Increase limit to get more numbers
+      smsEnabled: true,
+      voiceEnabled: true,
+      mmsEnabled: true
+    };
+
+    // Add location parameters with the correct parameter format for SDK
+    if (areaCode) {
+      sdkParams.areaCode = parseInt(areaCode, 10);
+      console.log(`SDK using areaCode: ${areaCode}`);
+    }
+    if (city) {
+      sdkParams.inLocalityOrRegion = city; 
+      console.log(`SDK using inLocalityOrRegion: ${city}`);
+    }
+    if (region) {
+      sdkParams.inRegion = region;
+      console.log(`SDK using inRegion: ${region}`);
+    }
+    if (postalCode) {
+      // For Canadian postal codes, format them correctly (remove spaces)
+      const formattedPostalCode = postalCode.replace(/\s+/g, '');
+      sdkParams.inPostalCode = formattedPostalCode;
+      console.log(`SDK using inPostalCode: ${formattedPostalCode}`);
+    }
+
     const availableNumbers = await client.availablePhoneNumbers(isoCountryCode)
       .local
-      .list(searchParams);
+      .list(sdkParams);
 
-    console.log(`Found ${availableNumbers.length} available numbers`);
+    console.log(`Found ${availableNumbers.length} available numbers via SDK`);
 
     // Format the response
     const numbers: PhoneNumberData[] = availableNumbers.map(number => {
