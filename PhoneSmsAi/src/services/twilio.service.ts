@@ -337,45 +337,75 @@ export const getAvailableTwilioNumbers = async (
             return number;
           }
           
-          // Need to tag numbers with match type
-          // Check for Calgary area codes (825, 403, 587) for Alberta
-          if (location.region === 'Alberta' && location.city === 'Calgary' && number.phoneNumber) {
-            const areaCode = number.phoneNumber.replace(/[^0-9]/g, '').substring(0, 3);
-            if (['825', '403', '587', '780'].includes(areaCode)) {
-              // If this is also in Calgary, it's an exact match
-              if (number.locality && number.locality.toLowerCase().includes('calgary')) {
-                locationStats.exactMatches++;
-                return { ...number, matchType: 'exact' as const };
-              } else {
-                // It's a region match at minimum
-                locationStats.regionMatches++;
-                return { ...number, matchType: 'region' as const };
-              }
-            }
+          // Check for exact match (city and region)
+          if (location.city && location.region && 
+              number.locality && number.region &&
+              number.locality.toLowerCase() === location.city.toLowerCase() &&
+              isRegionMatch(number.region, location.region)) {
+            locationStats.exactMatches++;
+            return { ...number, matchType: 'exact' as const };
           }
           
           // Check for postal code match
           if (location.postalCode && number.postalCode) {
-            // For canadian postal codes like T3K
-            if (location.postalCode.startsWith('T') && number.postalCode.startsWith('T')) {
-              // If first two chars match (e.g., T3) for Calgary
-              if (location.postalCode.substring(0, 2) === number.postalCode.substring(0, 2)) {
-                if (locationStats.postalMatches !== undefined) locationStats.postalMatches++;
-                return { ...number, matchType: 'postal' as const };
-              }
-            }
-            
-            // For other postal code types
-            if (location.postalCode.substring(0, 3) === number.postalCode.substring(0, 3)) {
+            // Generic postal code matching
+            if (isPostalCodeMatch(number.postalCode, location.postalCode)) {
               if (locationStats.postalMatches !== undefined) locationStats.postalMatches++;
               return { ...number, matchType: 'postal' as const };
             }
+          }
+          
+          // Check for city match
+          if (location.city && number.locality && 
+              number.locality.toLowerCase() === location.city.toLowerCase()) {
+            if (locationStats.cityMatches !== undefined) locationStats.cityMatches++;
+            return { ...number, matchType: 'city' as const };
+          }
+          
+          // Check for region match
+          if (location.region && number.region && isRegionMatch(number.region, location.region)) {
+            locationStats.regionMatches++;
+            return { ...number, matchType: 'region' as const };
           }
           
           // Default to other
           locationStats.otherNumbers++;
           return { ...number, matchType: 'other' as const };
         });
+        
+        // Helper function to check if regions match
+        function isRegionMatch(numberRegion: string, targetRegion: string): boolean {
+          const normalizedNumberRegion = numberRegion.toLowerCase();
+          const normalizedTargetRegion = targetRegion.toLowerCase();
+          
+          return normalizedNumberRegion.includes(normalizedTargetRegion) || 
+                 normalizedTargetRegion.includes(normalizedNumberRegion);
+        }
+        
+        // Helper function for generic postal code matching
+        function isPostalCodeMatch(numberPostal: string, targetPostal: string): boolean {
+          const cleanNumberPostal = numberPostal.replace(/\s+/g, '').toUpperCase();
+          const cleanTargetPostal = targetPostal.replace(/\s+/g, '').toUpperCase();
+          
+          // Exact match
+          if (cleanNumberPostal === cleanTargetPostal) return true;
+          
+          // First 3 characters match (postal code area)
+          if (cleanNumberPostal.substring(0, 3) === cleanTargetPostal.substring(0, 3)) return true;
+          
+          // Alphanumeric postal codes (like A1)
+          if (/^[A-Z]\d/.test(cleanNumberPostal) && /^[A-Z]\d/.test(cleanTargetPostal)) {
+            // First two characters match
+            if (cleanNumberPostal.substring(0, 2) === cleanTargetPostal.substring(0, 2)) return true;
+          }
+          
+          // ZIP code first 3 digits match
+          if (/^\d{5}$/.test(cleanNumberPostal) && /^\d{5}$/.test(cleanTargetPostal)) {
+            if (cleanNumberPostal.substring(0, 3) === cleanTargetPostal.substring(0, 3)) return true;
+          }
+          
+          return false;
+        }
         
         // Sort numbers by match type with postal given priority
         availableNumbers.sort((a: PhoneNumberWithMatch, b: PhoneNumberWithMatch) => {

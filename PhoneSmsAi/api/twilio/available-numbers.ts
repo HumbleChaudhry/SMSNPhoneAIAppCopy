@@ -116,69 +116,131 @@ const normalizeRegionName = (region: string | undefined): string | undefined => 
   // Convert to lowercase for case-insensitive comparison
   const normalized = region.toLowerCase().trim();
   
-  // Canadian province normalizations (add abbreviations and full names)
-  const canadianProvinceMap: Record<string, string> = {
-    // Full names to standardized
-    'alberta': 'alberta',
-    'british columbia': 'british columbia',
-    'manitoba': 'manitoba',
-    'new brunswick': 'new brunswick',
-    'newfoundland and labrador': 'newfoundland and labrador',
-    'newfoundland': 'newfoundland and labrador',
-    'labrador': 'newfoundland and labrador',
-    'nova scotia': 'nova scotia',
-    'northwest territories': 'northwest territories',
-    'nunavut': 'nunavut',
-    'ontario': 'ontario',
-    'prince edward island': 'prince edward island',
-    'pei': 'prince edward island',
-    'quebec': 'quebec',
-    'saskatchewan': 'saskatchewan',
-    'yukon': 'yukon',
-    
-    // Province codes to standardized
-    'ab': 'alberta',
-    'bc': 'british columbia',
-    'mb': 'manitoba',
-    'nb': 'new brunswick',
-    'nl': 'newfoundland and labrador',
-    'ns': 'nova scotia',
-    'nt': 'northwest territories',
-    'nu': 'nunavut',
-    'on': 'ontario',
-    'pe': 'prince edward island',
-    'qc': 'quebec',
-    'sk': 'saskatchewan',
-    'yt': 'yukon',
-  };
-  
-  // For Canada, try to standardize province names
-  return canadianProvinceMap[normalized] || normalized;
+  // Generic normalization - no special cases for specific countries
+  return normalized;
 };
 
-// Add province abbreviation helper function
-// Helper function to get province abbreviation
-const getProvinceAbbreviation = (provinceName: string | undefined): string | undefined => {
-  if (!provinceName) return undefined;
+// Helper function to get region/province/state abbreviation from common patterns
+const getProvinceAbbreviation = (regionName: string | undefined): string | undefined => {
+  if (!regionName) return undefined;
   
-  const provinceMap: Record<string, string> = {
-    'alberta': 'AB',
-    'british columbia': 'BC',
-    'manitoba': 'MB',
-    'new brunswick': 'NB',
-    'newfoundland and labrador': 'NL',
-    'nova scotia': 'NS',
-    'northwest territories': 'NT',
-    'nunavut': 'NU',
-    'ontario': 'ON',
-    'prince edward island': 'PE',
-    'quebec': 'QC',
-    'saskatchewan': 'SK',
-    'yukon': 'YT',
-  };
+  // Check for common patterns like "Region Name (AB)" or "Region - AB"
+  const abbreviationMatch = regionName.match(/\(([A-Z]{2})\)/) || regionName.match(/\s-\s([A-Z]{2})$/);
+  if (abbreviationMatch && abbreviationMatch[1]) {
+    return abbreviationMatch[1].toLowerCase();
+  }
   
-  const normalizedName = provinceName.toLowerCase().trim();
-  return provinceMap[normalizedName];
+  // Generic function that works for all regions of all countries
+  return undefined;
+};
+
+// Function to extract province abbreviation from region string like "Alberta (AB)"
+const extractProvinceAbbreviation = (regionString: string | undefined): string | undefined => {
+  if (!regionString) return undefined;
+  
+  // Look for abbreviation patterns in parentheses or after a dash
+  const matches = regionString.match(/\(([A-Z]{2})\)/) || regionString.match(/\s-\s([A-Z]{2})$/);
+  if (matches && matches[1]) {
+    return matches[1].toLowerCase();
+  }
+  return undefined;
+};
+
+// Add postal code proximity helper function
+const postalCodeMatches = (numberPostalCode: string | undefined, requestedPostalCode: string | undefined): boolean => {
+  if (!numberPostalCode || !requestedPostalCode) return false;
+  
+  // Clean up postal codes (remove spaces, standardize format)
+  const cleanNumberPostal = numberPostalCode.replace(/\s+/g, '').toUpperCase();
+  const cleanRequestedPostal = requestedPostalCode.replace(/\s+/g, '').toUpperCase();
+  
+  // Exact match
+  if (cleanNumberPostal === cleanRequestedPostal) return true;
+  
+  // For Canadian postal codes (format: A1A 1A1)
+  if (/^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(cleanNumberPostal) && 
+      /^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(cleanRequestedPostal)) {
+    // Forward Sortation Area (FSA) match - first three characters
+    if (cleanNumberPostal.substring(0, 3) === cleanRequestedPostal.substring(0, 3)) return true;
+  }
+  
+  // For alphanumeric postal codes, check first two characters
+  if (/^[A-Z]\d/.test(cleanNumberPostal) && /^[A-Z]\d/.test(cleanRequestedPostal)) {
+    if (cleanNumberPostal.substring(0, 2) === cleanRequestedPostal.substring(0, 2)) return true;
+  }
+  
+  // For US ZIP codes, check first 3 digits (same general area)
+  if (/^\d{5}$/.test(cleanNumberPostal) && /^\d{5}$/.test(cleanRequestedPostal)) {
+    if (cleanNumberPostal.substring(0, 3) === cleanRequestedPostal.substring(0, 3)) return true;
+  }
+  
+  return false;
+};
+
+// Generic city matching function - works for any city worldwide
+const isCityMatch = (numberLocality: string | undefined, requestedCity: string | undefined): boolean => {
+  if (!numberLocality || !requestedCity) return false;
+  
+  const numberLower = numberLocality.toLowerCase().trim();
+  const requestedLower = requestedCity.toLowerCase().trim();
+  
+  // Direct match
+  if (numberLower === requestedLower) return true;
+  
+  // Handle different casings and special characters
+  if (numberLower.replace(/[^a-z0-9]/g, '') === requestedLower.replace(/[^a-z0-9]/g, '')) {
+    return true;
+  }
+  
+  // Check if city name is contained within the locality (for city+district combinations)
+  if (numberLower.includes(requestedLower) || requestedLower.includes(numberLower)) {
+    return true;
+  }
+  
+  return false;
+};
+
+// Update the isRegionMatch function
+const isRegionMatch = (numberRegion: string | undefined, requestedRegion: string | undefined): boolean => {
+  if (!numberRegion || !requestedRegion) return false;
+  
+  // Direct substring checks first (case insensitive)
+  const numberLower = numberRegion.toLowerCase().trim();
+  const requestedLower = requestedRegion.toLowerCase().trim();
+  
+  // Direct matches or substring matches
+  if (numberLower === requestedLower || 
+      numberLower.includes(requestedLower) || 
+      requestedLower.includes(numberLower)) {
+    return true;
+  }
+  
+  // Normalize both regions - this is important for abbreviations in all countries
+  // Example: CA abbreviations could be AB → Alberta, while U.S. could be CA → California
+  const normalizedNumberRegion = normalizeRegionName(numberRegion);
+  const normalizedRequestedRegion = normalizeRegionName(requestedRegion);
+  
+  // Direct match on normalized names
+  if (normalizedNumberRegion === normalizedRequestedRegion) return true;
+  
+  // Check if abbreviations match
+  const numberAbbr = extractProvinceAbbreviation(numberRegion);
+  const requestedAbbr = getProvinceAbbreviation(normalizedRequestedRegion);
+  
+  if (numberAbbr && requestedAbbr && numberAbbr.toLowerCase() === requestedAbbr.toLowerCase()) {
+    return true;
+  }
+  
+  // Check for various region/province/state patterns
+  const patternMatches = [
+    // Check for "State, XX" or "XX State" patterns
+    numberLower.includes(`${requestedLower},`),
+    numberLower.includes(`(${requestedLower})`),
+    numberLower.includes(`${requestedLower})`),
+    numberLower.endsWith(requestedLower)
+  ];
+  
+  return patternMatches.some(match => match === true);
 };
 
 // Define interface for the phone number response
@@ -258,168 +320,6 @@ async function testConnectivity() {
     }
   }
 }
-
-// Map of Canadian provinces to area codes
-const canadianProvinceCodes: Record<string, string[]> = {
-  'alberta': ['403', '587', '780', '825'],
-  'british columbia': ['236', '250', '604', '672', '778'],
-  'manitoba': ['204', '431'],
-  'new brunswick': ['506'],
-  'newfoundland and labrador': ['709'],
-  'northwest territories': ['867'],
-  'nova scotia': ['782', '902'],
-  'nunavut': ['867'],
-  'ontario': ['226', '249', '289', '343', '365', '416', '437', '519', '548', '613', '647', '705', '807', '905'],
-  'prince edward island': ['782', '902'],
-  'quebec': ['418', '438', '450', '514', '579', '581', '819', '873'],
-  'saskatchewan': ['306', '639'],
-  'yukon': ['867']
-};
-
-// Function to extract province abbreviation from region string like "Alberta (AB)"
-const extractProvinceAbbreviation = (regionString: string | undefined): string | undefined => {
-  if (!regionString) return undefined;
-  
-  const matches = regionString.match(/\(([A-Z]{2})\)/);
-  if (matches && matches[1]) {
-    return matches[1].toLowerCase();
-  }
-  return undefined;
-};
-
-// Add postal code proximity helper function
-const postalCodeMatches = (numberPostalCode: string | undefined, requestedPostalCode: string | undefined): boolean => {
-  if (!numberPostalCode || !requestedPostalCode) return false;
-  
-  // Clean up postal codes (remove spaces, standardize format)
-  const cleanNumberPostal = numberPostalCode.replace(/\s+/g, '').toUpperCase();
-  const cleanRequestedPostal = requestedPostalCode.replace(/\s+/g, '').toUpperCase();
-  
-  // Exact match
-  if (cleanNumberPostal === cleanRequestedPostal) return true;
-  
-  // For Canadian postal codes (format: A1A 1A1)
-  if (/^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(cleanNumberPostal) && 
-      /^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(cleanRequestedPostal)) {
-    // Forward Sortation Area (FSA) match - first three characters
-    if (cleanNumberPostal.substring(0, 3) === cleanRequestedPostal.substring(0, 3)) return true;
-    
-    // Special case for Calgary postal codes - T1Y, T2E, T3K etc.
-    if (cleanNumberPostal.startsWith('T') && cleanRequestedPostal.startsWith('T')) {
-      // Area code match (e.g., T3)
-      if (cleanNumberPostal.substring(0, 2) === cleanRequestedPostal.substring(0, 2)) return true;
-    }
-  }
-  
-  // For US ZIP codes, check first 3 digits (same general area)
-  if (/^\d{5}$/.test(cleanNumberPostal) && /^\d{5}$/.test(cleanRequestedPostal)) {
-    if (cleanNumberPostal.substring(0, 3) === cleanRequestedPostal.substring(0, 3)) return true;
-  }
-  
-  return false;
-};
-
-// Update the isRegionMatch function
-const isRegionMatch = (numberRegion: string | undefined, requestedRegion: string | undefined): boolean => {
-  if (!numberRegion || !requestedRegion) return false;
-  
-  // Direct substring checks first (case insensitive)
-  const numberLower = numberRegion.toLowerCase().trim();
-  const requestedLower = requestedRegion.toLowerCase().trim();
-  
-  // Direct matches or substring matches
-  if (numberLower === requestedLower || 
-      numberLower.includes(requestedLower) || 
-      requestedLower.includes(numberLower)) {
-    return true;
-  }
-  
-  // Normalize both regions
-  const normalizedNumberRegion = normalizeRegionName(numberRegion);
-  const normalizedRequestedRegion = normalizeRegionName(requestedRegion);
-  
-  // Direct match on normalized names
-  if (normalizedNumberRegion === normalizedRequestedRegion) return true;
-  
-  // Check if abbreviations match for Canadian provinces
-  const numberAbbr = extractProvinceAbbreviation(numberRegion);
-  const requestedAbbr = getProvinceAbbreviation(normalizedRequestedRegion);
-  
-  if (numberAbbr && requestedAbbr && numberAbbr.toLowerCase() === requestedAbbr.toLowerCase()) {
-    return true;
-  }
-  
-  // Special case for Alberta
-  if (requestedLower === 'alberta' || requestedLower === 'ab') {
-    return (
-      numberLower.includes('alberta') || 
-      numberLower.includes('ab ') || 
-      numberLower.includes('(ab)') || 
-      numberLower.includes('ab,') ||
-      numberLower.includes('ab)')
-    );
-  }
-  
-  // Special case for other provinces
-  const provincePatterns: Record<string, string[]> = {
-    'british columbia': ['bc', 'b.c.'],
-    'ontario': ['on', 'ont'],
-    'quebec': ['qc', 'que', 'québec'],
-    'nova scotia': ['ns'],
-    'new brunswick': ['nb'],
-    'manitoba': ['mb'],
-    'saskatchewan': ['sk', 'sask'],
-    'newfoundland': ['nl', 'nfld'],
-    'prince edward island': ['pe', 'pei', 'p.e.i.'],
-    'yukon': ['yt', 'yk'],
-    'northwest territories': ['nt', 'n.w.t.'],
-    'nunavut': ['nu']
-  };
-  
-  // Check against province patterns
-  for (const [province, patterns] of Object.entries(provincePatterns)) {
-    if (requestedLower === province || patterns.includes(requestedLower)) {
-      return (
-        numberLower.includes(province) || 
-        patterns.some(p => 
-          numberLower.includes(p + ' ') || 
-          numberLower.includes('(' + p + ')') ||
-          numberLower.includes(p + ',') ||
-          numberLower.includes(p + ')')
-        )
-      );
-    }
-  }
-  
-  return false;
-};
-
-// Add city match function with special handling for Calgary and other major Canadian cities
-const isCityMatch = (numberLocality: string | undefined, requestedCity: string | undefined): boolean => {
-  if (!numberLocality || !requestedCity) return false;
-  
-  const numberLower = numberLocality.toLowerCase().trim();
-  const requestedLower = requestedCity.toLowerCase().trim();
-  
-  // Direct match
-  if (numberLower === requestedLower) return true;
-  
-  // Handle special cases like "Calgary" vs "CALGARY" vs "calgary"
-  if (numberLower.replace(/[^a-z0-9]/g, '') === requestedLower.replace(/[^a-z0-9]/g, '')) {
-    return true;
-  }
-  
-  // Special case for Calgary suburbs
-  if (requestedLower === 'calgary') {
-    const calgarySuburbs = [
-      'airdrie', 'cochrane', 'chestermere', 'okotoks', 'high river', 
-      'strathmore', 'crossfield', 'langdon', 'balzac', 'rocky view'
-    ];
-    if (calgarySuburbs.includes(numberLower)) return true;
-  }
-  
-  return false;
-};
 
 export default async function handler(
   req: VercelRequest,
@@ -543,15 +443,7 @@ export default async function handler(
     if (isoCountryCode === 'CA') {
       console.log('Canadian number search - using Canada-specific logic');
       
-      // If we have a region, log the possible area codes for this region
-      const normalizedRegion = normalizeRegionName(region);
-      if (normalizedRegion && canadianProvinceCodes[normalizedRegion]) {
-        const regionAreaCodes = canadianProvinceCodes[normalizedRegion];
-        console.log(`Region ${region} has these area codes: ${regionAreaCodes.join(', ')}`);
-      }
-      
-      // For Canadian searches, we will focus primarily on the region rather than area code
-      // This allows Twilio to find all available numbers in the province
+      // If we have a region, search by region
       if (region) {
         console.log(`Focusing search on Canadian region: ${region}`);
         searchParams.inRegion = region;
@@ -561,14 +453,6 @@ export default async function handler(
       if (city) {
         console.log(`Including city in search: ${city}`);
         searchParams.inLocality = city;
-      }
-
-      // If we have a specific area code from the region, try using it
-      if (normalizedRegion && canadianProvinceCodes[normalizedRegion] && !areaCode) {
-        // We'll try each area code in sequence until we find numbers
-        const regionAreaCodes = canadianProvinceCodes[normalizedRegion];
-        // We don't set areaCode directly here, we'll do a multi-search in the API call
-        console.log(`Will try area codes for ${region}: ${regionAreaCodes.join(', ')}`);
       }
     }
 
@@ -726,16 +610,7 @@ export default async function handler(
               ) {
                 regionMatches.push(number);
               } 
-              // Special case for Alberta "CA" numbers with Calgary postal codes (T2*, T3*)
-              else if (
-                region && 
-                region.toLowerCase().includes('alberta') &&
-                number.postalCode && 
-                (number.postalCode.startsWith('T2') || number.postalCode.startsWith('T3'))
-              ) {
-                regionMatches.push(number);
-              }
-              // Everything else
+              // Everything else goes to the other numbers category
               else {
                 otherNumbers.push(number);
               }
@@ -752,8 +627,8 @@ export default async function handler(
             // Combine the arrays with priority order
             const sortedNumbers = [...exactMatches, ...postalMatches, ...cityMatches, ...regionMatches, ...otherNumbers];
             
-            return res.status(200).json({
-              success: true,
+            return res.status(200).json({ 
+              success: true, 
               availableNumbers: sortedNumbers,
               filterStats: {
                 exactMatches: exactMatches.length,
@@ -851,16 +726,7 @@ export default async function handler(
         ) {
           regionMatches.push(number);
         } 
-        // Special case for Alberta "CA" numbers with Calgary postal codes (T2*, T3*)
-        else if (
-          region && 
-          region.toLowerCase().includes('alberta') &&
-          number.postalCode && 
-          (number.postalCode.startsWith('T2') || number.postalCode.startsWith('T3'))
-        ) {
-          regionMatches.push(number);
-        }
-        // Everything else
+        // Everything else goes to the other numbers category
         else {
           otherNumbers.push(number);
         }

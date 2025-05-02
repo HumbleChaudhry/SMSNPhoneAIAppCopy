@@ -35,6 +35,19 @@ import { useToastStore } from '../../src/components/Toast';
 
 const { width } = Dimensions.get('window');
 
+// Utility function for debouncing
+function debounce(func: (...args: any[]) => void, wait: number) {
+  let timeout: NodeJS.Timeout;
+  return function executedFunction(...args: any[]) {
+    const later = () => {
+      clearTimeout(timeout);
+      func(...args);
+    };
+    clearTimeout(timeout);
+    timeout = setTimeout(later, wait);
+  };
+}
+
 type OnboardingStepData = {
   id: string;
   title: string;
@@ -52,7 +65,7 @@ type OnboardingStepData = {
   inputKey: string;
   options?: { label: string; value: string }[];
   isRequired?: boolean;
-  validator?: (value: string) => boolean | string;
+  validator?: (value: string) => boolean | string | Promise<boolean | string>;
 };
 
 type OnboardingProps = {
@@ -62,6 +75,7 @@ type OnboardingProps = {
   steps?: OnboardingStepData[];
 };
 
+// Add back the defaultSteps array
 const defaultSteps: OnboardingStepData[] = [
   {
     id: 'welcome',
@@ -86,6 +100,7 @@ const defaultSteps: OnboardingStepData[] = [
     inputType: 'phone',
     inputPlaceholder: '(555) 123-4567',
     inputKey: 'phone',
+    isRequired: true,
   },
   {
     id: 'company_address',
@@ -93,13 +108,6 @@ const defaultSteps: OnboardingStepData[] = [
     inputType: 'address',
     inputPlaceholder: 'Enter your address',
     inputKey: 'address',
-  },
-  {
-    id: 'country_code',
-    title: 'Choose your country',
-    subtitle: 'For your new texting number',
-    inputType: 'country_code',
-    inputKey: 'countryCode',
     isRequired: true,
   },
   {
@@ -218,7 +226,7 @@ export default function OnboardingFlow({
     }
   }, [currentStep, formData]);
 
-  // Add a new useEffect to fetch numbers when country code is selected
+  // Modify the useEffect for fetching numbers to work with the enhanced validation
   useEffect(() => {
     const fetchAvailableNumbers = async () => {
       // Only fetch if we're on the choose_number step and have a country code
@@ -240,20 +248,11 @@ export default function OnboardingFlow({
         setNumbersError(null);
         
         try {
-          // Explicitly set CA for Canadian addresses, keeping the country code consistent
-          let countryIsoForRequest = formData.countryIsoCode;
-          if (formData.region && ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 
-                    'Newfoundland and Labrador', 'Nova Scotia', 'Ontario', 
-                    'Prince Edward Island', 'Quebec', 'Saskatchewan'].includes(formData.region)) {
-            countryIsoForRequest = 'CA';
-            console.log('Canadian province detected, forcing country code to CA');
-          }
-          
           // Get available numbers with all the location information
           const response = 
             await getAvailableTwilioNumbers(
               undefined, // Don't pass area code - let the server handle finding all numbers for the region
-              countryIsoForRequest || formData.countryIsoCode || formData.countryCode, // Use ISO code if available
+              formData.countryIsoCode || formData.countryCode, // Use ISO code if available
               { // location object with all available info
                 city: formData.city,
                 region: formData.region,
@@ -315,18 +314,27 @@ export default function OnboardingFlow({
     };
     
     fetchAvailableNumbers();
-  }, [currentStep, formData.countryCode]);
+  }, [currentStep]); // Only trigger on step change to avoid premature fetching
 
-  // Add debounce function to limit API calls
-  const debounce = (func: (...args: any[]) => void, delay: number) => {
-    let timer: NodeJS.Timeout;
-    return (...args: any[]) => {
-      clearTimeout(timer);
-      timer = setTimeout(() => func(...args), delay);
-    };
-  };
+  // Update the useEffect to clear the selected phone number when the address or country changes
+  useEffect(() => {
+    // Reset available numbers and clear the selected number when address or country code changes
+    if (formData.address || formData.countryCode || formData.city || formData.region) {
+      setAvailableNumbers([]);
+      setNumbersError(null);
+      setLocationStats(null);
+      
+      // Also clear the selected phone number if it exists
+      if (formData.specificNumber) {
+        setFormData(prev => ({
+          ...prev,
+          specificNumber: ''
+        }));
+      }
+    }
+  }, [formData.address, formData.countryCode, formData.city, formData.region]);
 
-  // Function to fetch address suggestions
+  // Add a new useEffect to fetch address suggestions
   const fetchAddressSuggestions = async (input: string) => {
     if (!input || input.length < 3) {
       setAddressSuggestions([]);
@@ -421,33 +429,6 @@ export default function OnboardingFlow({
             countryCode = component.short_name;
           } else if (types.includes('postal_code')) {
             postalCode = component.long_name;
-          }
-        }
-        
-        // For Canadian and US addresses, see if we can extract the area code
-        // This is a heuristic approach - we'll try to use area code data in production
-        if (countryCode === 'CA') {
-          // Lookup based on Canadian provinces/cities
-          const canadianProvinceCodes: Record<string, string[]> = {
-            'Alberta': ['403', '587', '780', '825'],
-            'British Columbia': ['236', '250', '604', '672', '778'],
-            'Manitoba': ['204', '431'],
-            'New Brunswick': ['506'],
-            'Newfoundland and Labrador': ['709'],
-            'Northwest Territories': ['867'],
-            'Nova Scotia': ['782', '902'],
-            'Nunavut': ['867'],
-            'Ontario': ['226', '249', '289', '343', '365', '416', '437', '519', '548', '613', '647', '705', '807', '905'],
-            'Prince Edward Island': ['782', '902'],
-            'Quebec': ['418', '438', '450', '514', '579', '581', '819', '873'],
-            'Saskatchewan': ['306', '639'],
-            'Yukon': ['867']
-          };
-          
-          if (region && canadianProvinceCodes[region]) {
-            // Store all area codes for the region
-            const areaCodes = canadianProvinceCodes[region];
-            console.log(`Found ${areaCodes.length} area codes for ${region}:`, areaCodes);
           }
         }
         
@@ -583,18 +564,9 @@ export default function OnboardingFlow({
     setLocationStats(null); // Reset location stats
     
     try {
-      // Explicitly set CA for Canadian addresses
-      let countryIsoForRequest = formData.countryIsoCode;
-      if (formData.region && ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 
-                'Newfoundland and Labrador', 'Nova Scotia', 'Ontario', 
-                'Prince Edward Island', 'Quebec', 'Saskatchewan'].includes(formData.region)) {
-        countryIsoForRequest = 'CA';
-        console.log('Canadian province detected, forcing country code to CA');
-      }
-      
       const response = await getAvailableTwilioNumbers(
         undefined, // Don't pass area code - let the server handle finding numbers for the region
-        countryIsoForRequest || formData.countryIsoCode || formData.countryCode,
+        formData.countryIsoCode || formData.countryCode,
         {
           city: formData.city,
           region: formData.region,
@@ -666,22 +638,40 @@ export default function OnboardingFlow({
   }, [retryCountdown, retryableError]);
 
   const moveToNextStep = async () => {
-    const currentStepData = steps[currentStep];
+    const currentStepData = stepsWithValidation[currentStep];
 
     // Do basic validation
-    const isValidStep = validateStep(currentStepData);
+    const isValidStep = await validateStep(currentStepData);
     if (!isValidStep) {
       return;
     }
 
     // Special validation for address
-    if (currentStepData?.inputType === 'address' && addressInputValue.trim().length > 0 && !addressSelected) {
-      setError('Please select a valid address from the suggestions');
-      return;
+    if (currentStepData?.inputType === 'address') {
+      // Check if the address is required and empty
+      if (currentStepData.isRequired && !addressInputValue.trim()) {
+        setError('Please enter a business address');
+        return;
+      }
+      
+      // If we have an address but it wasn't selected from suggestions
+      if (addressInputValue.trim().length > 0 && !addressSelected) {
+        setError('Please select a valid address from the suggestions');
+        return;
+      }
+    }
+
+    // Check if the next step is the phone number selection step
+    const nextStepIndex = currentStep + 1;
+    if (nextStepIndex < stepsWithValidation.length && stepsWithValidation[nextStepIndex].id === 'choose_number') {
+      // Pre-fetch available numbers for the next step
+      setAvailableNumbers([]); // Clear any previous numbers
+      setNumbersError(null);
+      console.log('Preparing to fetch phone numbers for the next step');
     }
 
     // Check if we're at the final step
-    if (currentStep === steps.length - 1) {
+    if (currentStep === stepsWithValidation.length - 1) {
       setLoading(true);
 
       try {
@@ -869,7 +859,7 @@ export default function OnboardingFlow({
   };
 
   const handleInputChange = (text: string) => {
-    const currentStepData = steps[currentStep];
+    const currentStepData = stepsWithValidation[currentStep];
     setFormData({
       ...formData,
       [currentStepData.inputKey]: text,
@@ -880,7 +870,7 @@ export default function OnboardingFlow({
   };
 
   const renderCurrentStep = () => {
-    const currentStepData = steps[currentStep];
+    const currentStepData = stepsWithValidation[currentStep];
     const userValue = formData[currentStepData.inputKey] || '';
 
     return (
@@ -914,9 +904,20 @@ export default function OnboardingFlow({
           )}
 
           {currentStepData.inputType === 'phone' && (
+            <View style={styles.phoneInputContainer}>
+              <TouchableOpacity
+                style={styles.countryCodeButton}
+                onPress={() => setShowCountryPicker(true)}
+              >
+                <Text style={styles.countryCodeText}>
+                  {formData.countryCode ? `+${formData.countryCode}` : '+1'}
+                </Text>
+                <FontAwesome name="caret-down" size={16} color="#555" />
+              </TouchableOpacity>
+              
             <TextInput
               ref={inputRef}
-              style={styles.input}
+                style={styles.phoneInput}
               mode="outlined"
               placeholder={currentStepData.inputPlaceholder}
               value={userValue}
@@ -924,15 +925,53 @@ export default function OnboardingFlow({
               keyboardType="phone-pad"
               error={!!error}
             />
+
+              <CountryPicker
+                show={showCountryPicker}
+                lang="en"
+                pickerButtonOnPress={(item: CountryItem) => {
+                  console.log('Country selected for phone:', {
+                    name: item.name.en,
+                    code: item.code,
+                    dialCode: item.dial_code,
+                  });
+                  
+                  setFormData({
+                    ...formData,
+                    countryCode: item.dial_code.replace('+', ''),
+                    countryName: item.name.en,
+                    countryIsoCode: item.code,
+                  });
+                  setShowCountryPicker(false);
+                  if (error) setError(null);
+                }}
+                onBackdropPress={() => setShowCountryPicker(false)}
+                style={{
+                  modal: {
+                    height: 500,
+                    backgroundColor: 'white',
+                  },
+                  flag: {
+                    fontSize: 24,
+                  },
+                  countryName: {
+                    fontSize: 16,
+                  },
+                  dialCode: {
+                    fontSize: 16,
+                  },
+                }}
+              />
+            </View>
           )}
 
           {currentStepData.inputType === 'address' && (
             <View style={styles.addressInputContainer}>
-            <TextInput
-              ref={inputRef}
-              style={styles.input}
-              mode="outlined"
-              placeholder={currentStepData.inputPlaceholder}
+              <TextInput
+                ref={inputRef}
+                style={styles.input}
+                mode="outlined"
+                placeholder={currentStepData.inputPlaceholder}
                 value={addressInputValue}
                 onChangeText={handleAddressInputChange}
                 onFocus={() => {
@@ -940,10 +979,10 @@ export default function OnboardingFlow({
                     setShowSuggestions(true);
                   }
                 }}
-              multiline
-              numberOfLines={3}
-              error={!!error}
-            />
+                multiline
+                numberOfLines={3}
+                error={!!error}
+              />
               
               {loadingSuggestions && (
                 <ActivityIndicator style={styles.suggestionLoader} size="small" color="#8f0b0b" />
@@ -992,60 +1031,6 @@ export default function OnboardingFlow({
               autoCapitalize="none"
               error={!!error}
             />
-          )}
-
-          {currentStepData.inputType === 'country_code' && (
-            <View style={styles.countryPickerContainer}>
-              <TouchableOpacity
-                style={styles.countryPickerButton}
-                onPress={() => setShowCountryPicker(true)}
-              >
-                <Text style={styles.countryPickerText}>
-                  {userValue
-                    ? `Country: ${formData.countryName || ''}`
-                    : 'Tap to select country'}
-                </Text>
-              </TouchableOpacity>
-
-              <CountryPicker
-                show={showCountryPicker}
-                lang="en"
-                pickerButtonOnPress={(item: CountryItem) => {
-                  console.log('Country selected:', {
-                    name: item.name.en,
-                    code: item.code,
-                    dialCode: item.dial_code,
-                  });
-                  
-                  // Special case handling for Canada (1) vs US (1)
-                  // For countries with ambiguous dial codes, we'll prioritize the ISO code
-                  setFormData({
-                    ...formData,
-                    [currentStepData.inputKey]: item.dial_code.replace('+', ''),
-                    countryName: item.name.en,
-                    countryIsoCode: item.code, // Store the ISO code (US, CA, etc.)
-                  });
-                  setShowCountryPicker(false);
-                  if (error) setError(null);
-                }}
-                onBackdropPress={() => setShowCountryPicker(false)}
-                style={{
-                  modal: {
-                    height: 500,
-                    backgroundColor: 'white',
-                  },
-                  flag: {
-                    fontSize: 24,
-                  },
-                  countryName: {
-                    fontSize: 16,
-                  },
-                  dialCode: {
-                    fontSize: 16,
-                  },
-                }}
-              />
-            </View>
           )}
 
           {currentStepData.inputType === 'select' &&
@@ -1131,36 +1116,6 @@ export default function OnboardingFlow({
                     data={availableNumbers}
                     keyExtractor={(item) => item.phoneNumber}
                     renderItem={({item: number}) => {
-                      // Determine if this is a regional match for better display
-                      let isAlbertaNumber = false;
-                      let isCalgaryNumber = false;
-                      
-                      // Check for Calgary area code (825)
-                      if (number.phoneNumber && number.phoneNumber.includes('825')) {
-                        if (number.locality && number.locality.toLowerCase().includes('calgary')) {
-                          isCalgaryNumber = true;
-                        }
-                        else if (formData.region === 'Alberta') {
-                          isAlbertaNumber = true;
-                        }
-                      }
-                      
-                      // Check for Alberta region match
-                      if (formData.region === 'Alberta' && number.region && 
-                          (number.region.includes('AB') || number.region.includes('Alberta'))) {
-                        isAlbertaNumber = true;
-                      }
-                      
-                      // Check for postal code match
-                      let isPostalMatch = false;
-                      if (formData.postalCode && number.postalCode) {
-                        // For Calgary postal codes (T2*, T3*)
-                        if ((formData.postalCode.startsWith('T2') || formData.postalCode.startsWith('T3')) && 
-                            (number.postalCode.startsWith('T2') || number.postalCode.startsWith('T3'))) {
-                          isPostalMatch = true;
-                        }
-                      }
-
                       return (
                         <TouchableOpacity
                           key={number.phoneNumber}
@@ -1168,9 +1123,9 @@ export default function OnboardingFlow({
                             styles.phoneNumberItem,
                             formData[currentStepData.inputKey] === number.phoneNumber && styles.phoneNumberItemSelected,
                             number.matchType === 'exact' && styles.phoneNumberItemExactMatch,
-                            (number.matchType === 'region' || isAlbertaNumber) && styles.phoneNumberItemRegionMatch,
-                            (number.matchType === 'postal' || isPostalMatch) && styles.phoneNumberItemPostalMatch,
-                            isCalgaryNumber && styles.phoneNumberItemCityMatch,
+                            number.matchType === 'region' && styles.phoneNumberItemRegionMatch,
+                            number.matchType === 'postal' && styles.phoneNumberItemPostalMatch,
+                            number.matchType === 'city' && styles.phoneNumberItemCityMatch,
                           ]}
                           onPress={() => handleInputChange(number.phoneNumber)}
                         >
@@ -1185,19 +1140,17 @@ export default function OnboardingFlow({
                                   .join(', ')}
                               </Text>
                             )}
-                            {(number.matchType === 'exact' || (number.locality && number.locality.toLowerCase() === 'calgary' && formData.city && formData.city.toLowerCase() === 'calgary')) && (
+                            {(number.matchType === 'exact') && (
                               <Text style={styles.matchBadge}>Exact match</Text>
                             )}
-                            {((number.matchType === 'region' || isAlbertaNumber) && !(number.matchType === 'exact')) && (
-                              <Text style={styles.regionMatchBadge}>
-                                {formData.region === 'Alberta' ? 'Alberta number' : 'Region match'}
-                              </Text>
+                            {(number.matchType === 'region') && (
+                              <Text style={styles.regionMatchBadge}>Region match</Text>
                             )}
-                            {(number.matchType === 'postal' || isPostalMatch) && (
+                            {(number.matchType === 'postal') && (
                               <Text style={styles.postalMatchBadge}>Area match</Text>
                             )}
-                            {isCalgaryNumber && (
-                              <Text style={styles.cityMatchBadge}>Calgary number</Text>
+                            {(number.matchType === 'city') && (
+                              <Text style={styles.cityMatchBadge}>City match</Text>
                             )}
                           </View>
                           
@@ -1216,7 +1169,7 @@ export default function OnboardingFlow({
                     ListHeaderComponent={() => {
                       // Check if we have location stats available
                       if (locationStats) {
-                        const { exactMatches, regionMatches, otherNumbers, requestedCity, requestedRegion } = locationStats;
+                        const { exactMatches, regionMatches, otherNumbers, postalMatches, cityMatches, requestedCity, requestedRegion } = locationStats;
                         
                         // Format the location display
                         const location = [requestedCity, requestedRegion].filter(Boolean).join(', ');
@@ -1256,74 +1209,22 @@ export default function OnboardingFlow({
                           <View style={styles.phoneNumberListHeader}>
                             <Text style={styles.phoneNumberListHeaderText}>
                               {headerMessage}
-              </Text>
+                            </Text>
                           </View>
                         ) : null;
                       }
                       
-                      // Fall back to the original counting code if location stats aren't available
+                      // If we don't have location stats but have numbers
                       if (availableNumbers.length > 0) {
+                        const totalNumbers = availableNumbers.length;
                         const requestedLocation = formData.region || formData.city;
                         
-                        // Check if we have any Alberta numbers when searching for Calgary
-                        if (formData.region === 'Alberta' && formData.city === 'Calgary') {
-                          const albertaNumbers = availableNumbers.filter(num => 
-                            (num.region && (num.region.includes('AB') || num.region.includes('Alberta'))) ||
-                            (num.locality === 'Calgary')
-                          );
-                          
-                          if (albertaNumbers.length > 0) {
-                            return (
-                              <View style={styles.phoneNumberListHeader}>
-                                <Text style={styles.phoneNumberListHeaderText}>
-                                  {`Found ${albertaNumbers.length} number${albertaNumbers.length !== 1 ? 's' : ''} in Alberta. Numbers from your region are listed first.`}
-                                </Text>
-                              </View>
-                            );
-                          }
-                        }
-                        
-                        // Count numbers by region to show distribution
-                        const regionCount: Record<string, number> = {};
-                        let matchingRegionCount = 0;
-                        
-                        availableNumbers.forEach(num => {
-                          const region = num.region || 'Unknown';
-                          
-                          if (!regionCount[region]) {
-                            regionCount[region] = 0;
-                          }
-                          regionCount[region]++;
-                          
-                          // Count numbers that match requested region
-                          if (region && formData.region) {
-                            const normalizedRegion = region.toLowerCase();
-                            const normalizedRequested = formData.region.toLowerCase();
-                            if (
-                              normalizedRegion.includes(normalizedRequested) || 
-                              normalizedRequested.includes(normalizedRegion) ||
-                              (formData.region === 'Alberta' && (region.includes('AB') || region.includes('Alberta')))
-                            ) {
-                              matchingRegionCount++;
-                            }
-                          }
-                        });
-                        
-                        // If we have numbers from multiple regions, show info
-                        const regionsFound = Object.keys(regionCount);
-                        const totalNumbers = availableNumbers.length;
-                        
                         // Always frame the message positively
-                        let headerMessage = '';
-                        if (matchingRegionCount > 0) {
-                          headerMessage = `Found ${matchingRegionCount} number${matchingRegionCount !== 1 ? 's' : ''} in your selected region. ${totalNumbers - matchingRegionCount > 0 ? `Also showing ${totalNumbers - matchingRegionCount} additional option${totalNumbers - matchingRegionCount !== 1 ? 's' : ''}.` : ''}`;
-                        } else {
-                          headerMessage = `Showing ${totalNumbers} available phone number${totalNumbers !== 1 ? 's' : ''} for your business.`;
-                          
-                          // If we know the location, add context
-                          if (requestedLocation) {
-                            headerMessage += ` Select any number to use with your ${requestedLocation} business.`;
-                          }
+                        let headerMessage = `Showing ${totalNumbers} available phone number${totalNumbers !== 1 ? 's' : ''} for your business.`;
+                        
+                        // If we know the location, add context
+                        if (requestedLocation) {
+                          headerMessage += ` Select any number to use with your ${requestedLocation} business.`;
                         }
                         
                         return (
@@ -1365,7 +1266,7 @@ export default function OnboardingFlow({
             loading={validatingStep || loading || twilioStatus.loading}
             disabled={validatingStep || loading || twilioStatus.loading}
           >
-            {currentStep === steps.length - 1 ? 'Finish' : 'Next'}
+            {currentStep === stepsWithValidation.length - 1 ? 'Finish' : 'Next'}
           </Button>
         </View>
       </Animated.View>
@@ -1375,7 +1276,7 @@ export default function OnboardingFlow({
   const renderProgressIndicator = () => {
     return (
       <View style={styles.progressContainer}>
-        {steps.map((_, index) => (
+        {stepsWithValidation.map((_, index) => (
           <View
             key={index}
             style={[
@@ -1390,33 +1291,62 @@ export default function OnboardingFlow({
 
   // Function to validate current step
   function validateStep(step: any) {
-    if (step.isRequired) {
-      const value = formData[step.inputKey] || '';
-      
-      if (!value) {
-        setError('This field is required');
-        return false;
-      }
-      
-      if (step.validator) {
-        const validatorResult = step.validator(value);
-        if (typeof validatorResult === 'string') {
-          setError(validatorResult);
-          return false;
-        } else if (validatorResult === false) {
-          setError('Please enter a valid value');
-          return false;
+    setValidatingStep(true);
+    
+    return new Promise<boolean>(async (resolve) => {
+      if (step.isRequired) {
+        const value = formData[step.inputKey] || '';
+        
+        if (!value) {
+          setError('This field is required');
+          setValidatingStep(false);
+          resolve(false);
+          return;
+        }
+        
+        // Special validation for address step
+        if (step.inputType === 'address' && !addressSelected && value.trim().length > 0) {
+          setError('Please select an address from the suggestions');
+          setValidatingStep(false);
+          resolve(false);
+          return;
+        }
+        
+        if (step.validator) {
+          try {
+            const validatorResult = await step.validator(value);
+            
+            if (typeof validatorResult === 'string') {
+              setError(validatorResult);
+              setValidatingStep(false);
+              resolve(false);
+              return;
+            } else if (validatorResult === false) {
+              setError('Please enter a valid value');
+              setValidatingStep(false);
+              resolve(false);
+              return;
+            }
+          } catch (validationError) {
+            console.error('Validation error:', validationError);
+            setError('Validation failed. Please check your input.');
+            setValidatingStep(false);
+            resolve(false);
+            return;
+          }
         }
       }
-    }
-    return true;
+      
+      setValidatingStep(false);
+      resolve(true);
+    });
   }
 
   // Add a new useEffect to test API connectivity when reaching the phone number step
   useEffect(() => {
     const checkApiConnectivity = async () => {
       // Only check when we reach the phone number selection step
-      if (steps[currentStep].id === 'choose_number') {
+      if (stepsWithValidation[currentStep].id === 'choose_number') {
         console.log('Testing API connectivity...');
 
         // We'll just do a silent connectivity check to log information
@@ -1480,6 +1410,140 @@ export default function OnboardingFlow({
     
     checkApiConnectivity();
   }, [currentStep]);
+
+  // Add useEffect to clear available numbers when address or country changes
+  useEffect(() => {
+    // Reset available numbers when address or country code changes
+    if (
+      formData.address || 
+      formData.countryCode || 
+      formData.city || 
+      formData.region
+    ) {
+      setAvailableNumbers([]);
+      setNumbersError(null);
+      setLocationStats(null);
+    }
+  }, [formData.address, formData.countryCode, formData.city, formData.region]);
+
+  // Add a helper function for phone validation
+  const isValidPhoneFormat = (phone: string, countryCode: string = '1'): boolean => {
+    // Clean up the phone number
+    const cleaned = phone.replace(/\D/g, '');
+    
+    // Basic length validation (most countries have 7-15 digits)
+    if (cleaned.length < 7 || cleaned.length > 15) {
+      return false;
+    }
+    
+    // For US/Canada (North America Numbering Plan)
+    if (countryCode === '1') {
+      // Must be 10 digits for US/CA
+      if (cleaned.length !== 10) {
+        return false;
+      }
+      
+      // Check for valid area code (cannot start with 0 or 1)
+      const areaCode = cleaned.substring(0, 3);
+      if (areaCode.startsWith('0') || areaCode.startsWith('1')) {
+        return false;
+      }
+      
+      // Exchange code cannot start with 0 or 1 either
+      const exchangeCode = cleaned.substring(3, 6);
+      if (exchangeCode.startsWith('0') || exchangeCode.startsWith('1')) {
+        return false;
+      }
+    }
+    
+    // For international, use a simple regex
+    const e164Format = new RegExp(`^\\+?${countryCode}[0-9]{7,14}$`);
+    if (e164Format.test(`+${countryCode}${cleaned}`)) {
+      return true;
+    }
+    
+    // Basic validation passed
+    return true;
+  };
+
+  // Add the validatePhoneNumber function here
+  const validatePhoneNumber = async (phoneNumber: string, countryCode: string = '1'): Promise<{
+    isValid: boolean;
+    formattedNumber?: string;
+    error?: string;
+  }> => {
+    try {
+      // Make sure the phone number has a country code
+      const fullNumber = phoneNumber.startsWith('+') ? 
+        phoneNumber : 
+        `+${countryCode}${phoneNumber.replace(/^\+|^1/, '')}`;
+      
+      // Remove any non-digit characters for validation
+      const formattedForApi = fullNumber.replace(/\D/g, '');
+      
+      console.log('Validating phone number:', { 
+        original: phoneNumber,
+        withCountryCode: fullNumber,
+        formattedForApi
+      });
+      
+      // Use enhanced basic validation
+      const isPhoneValid = isValidPhoneFormat(phoneNumber, countryCode);
+      
+      return {
+        isValid: isPhoneValid,
+        formattedNumber: fullNumber,
+        error: isPhoneValid ? undefined : 'Please enter a valid phone number'
+      };
+    } catch (error) {
+      console.error('Phone validation error:', error);
+      
+      // Fall back to simpler validation on any error
+      const basicCheck = phoneNumber.replace(/\D/g, '').length >= 10;
+      return {
+        isValid: basicCheck,
+        formattedNumber: phoneNumber,
+        error: basicCheck ? undefined : 'Invalid phone format'
+      };
+    }
+  };
+
+  // Create updated steps with access to component state
+  const stepsWithValidation = React.useMemo(() => {
+    return steps.map(step => {
+      // Only modify the company_phone step
+      if (step.id === 'company_phone') {
+        return {
+          ...step,
+          validator: async (value: string) => {
+            // Skip validation for empty values (handled by isRequired)
+            if (!value) return true;
+            
+            // Get the country code from form data
+            const countryCode = formData.countryCode || '1';
+            
+            // Validate phone number
+            const validation = await validatePhoneNumber(value, countryCode);
+            
+            if (!validation.isValid) {
+              return validation.error || 'Please enter a valid phone number';
+            }
+            
+            // Store the formatted number
+            if (validation.formattedNumber) {
+              setFormData((prev: Record<string, string>) => ({
+                ...prev,
+                phoneFormatted: validation.formattedNumber || '' // Ensure it's never undefined
+              }));
+            }
+            
+            return true;
+          }
+        };
+      }
+      return step;
+    });
+  }, [formData.countryCode]);
 
   return (
     <KeyboardAvoidingView
@@ -1805,5 +1869,28 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     alignSelf: 'flex-start',
     marginTop: 2,
+  },
+  phoneInputContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    marginTop: 12,
+  },
+  countryCodeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 14,
+    backgroundColor: '#f0f0f0',
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: '#c0c0c0',
+    marginRight: 8,
+  },
+  countryCodeText: {
+    fontSize: 16,
+    marginRight: 8,
+  },
+  phoneInput: {
+    flex: 1,
   },
 });
