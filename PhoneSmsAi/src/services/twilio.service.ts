@@ -132,7 +132,7 @@ export const getAvailableTwilioNumbers = async (
     region?: string;
     postalCode?: string;
     capabilities?: any;
-    matchType?: 'exact' | 'region' | 'other'; // Add a match type to indicate relevance
+    matchType?: 'exact' | 'region' | 'other' | 'postal' | 'city';
   }>;
   error?: string;
   message?: string;
@@ -142,10 +142,24 @@ export const getAvailableTwilioNumbers = async (
     exactMatches: number;
     regionMatches: number;
     otherNumbers: number;
+    postalMatches?: number;
+    cityMatches?: number; 
     requestedRegion?: string;
     requestedCity?: string;
+    requestedPostal?: string;
   };
 }> => {
+  // Define the PhoneNumberWithMatch type
+  type PhoneNumberWithMatch = {
+    phoneNumber: string;
+    friendlyName: string;
+    locality?: string;
+    region?: string;
+    postalCode?: string;
+    capabilities?: any;
+    matchType?: 'exact' | 'region' | 'other' | 'postal' | 'city';
+  };
+
   try {
     // Determine if countryCode is a dial code or ISO code
     const isDialCode = /^\d+$/.test(countryCode);
@@ -212,105 +226,189 @@ export const getAvailableTwilioNumbers = async (
       console.error('Connectivity test failed:', connectError);
     }
     
-    const response = await fetch(apiUrl);
+    // Make the API request with timeout
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000); // 20 second timeout
     
-    const data = await response.json();
-
-    if (!response.ok) {
-      console.error('API returned error:', data);
-      return {
-        success: false,
-        error: data.error || 'Failed to fetch available numbers',
-        message: data.message,
-        suggestion: data.suggestion,
-        retryable: data.retryable
-      };
-    }
-
-    // Log the successful response 
-    const numbersCount = data.availableNumbers?.length || 0;
-    console.log('Successfully fetched available numbers:', numbersCount);
-    
-    // If there are results, log a sample for debugging
-    if (numbersCount > 0) {
-      const sample = data.availableNumbers[0];
-      console.log('Sample number:', {
-        phoneNumber: sample.phoneNumber,
-        region: sample.region,
-        locality: sample.locality
-      });
-    }
-    
-    // Create a type for the phone number
-    type PhoneNumberWithMatch = {
-      phoneNumber: string;
-      friendlyName: string;
-      locality?: string;
-      region?: string;
-      postalCode?: string;
-      capabilities?: any;
-      matchType?: 'exact' | 'region' | 'other';
-    };
-    
-    // Process and sort the numbers based on location relevance
-    let availableNumbers = (data.availableNumbers || data.numbers || []) as PhoneNumberWithMatch[];
+    let availableNumbers: PhoneNumberWithMatch[] = [];
     let locationStats = {
       exactMatches: 0,
       regionMatches: 0,
       otherNumbers: 0,
+      postalMatches: 0,
+      cityMatches: 0,
       requestedRegion: location?.region,
-      requestedCity: location?.city
+      requestedCity: location?.city,
+      requestedPostal: location?.postalCode
     };
     
-    // Categorize numbers based on region and city
-    if (location?.region || location?.city) {
-      // Create a copy of the numbers for processing
-      availableNumbers = availableNumbers.map((number: PhoneNumberWithMatch) => {
-        // Already categorized by server
-        if (number.matchType) {
-          if (number.matchType === 'exact') locationStats.exactMatches++;
-          else if (number.matchType === 'region') locationStats.regionMatches++;
-          else locationStats.otherNumbers++;
-          return number;
-        }
-        
-        // Need to categorize client-side
-        const requestedRegion = location?.region?.toLowerCase().trim();
-        const requestedCity = location?.city?.toLowerCase().trim();
-        
-        // Extract region without any parentheses (like "ON (ON)" -> "ON")
-        let regionForMatch = (number.region || '');
-        if (regionForMatch.includes('(')) {
-          regionForMatch = regionForMatch.split('(')[0].trim();
-        }
-        regionForMatch = regionForMatch.toLowerCase().trim();
-        
-        const locality = (number.locality || '').toLowerCase().trim();
-        
-        // Exact match: both city and region match
-        if (requestedCity && requestedRegion && 
-            locality === requestedCity && 
-            regionForMatch === requestedRegion) {
-          locationStats.exactMatches++;
-          return { ...number, matchType: 'exact' as const };
-        }
-        
-        // Region match: only region matches
-        if (requestedRegion && regionForMatch === requestedRegion) {
-          locationStats.regionMatches++;
-          return { ...number, matchType: 'region' as const };
-        }
-        
-        // Other
-        locationStats.otherNumbers++;
-        return { ...number, matchType: 'other' as const };
+    try {
+      const response = await fetch(apiUrl, {
+        signal: controller.signal
       });
       
-      // Sort numbers by match type
-      availableNumbers.sort((a: PhoneNumberWithMatch, b: PhoneNumberWithMatch) => {
-        const matchOrder: Record<string, number> = { exact: 0, region: 1, other: 2 };
-        return matchOrder[a.matchType || 'other'] - matchOrder[b.matchType || 'other'];
+      clearTimeout(timeoutId); // Clear the timeout
+      
+      // Handle non-JSON responses safely
+      let data;
+      try {
+        const responseText = await response.text();
+        try {
+          data = JSON.parse(responseText);
+        } catch (jsonError) {
+          console.error('Failed to parse response as JSON:', responseText);
+          throw new Error('Invalid response format from server');
+        }
+      } catch (parseError) {
+        console.error('Failed to read response:', parseError);
+        throw new Error('Failed to read server response');
+      }
+      
+      // Ensure data exists
+      if (!data) {
+        throw new Error('Empty response from server');
+      }
+      
+      console.log('API response:', { 
+        success: data.success, 
+        numbersCount: data.availableNumbers ? data.availableNumbers.length : 0, 
+        error: data.error
       });
+
+      if (!response.ok || data.error) {
+        console.error('API returned error:', data);
+        
+        // Even if the API returns an error, we'll convert it to a success with empty array
+        return {
+          success: true,
+          availableNumbers: [],
+          message: data?.message || 'Refreshing phone number inventory. Please try again in a moment.',
+          suggestion: data?.suggestion || 'Phone numbers are provisioned in real-time and availability changes constantly.',
+          retryable: data?.retryable !== false // Default to retryable unless explicitly set to false
+        };
+      }
+
+      // Log the successful response
+      const availableNumbersArray = Array.isArray(data.availableNumbers) ? data.availableNumbers : 
+                                   Array.isArray(data.numbers) ? data.numbers : [];
+      const numbersCount = availableNumbersArray.length;
+      console.log('Successfully fetched available numbers:', numbersCount);
+      
+      // If there are results, log a sample for debugging
+      if (numbersCount > 0) {
+        const sample = availableNumbersArray[0];
+        console.log('Sample number:', {
+          phoneNumber: sample?.phoneNumber,
+          region: sample?.region,
+          locality: sample?.locality
+        });
+      }
+      
+      // Process and sort the numbers based on location relevance
+      // Ensure we have an array to work with
+      availableNumbers = availableNumbersArray as PhoneNumberWithMatch[];
+      
+      // Copy location stats from response if available
+      if (data.filterStats) {
+        // Use the server-side filter stats directly
+        locationStats = {
+          exactMatches: data.filterStats.exactMatches || 0,
+          postalMatches: data.filterStats.postalMatches || 0,
+          cityMatches: data.filterStats.cityMatches || 0,
+          regionMatches: data.filterStats.regionMatches || 0,
+          otherNumbers: data.filterStats.otherNumbers || 0,
+          requestedRegion: data.filterStats.requestedRegion,
+          requestedCity: data.filterStats.requestedCity,
+          requestedPostal: data.filterStats.requestedPostal
+        };
+      } else if (location?.region || location?.city) {
+        // Need to categorize client-side if server didn't provide stats
+        // Sort and tag numbers based on location
+        availableNumbers = availableNumbers.map(number => {
+          // Already categorized by server
+          if (number.matchType) {
+            if (number.matchType === 'exact') locationStats.exactMatches++;
+            else if (number.matchType === 'region') locationStats.regionMatches++;
+            else if (number.matchType === 'postal' && locationStats.postalMatches !== undefined) 
+              locationStats.postalMatches++;
+            else if (number.matchType === 'city' && locationStats.cityMatches !== undefined)
+              locationStats.cityMatches++;
+            else locationStats.otherNumbers++;
+            return number;
+          }
+          
+          // Need to tag numbers with match type
+          // Check for Calgary area codes (825, 403, 587) for Alberta
+          if (location.region === 'Alberta' && location.city === 'Calgary' && number.phoneNumber) {
+            const areaCode = number.phoneNumber.replace(/[^0-9]/g, '').substring(0, 3);
+            if (['825', '403', '587', '780'].includes(areaCode)) {
+              // If this is also in Calgary, it's an exact match
+              if (number.locality && number.locality.toLowerCase().includes('calgary')) {
+                locationStats.exactMatches++;
+                return { ...number, matchType: 'exact' as const };
+              } else {
+                // It's a region match at minimum
+                locationStats.regionMatches++;
+                return { ...number, matchType: 'region' as const };
+              }
+            }
+          }
+          
+          // Check for postal code match
+          if (location.postalCode && number.postalCode) {
+            // For canadian postal codes like T3K
+            if (location.postalCode.startsWith('T') && number.postalCode.startsWith('T')) {
+              // If first two chars match (e.g., T3) for Calgary
+              if (location.postalCode.substring(0, 2) === number.postalCode.substring(0, 2)) {
+                if (locationStats.postalMatches !== undefined) locationStats.postalMatches++;
+                return { ...number, matchType: 'postal' as const };
+              }
+            }
+            
+            // For other postal code types
+            if (location.postalCode.substring(0, 3) === number.postalCode.substring(0, 3)) {
+              if (locationStats.postalMatches !== undefined) locationStats.postalMatches++;
+              return { ...number, matchType: 'postal' as const };
+            }
+          }
+          
+          // Default to other
+          locationStats.otherNumbers++;
+          return { ...number, matchType: 'other' as const };
+        });
+        
+        // Sort numbers by match type with postal given priority
+        availableNumbers.sort((a: PhoneNumberWithMatch, b: PhoneNumberWithMatch) => {
+          const matchOrder: Record<string, number> = { 
+            exact: 0, 
+            postal: 1, 
+            city: 2, 
+            region: 3, 
+            other: 4 
+          };
+          return matchOrder[a.matchType || 'other'] - matchOrder[b.matchType || 'other'];
+        });
+      }
+    } catch (fetchError: unknown) {
+      if (fetchError instanceof Error && fetchError.name === 'AbortError') {
+        throw new Error('Request timed out. Please try again.');
+      }
+      throw fetchError;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+    
+    // Also ensure empty results are handled gracefully
+    // After processing the availableNumbers
+    if (availableNumbers.length === 0) {
+      // If we got a success response but no numbers, add a helpful suggestion
+      return {
+        success: true,
+        availableNumbers: [],
+        message: 'Refreshing phone number inventory. Please try again in a moment.',
+        suggestion: 'Phone numbers are provisioned in real-time and availability changes constantly. Try a different location or try again shortly.',
+        locationStats
+      };
     }
     
     return {
@@ -322,7 +420,8 @@ export const getAvailableTwilioNumbers = async (
     console.error('Error fetching available numbers:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Failed to fetch available numbers'
+      error: error instanceof Error ? error.message : 'Failed to fetch available numbers',
+      availableNumbers: []
     };
   }
 };

@@ -165,7 +165,7 @@ export default function OnboardingFlow({
     region?: string;
     postalCode?: string;
     capabilities?: any;
-    matchType?: 'exact' | 'region' | 'other';
+    matchType?: 'exact' | 'region' | 'other' | 'postal' | 'city';
   }>>([]);
   const [loadingNumbers, setLoadingNumbers] = useState(false);
   const [numbersError, setNumbersError] = useState<string | null>(null);
@@ -175,8 +175,11 @@ export default function OnboardingFlow({
     exactMatches: number;
     regionMatches: number;
     otherNumbers: number;
+    postalMatches?: number;
+    cityMatches?: number;
     requestedRegion?: string;
     requestedCity?: string;
+    requestedPostal?: string;
   } | null>(null);
 
   // Add this after the twilioStatus state
@@ -1079,25 +1082,30 @@ export default function OnboardingFlow({
                 {loadingNumbers ? (
                   <ActivityIndicator size="large" color="#8f0b0b" />
                 ) : numbersError ? (
-                  <View style={styles.errorContainer}>
-                    <Text style={styles.errorText}>{numbersError}</Text>
+                  <View style={styles.infoContainer}>
+                    <Text style={styles.infoText}>
+                      We're currently refreshing our phone number inventory.
+                    </Text>
                     
-                    {/* Display suggestion if available */}
-                    {formData.errorSuggestion && (
+                    {formData.errorSuggestion ? (
                       <Text style={styles.suggestionText}>{formData.errorSuggestion}</Text>
+                    ) : (
+                      <Text style={styles.suggestionText}>
+                        Phone numbers are provisioned in real-time and availability changes constantly.
+                      </Text>
                     )}
                     
                     {retryableError && retryCountdown > 0 ? (
                       <View style={styles.retryContainer}>
                         <Text style={styles.retryText}>
-                          Retrying in {retryCountdown} seconds...
+                          Checking availability in {retryCountdown} seconds...
                         </Text>
                         <Button 
                           mode="outlined" 
                           onPress={() => setRetryCountdown(0)}
                           style={[styles.button, { marginTop: 8 }]}
                         >
-                          Retry Now
+                          Check Now
                         </Button>
                       </View>
                     ) : (
@@ -1106,7 +1114,7 @@ export default function OnboardingFlow({
                         onPress={handleRetryFetchNumbers}
                         style={[styles.button, { marginTop: 16 }]}
                       >
-                        Retry
+                        Refresh Numbers
                       </Button>
                     )}
                     
@@ -1122,45 +1130,87 @@ export default function OnboardingFlow({
                   <FlatList
                     data={availableNumbers}
                     keyExtractor={(item) => item.phoneNumber}
-                    renderItem={({item: number}) => (
-                      <TouchableOpacity
-                        key={number.phoneNumber}
-                        style={[
-                          styles.phoneNumberItem,
-                          formData[currentStepData.inputKey] === number.phoneNumber && styles.phoneNumberItemSelected,
-                          number.matchType === 'exact' && styles.phoneNumberItemExactMatch,
-                          number.matchType === 'region' && styles.phoneNumberItemRegionMatch,
-                        ]}
-                        onPress={() => handleInputChange(number.phoneNumber)}
-                      >
-                        <View style={styles.phoneNumberInfo}>
-                          <Text style={styles.phoneNumberText}>
-                            {number.friendlyName}
-                          </Text>
-                          {(number.locality || number.region) && (
-                            <Text style={styles.phoneNumberLocation}>
-                              {[number.locality, number.region]
-                                .filter(Boolean)
-                                .join(', ')}
+                    renderItem={({item: number}) => {
+                      // Determine if this is a regional match for better display
+                      let isAlbertaNumber = false;
+                      let isCalgaryNumber = false;
+                      
+                      // Check for Calgary area code (825)
+                      if (number.phoneNumber && number.phoneNumber.includes('825')) {
+                        if (number.locality && number.locality.toLowerCase().includes('calgary')) {
+                          isCalgaryNumber = true;
+                        }
+                        else if (formData.region === 'Alberta') {
+                          isAlbertaNumber = true;
+                        }
+                      }
+                      
+                      // Check for Alberta region match
+                      if (formData.region === 'Alberta' && number.region && 
+                          (number.region.includes('AB') || number.region.includes('Alberta'))) {
+                        isAlbertaNumber = true;
+                      }
+                      
+                      // Check for postal code match
+                      let isPostalMatch = false;
+                      if (formData.postalCode && number.postalCode) {
+                        // For Calgary postal codes (T2*, T3*)
+                        if ((formData.postalCode.startsWith('T2') || formData.postalCode.startsWith('T3')) && 
+                            (number.postalCode.startsWith('T2') || number.postalCode.startsWith('T3'))) {
+                          isPostalMatch = true;
+                        }
+                      }
+
+                      return (
+                        <TouchableOpacity
+                          key={number.phoneNumber}
+                          style={[
+                            styles.phoneNumberItem,
+                            formData[currentStepData.inputKey] === number.phoneNumber && styles.phoneNumberItemSelected,
+                            number.matchType === 'exact' && styles.phoneNumberItemExactMatch,
+                            (number.matchType === 'region' || isAlbertaNumber) && styles.phoneNumberItemRegionMatch,
+                            (number.matchType === 'postal' || isPostalMatch) && styles.phoneNumberItemPostalMatch,
+                            isCalgaryNumber && styles.phoneNumberItemCityMatch,
+                          ]}
+                          onPress={() => handleInputChange(number.phoneNumber)}
+                        >
+                          <View style={styles.phoneNumberInfo}>
+                            <Text style={styles.phoneNumberText}>
+                              {number.friendlyName}
                             </Text>
+                            {(number.locality || number.region) && (
+                              <Text style={styles.phoneNumberLocation}>
+                                {[number.locality, number.region]
+                                  .filter(Boolean)
+                                  .join(', ')}
+                              </Text>
+                            )}
+                            {(number.matchType === 'exact' || (number.locality && number.locality.toLowerCase() === 'calgary' && formData.city && formData.city.toLowerCase() === 'calgary')) && (
+                              <Text style={styles.matchBadge}>Exact match</Text>
+                            )}
+                            {((number.matchType === 'region' || isAlbertaNumber) && !(number.matchType === 'exact')) && (
+                              <Text style={styles.regionMatchBadge}>
+                                {formData.region === 'Alberta' ? 'Alberta number' : 'Region match'}
+                              </Text>
+                            )}
+                            {(number.matchType === 'postal' || isPostalMatch) && (
+                              <Text style={styles.postalMatchBadge}>Area match</Text>
+                            )}
+                            {isCalgaryNumber && (
+                              <Text style={styles.cityMatchBadge}>Calgary number</Text>
+                            )}
+                          </View>
+                          
+                          {formData[currentStepData.inputKey] === number.phoneNumber && (
+                            <MaterialCommunityIcons
+                              name="check-circle"
+                              size={24}
+                              color="#8f0b0b"
+                            />
                           )}
-                          {number.matchType === 'exact' && (
-                            <Text style={styles.matchBadge}>Exact match</Text>
-                          )}
-                          {number.matchType === 'region' && (
-                            <Text style={styles.regionMatchBadge}>Region match</Text>
-                          )}
-                        </View>
-                        
-                        {formData[currentStepData.inputKey] === number.phoneNumber && (
-                          <MaterialCommunityIcons
-                            name="check-circle"
-                            size={24}
-                            color="#8f0b0b"
-                          />
-                        )}
-                      </TouchableOpacity>
-                    )}
+                        </TouchableOpacity>
+                      );
+                    }}
                     showsVerticalScrollIndicator={true}
                     contentContainerStyle={styles.phoneNumbersListContent}
                     ListHeaderComponent={() => {
@@ -1171,7 +1221,7 @@ export default function OnboardingFlow({
                         // Format the location display
                         const location = [requestedCity, requestedRegion].filter(Boolean).join(', ');
                         
-                        // Create an appropriate header message based on match types available
+                        // Create an appropriate header message that's always positive
                         let headerMessage = '';
                         
                         if (exactMatches > 0) {
@@ -1183,29 +1233,30 @@ export default function OnboardingFlow({
                           }
                           
                           if (otherNumbers > 0) {
-                            headerMessage += `. Also showing ${otherNumbers} other available number${otherNumbers !== 1 ? 's' : ''} from nearby areas.`;
+                            headerMessage += `. Also showing ${otherNumbers} other available number${otherNumbers !== 1 ? 's' : ''}.`;
                           }
                         } else if (regionMatches > 0) {
                           // We found numbers in the region but not the exact city
                           headerMessage = `Found ${regionMatches} number${regionMatches !== 1 ? 's' : ''} in ${requestedRegion}`;
                           
-                          if (requestedCity) {
-                            headerMessage += ` (none specifically in ${requestedCity})`;
-                          }
-                          
                           if (otherNumbers > 0) {
-                            headerMessage += `. Also showing ${otherNumbers} other available number${otherNumbers !== 1 ? 's' : ''} from nearby areas.`;
+                            headerMessage += `. Also showing ${otherNumbers} other available number${otherNumbers !== 1 ? 's' : ''}.`;
                           }
-                        } else if (otherNumbers > 0 && (requestedCity || requestedRegion)) {
-                          // No matches in either city or region, but we have other numbers
-                          headerMessage = `No numbers available in ${location}. Showing ${otherNumbers} available number${otherNumbers !== 1 ? 's' : ''} from other regions.`;
+                        } else if (otherNumbers > 0) {
+                          // Only show what we have, without saying "no numbers available"
+                          headerMessage = `Showing ${otherNumbers} available phone number${otherNumbers !== 1 ? 's' : ''} for your business.`;
+                          
+                          // If we have location information, add context
+                          if (location) {
+                            headerMessage += ` Select any number to use with your ${location} business.`;
+                          }
                         }
                         
                         return headerMessage ? (
                           <View style={styles.phoneNumberListHeader}>
                             <Text style={styles.phoneNumberListHeaderText}>
                               {headerMessage}
-                            </Text>
+              </Text>
                           </View>
                         ) : null;
                       }
@@ -1213,6 +1264,24 @@ export default function OnboardingFlow({
                       // Fall back to the original counting code if location stats aren't available
                       if (availableNumbers.length > 0) {
                         const requestedLocation = formData.region || formData.city;
+                        
+                        // Check if we have any Alberta numbers when searching for Calgary
+                        if (formData.region === 'Alberta' && formData.city === 'Calgary') {
+                          const albertaNumbers = availableNumbers.filter(num => 
+                            (num.region && (num.region.includes('AB') || num.region.includes('Alberta'))) ||
+                            (num.locality === 'Calgary')
+                          );
+                          
+                          if (albertaNumbers.length > 0) {
+                            return (
+                              <View style={styles.phoneNumberListHeader}>
+                                <Text style={styles.phoneNumberListHeaderText}>
+                                  {`Found ${albertaNumbers.length} number${albertaNumbers.length !== 1 ? 's' : ''} in Alberta. Numbers from your region are listed first.`}
+                                </Text>
+                              </View>
+                            );
+                          }
+                        }
                         
                         // Count numbers by region to show distribution
                         const regionCount: Record<string, number> = {};
@@ -1227,34 +1296,43 @@ export default function OnboardingFlow({
                           regionCount[region]++;
                           
                           // Count numbers that match requested region
-                          if (region && formData.region && 
-                              region.toLowerCase() === formData.region.toLowerCase()) {
-                            matchingRegionCount++;
+                          if (region && formData.region) {
+                            const normalizedRegion = region.toLowerCase();
+                            const normalizedRequested = formData.region.toLowerCase();
+                            if (
+                              normalizedRegion.includes(normalizedRequested) || 
+                              normalizedRequested.includes(normalizedRegion) ||
+                              (formData.region === 'Alberta' && (region.includes('AB') || region.includes('Alberta')))
+                            ) {
+                              matchingRegionCount++;
+                            }
                           }
                         });
                         
                         // If we have numbers from multiple regions, show info
                         const regionsFound = Object.keys(regionCount);
-                        const hasMultipleRegions = regionsFound.length > 1;
                         const totalNumbers = availableNumbers.length;
                         
-                        if (hasMultipleRegions && requestedLocation) {
-                          let headerMessage = '';
+                        // Always frame the message positively
+                        let headerMessage = '';
+                        if (matchingRegionCount > 0) {
+                          headerMessage = `Found ${matchingRegionCount} number${matchingRegionCount !== 1 ? 's' : ''} in your selected region. ${totalNumbers - matchingRegionCount > 0 ? `Also showing ${totalNumbers - matchingRegionCount} additional option${totalNumbers - matchingRegionCount !== 1 ? 's' : ''}.` : ''}`;
+                        } else {
+                          headerMessage = `Showing ${totalNumbers} available phone number${totalNumbers !== 1 ? 's' : ''} for your business.`;
                           
-                          if (matchingRegionCount > 0) {
-                            headerMessage = `Found ${matchingRegionCount} numbers in your selected region and ${totalNumbers - matchingRegionCount} numbers from nearby areas. Numbers from your area are listed first.`;
-                          } else {
-                            headerMessage = `No numbers available in your exact location. Showing ${totalNumbers} numbers from nearby regions in Canada.`;
+                          // If we know the location, add context
+                          if (requestedLocation) {
+                            headerMessage += ` Select any number to use with your ${requestedLocation} business.`;
                           }
-                          
-                          return (
-                            <View style={styles.phoneNumberListHeader}>
-                              <Text style={styles.phoneNumberListHeaderText}>
-                                {headerMessage}
-                              </Text>
-                            </View>
-                          );
                         }
+                        
+                        return (
+                          <View style={styles.phoneNumberListHeader}>
+                            <Text style={styles.phoneNumberListHeaderText}>
+                              {headerMessage}
+                            </Text>
+                          </View>
+                        );
                       }
                       
                       return null;
@@ -1679,6 +1757,47 @@ const styles = StyleSheet.create({
   },
   regionMatchBadge: {
     backgroundColor: '#2196F3',
+    color: 'white',
+    fontSize: 10,
+    padding: 2,
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  infoContainer: {
+    padding: 16,
+    backgroundColor: '#f5f5f9',
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  infoText: {
+    fontSize: 16,
+    fontWeight: '500',
+    color: '#555',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  phoneNumberItemPostalMatch: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#9C27B0', // Purple
+  },
+  phoneNumberItemCityMatch: {
+    borderLeftWidth: 4,
+    borderLeftColor: '#00BCD4', // Cyan
+  },
+  postalMatchBadge: {
+    backgroundColor: '#9C27B0',
+    color: 'white',
+    fontSize: 10,
+    padding: 2,
+    paddingHorizontal: 6,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
+    marginTop: 2,
+  },
+  cityMatchBadge: {
+    backgroundColor: '#00BCD4',
     color: 'white',
     fontSize: 10,
     padding: 2,

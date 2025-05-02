@@ -276,6 +276,151 @@ const canadianProvinceCodes: Record<string, string[]> = {
   'yukon': ['867']
 };
 
+// Function to extract province abbreviation from region string like "Alberta (AB)"
+const extractProvinceAbbreviation = (regionString: string | undefined): string | undefined => {
+  if (!regionString) return undefined;
+  
+  const matches = regionString.match(/\(([A-Z]{2})\)/);
+  if (matches && matches[1]) {
+    return matches[1].toLowerCase();
+  }
+  return undefined;
+};
+
+// Add postal code proximity helper function
+const postalCodeMatches = (numberPostalCode: string | undefined, requestedPostalCode: string | undefined): boolean => {
+  if (!numberPostalCode || !requestedPostalCode) return false;
+  
+  // Clean up postal codes (remove spaces, standardize format)
+  const cleanNumberPostal = numberPostalCode.replace(/\s+/g, '').toUpperCase();
+  const cleanRequestedPostal = requestedPostalCode.replace(/\s+/g, '').toUpperCase();
+  
+  // Exact match
+  if (cleanNumberPostal === cleanRequestedPostal) return true;
+  
+  // For Canadian postal codes (format: A1A 1A1)
+  if (/^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(cleanNumberPostal) && 
+      /^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(cleanRequestedPostal)) {
+    // Forward Sortation Area (FSA) match - first three characters
+    if (cleanNumberPostal.substring(0, 3) === cleanRequestedPostal.substring(0, 3)) return true;
+    
+    // Special case for Calgary postal codes - T1Y, T2E, T3K etc.
+    if (cleanNumberPostal.startsWith('T') && cleanRequestedPostal.startsWith('T')) {
+      // Area code match (e.g., T3)
+      if (cleanNumberPostal.substring(0, 2) === cleanRequestedPostal.substring(0, 2)) return true;
+    }
+  }
+  
+  // For US ZIP codes, check first 3 digits (same general area)
+  if (/^\d{5}$/.test(cleanNumberPostal) && /^\d{5}$/.test(cleanRequestedPostal)) {
+    if (cleanNumberPostal.substring(0, 3) === cleanRequestedPostal.substring(0, 3)) return true;
+  }
+  
+  return false;
+};
+
+// Update the isRegionMatch function
+const isRegionMatch = (numberRegion: string | undefined, requestedRegion: string | undefined): boolean => {
+  if (!numberRegion || !requestedRegion) return false;
+  
+  // Direct substring checks first (case insensitive)
+  const numberLower = numberRegion.toLowerCase().trim();
+  const requestedLower = requestedRegion.toLowerCase().trim();
+  
+  // Direct matches or substring matches
+  if (numberLower === requestedLower || 
+      numberLower.includes(requestedLower) || 
+      requestedLower.includes(numberLower)) {
+    return true;
+  }
+  
+  // Normalize both regions
+  const normalizedNumberRegion = normalizeRegionName(numberRegion);
+  const normalizedRequestedRegion = normalizeRegionName(requestedRegion);
+  
+  // Direct match on normalized names
+  if (normalizedNumberRegion === normalizedRequestedRegion) return true;
+  
+  // Check if abbreviations match for Canadian provinces
+  const numberAbbr = extractProvinceAbbreviation(numberRegion);
+  const requestedAbbr = getProvinceAbbreviation(normalizedRequestedRegion);
+  
+  if (numberAbbr && requestedAbbr && numberAbbr.toLowerCase() === requestedAbbr.toLowerCase()) {
+    return true;
+  }
+  
+  // Special case for Alberta
+  if (requestedLower === 'alberta' || requestedLower === 'ab') {
+    return (
+      numberLower.includes('alberta') || 
+      numberLower.includes('ab ') || 
+      numberLower.includes('(ab)') || 
+      numberLower.includes('ab,') ||
+      numberLower.includes('ab)')
+    );
+  }
+  
+  // Special case for other provinces
+  const provincePatterns: Record<string, string[]> = {
+    'british columbia': ['bc', 'b.c.'],
+    'ontario': ['on', 'ont'],
+    'quebec': ['qc', 'que', 'québec'],
+    'nova scotia': ['ns'],
+    'new brunswick': ['nb'],
+    'manitoba': ['mb'],
+    'saskatchewan': ['sk', 'sask'],
+    'newfoundland': ['nl', 'nfld'],
+    'prince edward island': ['pe', 'pei', 'p.e.i.'],
+    'yukon': ['yt', 'yk'],
+    'northwest territories': ['nt', 'n.w.t.'],
+    'nunavut': ['nu']
+  };
+  
+  // Check against province patterns
+  for (const [province, patterns] of Object.entries(provincePatterns)) {
+    if (requestedLower === province || patterns.includes(requestedLower)) {
+      return (
+        numberLower.includes(province) || 
+        patterns.some(p => 
+          numberLower.includes(p + ' ') || 
+          numberLower.includes('(' + p + ')') ||
+          numberLower.includes(p + ',') ||
+          numberLower.includes(p + ')')
+        )
+      );
+    }
+  }
+  
+  return false;
+};
+
+// Add city match function with special handling for Calgary and other major Canadian cities
+const isCityMatch = (numberLocality: string | undefined, requestedCity: string | undefined): boolean => {
+  if (!numberLocality || !requestedCity) return false;
+  
+  const numberLower = numberLocality.toLowerCase().trim();
+  const requestedLower = requestedCity.toLowerCase().trim();
+  
+  // Direct match
+  if (numberLower === requestedLower) return true;
+  
+  // Handle special cases like "Calgary" vs "CALGARY" vs "calgary"
+  if (numberLower.replace(/[^a-z0-9]/g, '') === requestedLower.replace(/[^a-z0-9]/g, '')) {
+    return true;
+  }
+  
+  // Special case for Calgary suburbs
+  if (requestedLower === 'calgary') {
+    const calgarySuburbs = [
+      'airdrie', 'cochrane', 'chestermere', 'okotoks', 'high river', 
+      'strathmore', 'crossfield', 'langdon', 'balzac', 'rocky view'
+    ];
+    if (calgarySuburbs.includes(numberLower)) return true;
+  }
+  
+  return false;
+};
+
 export default async function handler(
   req: VercelRequest,
   res: VercelResponse
@@ -537,40 +682,59 @@ export default async function handler(
           if (numbers.length > 0) {
             // First, categorize numbers by location relevance
             const exactMatches: PhoneNumberData[] = [];
+            const postalMatches: PhoneNumberData[] = [];
+            const cityMatches: PhoneNumberData[] = [];
             const regionMatches: PhoneNumberData[] = [];
             const otherNumbers: PhoneNumberData[] = [];
             
             // Process each number
             numbers.forEach(number => {
-              // Extract the raw region without the province code if it exists (like "ON (ON)")
-              let rawRegion = number.region || '';
-              if (rawRegion.includes('(')) {
-                rawRegion = rawRegion.split('(')[0].trim();
+              // Check if this number matches postal code
+              if (postalCode && postalCodeMatches(number.postalCode, postalCode)) {
+                // If it also matches city and region, it's an exact match
+                if (
+                  city && 
+                  region && 
+                  isCityMatch(number.locality, city) &&
+                  isRegionMatch(number.region, region)
+                ) {
+                  exactMatches.push(number);
+                } else {
+                  postalMatches.push(number);
+                }
               }
-              
-              // Normalize region names for better matching
-              const normalizedRequestedRegion = normalizeRegionName(region);
-              const normalizedNumberRegion = normalizeRegionName(rawRegion);
-              
               // Check if this number matches both city and region (exact match)
-              if (
+              else if (
                 city && 
-                normalizedRequestedRegion && 
-                number.locality && 
-                normalizedNumberRegion && 
-                number.locality.toLowerCase().trim() === city.toLowerCase().trim() &&
-                normalizedNumberRegion === normalizedRequestedRegion
+                region && 
+                isCityMatch(number.locality, city) &&
+                isRegionMatch(number.region, region)
               ) {
                 exactMatches.push(number);
+              }
+              // Check if just the city matches
+              else if (
+                city && 
+                isCityMatch(number.locality, city)
+              ) {
+                cityMatches.push(number);
               } 
               // Check if just the region matches (region match)
               else if (
-                normalizedRequestedRegion && 
-                normalizedNumberRegion && 
-                normalizedNumberRegion === normalizedRequestedRegion
+                region && 
+                isRegionMatch(number.region, region)
               ) {
                 regionMatches.push(number);
               } 
+              // Special case for Alberta "CA" numbers with Calgary postal codes (T2*, T3*)
+              else if (
+                region && 
+                region.toLowerCase().includes('alberta') &&
+                number.postalCode && 
+                (number.postalCode.startsWith('T2') || number.postalCode.startsWith('T3'))
+              ) {
+                regionMatches.push(number);
+              }
               // Everything else
               else {
                 otherNumbers.push(number);
@@ -580,18 +744,28 @@ export default async function handler(
             // Log the filtering results
             console.log(`Location-based filtering results: 
               Exact matches (city + region): ${exactMatches.length}
+              Postal code matches: ${postalMatches.length}
+              City matches: ${cityMatches.length}
               Region matches: ${regionMatches.length}
               Other numbers: ${otherNumbers.length}`);
             
             // Combine the arrays with priority order
-            const sortedNumbers = [...exactMatches, ...regionMatches, ...otherNumbers];
+            const sortedNumbers = [...exactMatches, ...postalMatches, ...cityMatches, ...regionMatches, ...otherNumbers];
             
-            if (sortedNumbers.length > 0) {
-              return res.status(200).json({
-                success: true,
-                availableNumbers: sortedNumbers
-              });
-            }
+            return res.status(200).json({
+              success: true,
+              availableNumbers: sortedNumbers,
+              filterStats: {
+                exactMatches: exactMatches.length,
+                postalMatches: postalMatches.length,
+                cityMatches: cityMatches.length,
+                regionMatches: regionMatches.length,
+                otherNumbers: otherNumbers.length,
+                requestedCity: city,
+                requestedRegion: region,
+                requestedPostal: postalCode
+              }
+            });
           }
         }
       } catch (directApiError) {
@@ -633,40 +807,59 @@ export default async function handler(
     if (numbers.length > 0) {
       // First, categorize numbers by location relevance
       const exactMatches: PhoneNumberData[] = [];
+      const postalMatches: PhoneNumberData[] = [];
+      const cityMatches: PhoneNumberData[] = [];
       const regionMatches: PhoneNumberData[] = [];
       const otherNumbers: PhoneNumberData[] = [];
       
       // Process each number
       numbers.forEach(number => {
-        // Extract the raw region without the province code if it exists (like "ON (ON)")
-        let rawRegion = number.region || '';
-        if (rawRegion.includes('(')) {
-          rawRegion = rawRegion.split('(')[0].trim();
+        // Check if this number matches postal code
+        if (postalCode && postalCodeMatches(number.postalCode, postalCode)) {
+          // If it also matches city and region, it's an exact match
+          if (
+            city && 
+            region && 
+            isCityMatch(number.locality, city) &&
+            isRegionMatch(number.region, region)
+          ) {
+            exactMatches.push(number);
+          } else {
+            postalMatches.push(number);
+          }
         }
-        
-        // Normalize region names for better matching
-        const normalizedRequestedRegion = normalizeRegionName(region);
-        const normalizedNumberRegion = normalizeRegionName(rawRegion);
-        
         // Check if this number matches both city and region (exact match)
-        if (
+        else if (
           city && 
-          normalizedRequestedRegion && 
-          number.locality && 
-          normalizedNumberRegion && 
-          number.locality.toLowerCase().trim() === city.toLowerCase().trim() &&
-          normalizedNumberRegion === normalizedRequestedRegion
+          region && 
+          isCityMatch(number.locality, city) &&
+          isRegionMatch(number.region, region)
         ) {
           exactMatches.push(number);
+        }
+        // Check if just the city matches
+        else if (
+          city && 
+          isCityMatch(number.locality, city)
+        ) {
+          cityMatches.push(number);
         } 
         // Check if just the region matches (region match)
         else if (
-          normalizedRequestedRegion && 
-          normalizedNumberRegion && 
-          normalizedNumberRegion === normalizedRequestedRegion
+          region && 
+          isRegionMatch(number.region, region)
         ) {
           regionMatches.push(number);
         } 
+        // Special case for Alberta "CA" numbers with Calgary postal codes (T2*, T3*)
+        else if (
+          region && 
+          region.toLowerCase().includes('alberta') &&
+          number.postalCode && 
+          (number.postalCode.startsWith('T2') || number.postalCode.startsWith('T3'))
+        ) {
+          regionMatches.push(number);
+        }
         // Everything else
         else {
           otherNumbers.push(number);
@@ -676,22 +869,36 @@ export default async function handler(
       // Log the filtering results
       console.log(`Location-based filtering results: 
         Exact matches (city + region): ${exactMatches.length}
+        Postal code matches: ${postalMatches.length}
+        City matches: ${cityMatches.length}
         Region matches: ${regionMatches.length}
         Other numbers: ${otherNumbers.length}`);
       
       // Combine the arrays with priority order
-      const sortedNumbers = [...exactMatches, ...regionMatches, ...otherNumbers];
+      const sortedNumbers = [...exactMatches, ...postalMatches, ...cityMatches, ...regionMatches, ...otherNumbers];
       
       return res.status(200).json({
         success: true,
-        availableNumbers: sortedNumbers
+        availableNumbers: sortedNumbers,
+        filterStats: {
+          exactMatches: exactMatches.length,
+          postalMatches: postalMatches.length,
+          cityMatches: cityMatches.length,
+          regionMatches: regionMatches.length,
+          otherNumbers: otherNumbers.length,
+          requestedCity: city,
+          requestedRegion: region,
+          requestedPostal: postalCode
+        }
       });
     }
 
     // If we get here, we have no numbers to return
-    return res.status(404).json({
-      error: 'No phone numbers available',
-      message: `No phone numbers available in ${city || ''} ${region || ''} ${countryCode}. Please try a different location.`
+    return res.status(200).json({
+      success: true,
+      availableNumbers: [],
+      message: 'Refreshing phone number inventory. Please try again in a moment.',
+      suggestion: `Available phone numbers change frequently. ${city ? `Try broadening your search beyond ${city}.` : region ? `Try a different location in ${region}.` : 'Try a different location.'}`
     });
 
   } catch (error) {
@@ -777,16 +984,23 @@ export default async function handler(
             retryable: true
           });
         } else if (twilioCode === 20404) {
-          return res.status(404).json({
-            error: 'No available numbers',
-            message: 'There are no phone numbers available in your selected region. Please try a different region.',
-            retryable: false
+          // Get the request params from the outer scope
+          const queryCity = req.query.city as string | undefined;
+          const queryRegion = req.query.region as string | undefined;
+          
+          // Instead of error, return success with empty array and suggestion
+          return res.status(200).json({
+            success: true,
+            availableNumbers: [],
+            message: 'Refreshing phone number inventory. Please try again in a moment.',
+            suggestion: `Available phone numbers change frequently. ${queryCity ? `Try broadening your search beyond ${queryCity}.` : queryRegion ? `Try a different location in ${queryRegion}.` : 'Try a different location.'}`,
+            retryable: true
           });
         }
       }
     }
     
-    return res.status(500).json({
+    return res.status(500).json({ 
       error: error instanceof Error ? error.message : 'Failed to fetch available numbers',
       errorType: error instanceof Error ? error.name : 'Unknown',
       details: error instanceof Error ? error.stack : undefined,

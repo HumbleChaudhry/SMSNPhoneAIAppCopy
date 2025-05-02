@@ -268,7 +268,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { data: company, error: companyError } = await supabase
       .rpc('find_company_by_id', { company_id_param: companyId })
       .single();
-    
+
     if (companyError || !company) {
       console.error('Error fetching company:', companyError);
       return res.status(404).json({ error: 'Company not found' });
@@ -472,10 +472,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         };
         
         const availableNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
-          .local
+        .local
           .list(numberParams);
 
-        if (!availableNumbers || availableNumbers.length === 0) {
+      if (!availableNumbers || availableNumbers.length === 0) {
           // Try toll-free as fallback
           console.log('No local numbers found, trying toll-free numbers');
           const tollFreeNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
@@ -495,7 +495,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           phoneNumberToPurchase = tollFreeNumbers[0].phoneNumber;
           console.log(`Found toll-free number: ${phoneNumberToPurchase}`);
         } else {
-          phoneNumberToPurchase = availableNumbers[0].phoneNumber;
+      phoneNumberToPurchase = availableNumbers[0].phoneNumber;
           console.log(`Found available local number: ${phoneNumberToPurchase}`);
         }
       } catch (numberSearchError) {
@@ -827,4 +827,4 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       requestId: req.headers['x-request-id'] || 'unknown'
     });
   }
-}
+} 
