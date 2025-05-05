@@ -1,53 +1,12 @@
-import React, { useState, useEffect } from 'react';
-import { View, StyleSheet, ScrollView, Alert, FlatList, Platform, Linking } from 'react-native';
-import { Text, Button, List, Surface, IconButton, Portal, Modal, TextInput, Menu, Divider, Avatar, Chip, useTheme } from 'react-native-paper';
+import React, { useState, useEffect, useCallback } from 'react';
+import { View, StyleSheet, ScrollView, Alert, Platform, Linking } from 'react-native';
+import { Text, Button, Surface, IconButton, Portal, Modal, Menu, Divider, Avatar, Chip, useTheme } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import { supabase } from '../../lib/supabase';
 import { useCompanyStore } from '../../src/stores/CompanyStore';
 import { useAuth } from '../../contexts/AuthContext';
 import { appColors } from '../../src/theme';
-
-// Define roles with their permissions
-type RoleType = 'owner' | 'admin' | 'manager' | 'member';
-
-type RoleInfo = {
-  label: string;
-  canInvite: boolean;
-  canManageRoles: boolean;
-  canDeleteCompany: boolean;
-  description: string;
-};
-
-const ROLES: Record<RoleType, RoleInfo> = {
-  owner: {
-    label: 'Owner',
-    canInvite: true,
-    canManageRoles: true,
-    canDeleteCompany: true,
-    description: 'Full access to all features and company settings'
-  },
-  admin: {
-    label: 'Admin',
-    canInvite: true,
-    canManageRoles: true,
-    canDeleteCompany: false,
-    description: 'Can manage team members and access most settings'
-  },
-  manager: {
-    label: 'Manager',
-    canInvite: true,
-    canManageRoles: false,
-    canDeleteCompany: false,
-    description: 'Can invite members and manage daily operations'
-  },
-  member: {
-    label: 'Member',
-    canInvite: false,
-    canManageRoles: false,
-    canDeleteCompany: false,
-    description: 'Basic access to messaging and clients'
-  }
-};
+import InviteForm, { ROLES, RoleType } from '../components/InviteForm';
 
 interface TeamMember {
   id: string;
@@ -82,21 +41,14 @@ export default function TeamMembersScreen() {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
   const [currentUserRole, setCurrentUserRole] = useState<RoleType>('member');
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [inviteModalVisible, setInviteModalVisible] = useState(false);
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
-  
-  // Use separate state variables for each form field to prevent re-renders
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteName, setInviteName] = useState('');
-  const [inviteRole, setInviteRole] = useState<RoleType>('member');
-  
-  // State for role selection menu
-  const [roleMenuVisible, setRoleMenuVisible] = useState(false);
   const [roleEditMenuVisible, setRoleEditMenuVisible] = useState(false);
   const [selectedNewRole, setSelectedNewRole] = useState<RoleType>('member');
 
+  // Only fetch data when component mounts or company changes
   useEffect(() => {
     if (company) {
       fetchTeamMembers();
@@ -206,10 +158,11 @@ export default function TeamMembersScreen() {
     }
   };
 
-  const sendInvitation = async () => {
+  // Handle invite submission
+  const handleInviteSubmit = useCallback(async (email: string, name: string, role: RoleType) => {
     if (!company || !user) return;
     
-    if (!inviteEmail.trim()) {
+    if (!email.trim()) {
       Alert.alert('Error', 'Email is required');
       return;
     }
@@ -218,9 +171,9 @@ export default function TeamMembersScreen() {
       setLoading(true);
       
       // Prepare invitation details
-      const emailToInvite = inviteEmail.trim();
-      const roleName = inviteRole;
-      const message = inviteName.trim() || null;
+      const emailToInvite = email.trim();
+      const roleName = role;
+      const message = name.trim() || null;
       
       // Generate the base URL
       const baseUrl = Platform.OS === 'web' 
@@ -296,15 +249,9 @@ export default function TeamMembersScreen() {
             ]
           );
         }
-        
+      
         // Refresh invitations list
         fetchInvitations();
-        
-        // Reset form fields
-        setInviteEmail('');
-        setInviteName('');
-        setInviteRole('member');
-        
         setInviteModalVisible(false);
       }
     } catch (error: any) {
@@ -313,7 +260,7 @@ export default function TeamMembersScreen() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [company, user]);
 
   // Function to send invitation email using the Edge Function
   const sendInvitationEmail = async ({ 
@@ -365,7 +312,7 @@ export default function TeamMembersScreen() {
     }
   };
 
-  const cancelInvitation = async (invitationId: string) => {
+  const cancelInvitation = useCallback(async (invitationId: string) => {
     try {
       setLoading(true);
       
@@ -387,9 +334,9 @@ export default function TeamMembersScreen() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [company]);
 
-  const updateMemberRole = async () => {
+  const updateMemberRole = useCallback(async () => {
     if (!selectedMember || !company) return;
     
     try {
@@ -422,9 +369,9 @@ export default function TeamMembersScreen() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedMember, selectedNewRole, company, members]);
 
-  const removeMember = async (memberId: string, memberRole: string) => {
+  const removeMember = useCallback(async (memberId: string, memberRole: string) => {
     // Check if trying to remove the only owner
     if (memberRole === 'owner') {
       const ownersCount = members.filter(m => m.role === 'owner').length;
@@ -434,18 +381,18 @@ export default function TeamMembersScreen() {
       }
     }
     
-    try {
-      Alert.alert(
-        'Confirm Removal',
-        'Are you sure you want to remove this team member?',
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Remove',
-            style: 'destructive',
-            onPress: async () => {
-              setLoading(true);
-              
+    Alert.alert(
+      'Confirm Removal',
+      'Are you sure you want to remove this team member?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            setLoading(true);
+            
+            try {
               const { error } = await supabase
                 .from('company_members')
                 .delete()
@@ -457,17 +404,17 @@ export default function TeamMembersScreen() {
               fetchTeamMembers();
               
               Alert.alert('Success', 'Team member removed');
+            } catch (error) {
+              console.error('Error removing member:', error);
+              Alert.alert('Error', 'Failed to remove team member');
+            } finally {
               setLoading(false);
             }
           }
-        ]
-      );
-    } catch (error) {
-      console.error('Error removing member:', error);
-      Alert.alert('Error', 'Failed to remove team member');
-      setLoading(false);
-    }
-  };
+        }
+      ]
+    );
+  }, [members]);
 
   // Determine if current user can manage roles
   const canManageRoles = ['owner', 'admin'].includes(currentUserRole);
@@ -475,7 +422,7 @@ export default function TeamMembersScreen() {
   // Determine if current user can invite members
   const canInvite = ['owner', 'admin', 'manager'].includes(currentUserRole);
 
-  const copyInviteLink = (link: string) => {
+  const copyInviteLink = useCallback((link: string) => {
     try {
       // Ensure the link has a proper base URL
       let fullLink = link;
@@ -520,41 +467,42 @@ export default function TeamMembersScreen() {
       console.error('Failed to copy or share:', err);
       Alert.alert('Info', 'Copy this link manually: ' + link);
     }
-  };
+  }, []);
 
-  const renderMemberItem = ({ item }: { item: TeamMember }) => (
-    <Surface style={styles.memberCard} elevation={1}>
+  // Memoize member rendering to avoid recreating on every render
+  const renderMember = useCallback((member: TeamMember) => (
+    <Surface key={member.id} style={styles.memberCard} elevation={1}>
       <View style={styles.memberCardContent}>
         <View style={styles.memberInfo}>
           <Avatar.Text 
             size={40} 
-            label={item.user_email ? item.user_email.substring(0, 2).toUpperCase() : '??'} 
+            label={member.user_email ? member.user_email.substring(0, 2).toUpperCase() : '??'} 
             style={{ backgroundColor: appColors.primary }}
           />
           <View style={styles.memberDetails}>
-            <Text variant="titleMedium">{item.user_email}</Text>
+            <Text variant="titleMedium">{member.user_email}</Text>
             <Chip 
               style={{ 
                 backgroundColor: 
-                  item.role === 'owner' ? '#FFCDD2' : 
-                  item.role === 'admin' ? '#BBDEFB' : 
-                  item.role === 'manager' ? '#C8E6C9' : '#E0E0E0'
+                  member.role === 'owner' ? '#FFCDD2' : 
+                  member.role === 'admin' ? '#BBDEFB' : 
+                  member.role === 'manager' ? '#C8E6C9' : '#E0E0E0'
               }}
               textStyle={{ color: '#333' }}
             >
-              {item.role in ROLES ? ROLES[item.role as RoleType].label : item.role}
+              {member.role in ROLES ? ROLES[member.role as RoleType].label : member.role}
             </Chip>
           </View>
         </View>
         
-        {canManageRoles && user?.id !== item.user_id && (
+        {canManageRoles && user?.id !== member.user_id && (
           <View style={styles.memberActions}>
             <IconButton
               icon="pencil"
               size={20}
               onPress={() => {
-                setSelectedMember(item);
-                setSelectedNewRole(item.role as RoleType);
+                setSelectedMember(member);
+                setSelectedNewRole(member.role as RoleType);
                 setRoleModalVisible(true);
               }}
             />
@@ -562,20 +510,20 @@ export default function TeamMembersScreen() {
               icon="delete"
               size={20}
               iconColor="#D32F2F"
-              onPress={() => removeMember(item.id, item.role)}
+              onPress={() => removeMember(member.id, member.role)}
             />
           </View>
         )}
       </View>
     </Surface>
-  );
+  ), [canManageRoles, user?.id, removeMember]);
 
-  const renderInvitationItem = ({ item }: { item: Invitation }) => {
-    // Generate a proper invitation link if one doesn't exist
+  // Memoize invitation rendering
+  const renderInvitation = useCallback((invitation: Invitation) => {
     const handleCopyLink = () => {
-      if (item.invitation_link) {
-        copyInviteLink(item.invitation_link);
-      } else if (item.id) {
+      if (invitation.invitation_link) {
+        copyInviteLink(invitation.invitation_link);
+      } else if (invitation.id) {
         // Fallback if invitation_link isn't provided
         const baseUrl = Platform.OS === 'web' 
           ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://www.clientcomm.app')
@@ -585,7 +533,7 @@ export default function TeamMembersScreen() {
         supabase
           .from('company_invitations')
           .select('token')
-          .eq('id', item.id)
+          .eq('id', invitation.id)
           .single()
           .then(({ data, error }) => {
             if (error || !data) {
@@ -593,51 +541,132 @@ export default function TeamMembersScreen() {
               return;
             }
             
-            const inviteLink = `${baseUrl}/invite/${item.id}/${data.token}`;
+            const inviteLink = `${baseUrl}/invite/${invitation.id}/${data.token}`;
             copyInviteLink(inviteLink);
           });
       }
     };
     
     return (
-    <Surface style={styles.inviteCard} elevation={1}>
-      <View style={styles.inviteCardContent}>
-        <View style={styles.inviteInfo}>
-          <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
-          <View style={styles.inviteDetails}>
-            <Text variant="titleMedium">{item.email}</Text>
-            <View style={styles.inviteStatusRow}>
-              <Chip 
-                style={{ backgroundColor: '#E1BEE7' }}
-                textStyle={{ color: '#333' }}
-              >
-                {item.role in ROLES ? ROLES[item.role as RoleType].label : item.role}
-              </Chip>
-              <Text variant="bodySmall" style={{ marginLeft: 8, color: '#757575' }}>
-                Pending
-              </Text>
+      <Surface key={invitation.id} style={styles.inviteCard} elevation={1}>
+        <View style={styles.inviteCardContent}>
+          <View style={styles.inviteInfo}>
+            <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
+            <View style={styles.inviteDetails}>
+              <Text variant="titleMedium">{invitation.email}</Text>
+              <View style={styles.inviteStatusRow}>
+                <Chip 
+                  style={{ backgroundColor: '#E1BEE7' }}
+                  textStyle={{ color: '#333' }}
+                >
+                  {invitation.role in ROLES ? ROLES[invitation.role as RoleType].label : invitation.role}
+                </Chip>
+                <Text variant="bodySmall" style={{ marginLeft: 8, color: '#757575' }}>
+                  Pending
+                </Text>
+              </View>
             </View>
           </View>
-        </View>
-        
-        <View style={styles.inviteActions}>
+          
+          <View style={styles.inviteActions}>
             <IconButton
               icon="content-copy"
               size={20}
               iconColor="#1976D2"
               onPress={handleCopyLink}
             />
-          <IconButton
-            icon="close"
-            size={20}
-            iconColor="#D32F2F"
-            onPress={() => cancelInvitation(item.id)}
-          />
+            <IconButton
+              icon="close"
+              size={20}
+              iconColor="#D32F2F"
+              onPress={() => cancelInvitation(invitation.id)}
+            />
+          </View>
         </View>
+      </Surface>
+    );
+  }, [copyInviteLink, cancelInvitation]);
+
+  // The Members section is memoized to prevent re-renders
+  const MembersSection = useCallback(() => (
+    <View style={styles.section}>
+      <View style={styles.sectionHeader}>
+        <Text variant="titleLarge">Members</Text>
+        {canInvite && (
+          <Button 
+            mode="contained" 
+            onPress={() => setInviteModalVisible(true)}
+            icon="account-plus"
+            style={{ backgroundColor: appColors.primary }}
+          >
+            Invite
+          </Button>
+        )}
       </View>
-    </Surface>
-  );
-  };
+      
+      {members.length === 0 ? (
+        <Text style={styles.emptyText}>No team members found</Text>
+      ) : (
+        members.map(renderMember)
+      )}
+    </View>
+  ), [members, canInvite, renderMember]);
+
+  // The Invitations section is memoized
+  const InvitationsSection = useCallback(() => (
+    invitations.length > 0 && (
+      <View style={styles.section}>
+        <Text variant="titleLarge">Pending Invitations</Text>
+        {invitations.map(renderInvitation)}
+      </View>
+    )
+  ), [invitations, renderInvitation]);
+
+  // The Roles section is memoized
+  const RolesSection = useCallback(() => (
+    <View style={styles.section}>
+      <Text variant="titleLarge">Role Permissions</Text>
+      <Divider style={{ marginVertical: 10 }} />
+      
+      {Object.entries(ROLES).map(([role, details]) => (
+        <Surface key={role} style={styles.roleCard} elevation={1}>
+          <View style={styles.roleHeader}>
+            <Text variant="titleMedium">{details.label}</Text>
+          </View>
+          <Divider />
+          <View style={styles.rolePermissions}>
+            <Text variant="bodyMedium">{details.description}</Text>
+            <View style={styles.permissionList}>
+              <View style={styles.permissionItem}>
+                <IconButton
+                  icon={details.canInvite ? "check-circle" : "close-circle"}
+                  size={16}
+                  iconColor={details.canInvite ? "#4CAF50" : "#F44336"}
+                />
+                <Text>Invite team members</Text>
+              </View>
+              <View style={styles.permissionItem}>
+                <IconButton
+                  icon={details.canManageRoles ? "check-circle" : "close-circle"}
+                  size={16}
+                  iconColor={details.canManageRoles ? "#4CAF50" : "#F44336"}
+                />
+                <Text>Manage member roles</Text>
+              </View>
+              <View style={styles.permissionItem}>
+                <IconButton
+                  icon={details.canDeleteCompany ? "check-circle" : "close-circle"}
+                  size={16}
+                  iconColor={details.canDeleteCompany ? "#4CAF50" : "#F44336"}
+                />
+                <Text>Delete company</Text>
+              </View>
+            </View>
+          </View>
+        </Surface>
+      ))}
+    </View>
+  ), []);
 
   return (
     <View style={styles.container}>
@@ -651,165 +680,18 @@ export default function TeamMembersScreen() {
       </View>
       
       <ScrollView style={styles.content}>
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text variant="titleLarge">Members</Text>
-            {canInvite && (
-              <Button 
-                mode="contained" 
-                onPress={() => setInviteModalVisible(true)}
-                icon="account-plus"
-                style={{ backgroundColor: appColors.primary }}
-              >
-                Invite
-              </Button>
-            )}
-          </View>
-          
-          <FlatList
-            data={members}
-            renderItem={renderMemberItem}
-            keyExtractor={item => item.id}
-            scrollEnabled={false}
-            ListEmptyComponent={() => (
-              <Text style={styles.emptyText}>No team members found</Text>
-            )}
-          />
-        </View>
-        
-        {invitations.length > 0 && (
-          <View style={styles.section}>
-            <Text variant="titleLarge">Pending Invitations</Text>
-            
-            <FlatList
-              data={invitations}
-              renderItem={renderInvitationItem}
-              keyExtractor={item => item.id}
-              scrollEnabled={false}
-              ListEmptyComponent={() => (
-                <Text style={styles.emptyText}>No pending invitations</Text>
-              )}
-            />
-          </View>
-        )}
-        
-        <View style={styles.rolesInfoSection}>
-          <Text variant="titleLarge">Role Permissions</Text>
-          <Divider style={{ marginVertical: 10 }} />
-          
-          {Object.entries(ROLES).map(([role, details]) => (
-            <Surface key={role} style={styles.roleCard} elevation={1}>
-              <View style={styles.roleHeader}>
-                <Text variant="titleMedium">{details.label}</Text>
-              </View>
-              <Divider />
-              <View style={styles.rolePermissions}>
-                <Text variant="bodyMedium">{details.description}</Text>
-                <View style={styles.permissionList}>
-                  <View style={styles.permissionItem}>
-                    <IconButton
-                      icon={details.canInvite ? "check-circle" : "close-circle"}
-                      size={16}
-                      iconColor={details.canInvite ? "#4CAF50" : "#F44336"}
-                    />
-                    <Text>Invite team members</Text>
-                  </View>
-                  <View style={styles.permissionItem}>
-                    <IconButton
-                      icon={details.canManageRoles ? "check-circle" : "close-circle"}
-                      size={16}
-                      iconColor={details.canManageRoles ? "#4CAF50" : "#F44336"}
-                    />
-                    <Text>Manage member roles</Text>
-                  </View>
-                  <View style={styles.permissionItem}>
-                    <IconButton
-                      icon={details.canDeleteCompany ? "check-circle" : "close-circle"}
-                      size={16}
-                      iconColor={details.canDeleteCompany ? "#4CAF50" : "#F44336"}
-                    />
-                    <Text>Delete company</Text>
-                  </View>
-                </View>
-              </View>
-            </Surface>
-          ))}
-        </View>
+        <MembersSection />
+        <InvitationsSection />
+        <RolesSection />
       </ScrollView>
       
-      {/* Invite Modal */}
-      <Portal>
-        <Modal
-          visible={inviteModalVisible}
-          onDismiss={() => setInviteModalVisible(false)}
-          contentContainerStyle={styles.modalContainer}
-        >
-          <Text variant="titleLarge" style={styles.modalTitle}>Invite Team Member</Text>
-          
-          <TextInput
-            label="Email"
-            value={inviteEmail}
-            onChangeText={setInviteEmail}
-            style={styles.input}
-            mode="outlined"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            returnKeyType="next"
-          />
-          
-          <TextInput
-            label="Name (optional)"
-            value={inviteName}
-            onChangeText={setInviteName}
-            style={styles.input}
-            mode="outlined"
-            returnKeyType="done"
-          />
-          
-          <Menu
-            visible={roleMenuVisible}
-            onDismiss={() => setRoleMenuVisible(false)}
-            anchor={
-              <Button 
-                onPress={() => setRoleMenuVisible(true)} 
-                mode="outlined"
-                style={styles.roleButton}
-              >
-                Role: {ROLES[inviteRole].label}
-              </Button>
-            }
-          >
-            {Object.entries(ROLES).map(([key, value]) => (
-              <Menu.Item
-                key={key}
-                onPress={() => {
-                  setInviteRole(key as RoleType);
-                  setRoleMenuVisible(false);
-                }}
-                title={value.label}
-              />
-            ))}
-          </Menu>
-          
-          <View style={styles.modalActions}>
-            <Button 
-              onPress={() => setInviteModalVisible(false)} 
-              style={styles.modalButton}
-            >
-              Cancel
-            </Button>
-            <Button 
-              mode="contained" 
-              onPress={sendInvitation} 
-              loading={loading}
-              disabled={loading}
-              style={[styles.modalButton, { backgroundColor: appColors.primary }]}
-            >
-              Send Invitation
-            </Button>
-          </View>
-        </Modal>
-      </Portal>
+      {/* Use the completely isolated InviteForm component */}
+      <InviteForm
+        visible={inviteModalVisible}
+        onDismiss={() => setInviteModalVisible(false)}
+        onSubmit={handleInviteSubmit}
+        loading={loading}
+      />
       
       {/* Role Edit Modal */}
       <Portal>
@@ -964,9 +846,6 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     textAlign: 'center',
     color: '#757575',
-  },
-  input: {
-    marginBottom: 16,
   },
   roleButton: {
     marginBottom: 24,
