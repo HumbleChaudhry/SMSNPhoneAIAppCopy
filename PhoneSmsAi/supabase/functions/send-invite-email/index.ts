@@ -47,6 +47,9 @@ Deno.serve(async (req) => {
     // Parse the request body
     const body: InvitationData = await req.json();
     
+    // Log the request for debugging
+    console.log("Received invitation request:", JSON.stringify(body, null, 2));
+
     // Validate required fields
     if (!body.email) {
       return new Response(
@@ -69,8 +72,8 @@ Deno.serve(async (req) => {
     }
 
     // Get Supabase URL and key from environment variables
-    const supabaseUrl = Deno.env.get('PROJECT_URL');
-    const supabaseServiceKey = Deno.env.get('SERVICE_ROLE_KEY');
+    const supabaseUrl = Deno.env.get('PROJECT_URL') || Deno.env.get('SUPABASE_URL');
+    const supabaseServiceKey = Deno.env.get('SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
     
     if (!supabaseUrl || !supabaseServiceKey) {
       throw new Error("Missing Supabase configuration");
@@ -79,59 +82,58 @@ Deno.serve(async (req) => {
     // Create Supabase client with admin privileges
     const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
-    // Use Supabase's built-in auth API to create a custom invitation email
-    // This will leverage your existing SMTP configuration
-    const { data, error } = await supabase.auth.admin.inviteUserByEmail(body.email, {
-      redirectTo: inviteLink,
-      data: {
-        company_name: body.company_name || 'ClientComm',
-        inviter_email: body.inviter_email || 'noreply@clientcomm.app',
-        role: body.role || 'member',
-        custom_message: body.message || '',
-        invitation_link: inviteLink
-      },
-      // Use a simple template that avoids Go template syntax issues
-      emailTemplate: {
-        subject: `You've been invited to join ${body.company_name || 'ClientComm'}`,
-        content: `
-          <h2>You've been invited to join ${body.company_name || 'ClientComm'}</h2>
-          <p>You have been invited by ${body.inviter_email || 'noreply@clientcomm.app'} to join as a ${body.role || 'member'}.</p>
-          ${body.message ? `<p>Message from inviter: ${body.message}</p>` : ''}
-          <p>Click the button below to accept your invitation:</p>
-          <a href="${inviteLink}" style="background-color: #8F0B0B; color: white; padding: 10px 20px; text-decoration: none; border-radius: 5px;">Accept Invitation</a>
-          <p>Or copy and paste this URL: ${inviteLink}</p>
-        `
+    try {
+      // Use Supabase's built-in auth API to send an invitation email
+      const { data, error } = await supabase.auth.admin.inviteUserByEmail(body.email, {
+        redirectTo: inviteLink,
+        data: {
+          company_name: body.company_name || 'ClientComm',
+          inviter_email: body.inviter_email || 'noreply@clientcomm.app',
+          role: body.role || 'member',
+          custom_message: body.message || '',
+          invitation_link: inviteLink
+        }
+      });
+      
+      if (error) {
+        console.error("Email sending error:", error);
+        throw new Error(`Failed to send email: ${error.message}`);
       }
-    });
-
-    if (error) {
-      console.error("Email sending error:", error);
-      throw new Error(`Failed to send email: ${error.message}`);
+      console.log("Invitation email sent successfully");
+      
+      // Return success response
+      return new Response(
+        JSON.stringify({ 
+          success: true, 
+          message: "Invitation email sent successfully",
+          email: body.email,
+          invitation_link: inviteLink
+        }),
+        { status: 200, headers: CORS_HEADERS }
+      );
+      
+    } catch (emailError) {
+      console.error("Email sending failed:", emailError);
+      // Return a partial success - the invitation was created but email failed
+      return new Response(JSON.stringify({
+        success: false,
+        email_sent: false,
+        error: emailError instanceof Error ? emailError.message : String(emailError),
+        message: "Email could not be sent, but the invitation was created"
+      }), {
+        status: 200,
+        headers: CORS_HEADERS
+      });
     }
-
-    console.log("Invitation email sent successfully");
-    
-    // Return success response
-    return new Response(
-      JSON.stringify({ 
-        success: true, 
-        message: "Invitation email sent successfully",
-        email: body.email,
-        invitation_link: inviteLink
-      }),
-      { status: 200, headers: CORS_HEADERS }
-    );
-    
   } catch (error) {
-    console.error("Error sending invitation email:", error);
-    
-    return new Response(
-      JSON.stringify({ 
-        success: false, 
-        error: error instanceof Error ? error.message : String(error)
-      }),
-      { status: 500, headers: CORS_HEADERS }
-    );
+    console.error("Error processing invitation request:", error);
+    return new Response(JSON.stringify({
+      success: false,
+      error: error instanceof Error ? error.message : String(error)
+    }), {
+      status: 500,
+      headers: CORS_HEADERS
+    });
   }
 });
 
