@@ -19,9 +19,121 @@ const countryCodeMap: Record<string, string> = {
   // Add more as needed
 };
 
+// Area code lookup table for major cities
+const AREA_CODE_TABLE: Record<string, number[]> = {
+  'CA-ON-TORONTO':    [416, 647, 437],
+  'CA-BC-VANCOUVER':  [604, 778, 236],
+  'CA-AB-CALGARY':    [403, 587, 825, 368],
+  'CA-AB-EDMONTON':   [780, 587, 825],
+  'CA-QC-MONTREAL':   [514, 438, 263],
+  'CA-ON-OTTAWA':     [613, 343],
+  'US-CA-LOS ANGELES':[213, 323, 424],
+  'US-NY-NEW YORK':   [212, 646, 332, 917, 929],
+  'US-IL-CHICAGO':    [312, 773, 872],
+  'US-TX-DALLAS':     [214, 469, 972],
+  'US-FL-MIAMI':      [305, 786],
+  'US-GA-ATLANTA':    [404, 470, 678],
+};
+
+// Helper function to create a lookup key for the area code table
+const createAreaCodeKey = (country?: string, region?: string, city?: string) => {
+  return [country, region, city?.toUpperCase()].filter(Boolean).join('-');
+};
+
+// Get potential area codes for a location
+const getAreaCodesForLocation = (country?: string, region?: string, city?: string): number[] | undefined => {
+  const key = createAreaCodeKey(country, region, city);
+  return AREA_CODE_TABLE[key];
+};
+
 // Helper to determine if a string is an ISO country code
 const isIsoCountryCode = (code: string): boolean => {
   return /^[A-Z]{2}$/.test(code);
+};
+
+// Geocode an address to extract location components
+const geocodeAddress = async (address: string): Promise<{
+  country: string;
+  region?: string;
+  city?: string;
+  postalCode?: string;
+  lat?: number;
+  lng?: number;
+  areaCodes?: number[];
+  formattedAddress?: string;
+}> => {
+  try {
+    // Get Google Maps API key
+    const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
+    if (!googleMapsApiKey) {
+      throw new Error('Google Maps API key not configured');
+    }
+
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${googleMapsApiKey}`;
+    
+    const response = await axios.get(url);
+    const data = response.data;
+    
+    if (!data.results || data.results.length === 0) {
+      throw new Error('Address not found');
+    }
+    
+    // Get the first result
+    const result = data.results[0];
+    const components = result.address_components;
+    
+    // Extract location information
+    const locationInfo: {
+      country: string;
+      region?: string;
+      city?: string;
+      postalCode?: string;
+      lat?: number;
+      lng?: number;
+      areaCodes?: number[];
+      formattedAddress?: string;
+    } = {
+      country: '',
+      formattedAddress: result.formatted_address
+    };
+    
+    // Process address components
+    components.forEach((component: any) => {
+      if (component.types.includes('country')) {
+        locationInfo.country = component.short_name;
+      }
+      if (component.types.includes('administrative_area_level_1')) {
+        locationInfo.region = component.short_name;
+      }
+      if (component.types.includes('locality')) {
+        locationInfo.city = component.long_name;
+      }
+      if (component.types.includes('postal_code')) {
+        locationInfo.postalCode = component.short_name;
+      }
+    });
+    
+    // Get coordinates
+    if (result.geometry && result.geometry.location) {
+      locationInfo.lat = result.geometry.location.lat;
+      locationInfo.lng = result.geometry.location.lng;
+    }
+    
+    // Look up area codes if we have country, region, and city
+    if (locationInfo.country && locationInfo.region && locationInfo.city) {
+      locationInfo.areaCodes = getAreaCodesForLocation(
+        locationInfo.country, 
+        locationInfo.region, 
+        locationInfo.city
+      );
+    }
+    
+    console.log('Geocoded address result:', locationInfo);
+    return locationInfo;
+  } catch (error) {
+    console.error('Error geocoding address:', error);
+    throw error;
+  }
 };
 
 // Set up HTTP debugging
@@ -243,6 +355,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       countryCode = 'US',
       countryIsoCode = '',
       specificNumber,
+      city,
+      region,
+      postalCode,
+      address,
       callbackUrl,
       deauthorizeUrl
     } = req.body;
@@ -309,11 +425,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Initialize Twilio client
     const twilioClient = twilio(accountSid, authToken);
 
+    // Try to geocode the address if provided
+    let geocodedLocation: any = null;
+    if (address) {
+      try {
+        const geocodeResponse = await geocodeAddress(address);
+        if (geocodeResponse) {
+          geocodedLocation = geocodeResponse;
+          console.log('Successfully geocoded address:', geocodedLocation);
+        }
+      } catch (geocodeError) {
+        console.error('Error geocoding address:', geocodeError);
+        // Continue with the original data if geocoding fails
+      }
+    }
+
+    // Use geocoded location data if available
+    const locationData = {
+      city: geocodedLocation?.city || city,
+      region: geocodedLocation?.region || region,
+      postalCode: geocodedLocation?.postalCode || postalCode,
+      country: geocodedLocation?.country || undefined
+    };
+
     // Determine the ISO country code
     let isoCountryCode;
     
+    // If geocoded country is available, prioritize it
+    if (geocodedLocation?.country && isIsoCountryCode(geocodedLocation.country)) {
+      isoCountryCode = geocodedLocation.country.toUpperCase();
+      console.log(`Using geocoded ISO country code: ${isoCountryCode}`);
+    }
     // If explicit ISO code provided, use it
-    if (countryIsoCode && isIsoCountryCode(countryIsoCode)) {
+    else if (countryIsoCode && isIsoCountryCode(countryIsoCode)) {
       isoCountryCode = countryIsoCode.toUpperCase();
     } 
     // Special handling for North America (US/Canada)
@@ -323,9 +467,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       isoCountryCode = 'US';
       
       // Check for Canadian provinces which indicates this is a Canadian number
-      if (req.body.region && ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 
+      if (locationData.region && ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 
                     'Newfoundland and Labrador', 'Nova Scotia', 'Ontario', 
-                    'Prince Edward Island', 'Quebec', 'Saskatchewan'].includes(req.body.region)) {
+                    'Prince Edward Island', 'Quebec', 'Saskatchewan'].includes(locationData.region)) {
         isoCountryCode = 'CA';
         console.log('Canadian province detected in purchase request, setting country to CA');
       }
@@ -350,6 +494,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         // Create search params
         const params = new URLSearchParams();
         if (areaCode) params.append('AreaCode', areaCode);
+        
+        // Add location parameters
+        if (locationData.city) params.append('InLocality', locationData.city);
+        if (locationData.region) params.append('InRegion', locationData.region);
+        if (locationData.postalCode) params.append('InPostalCode', locationData.postalCode);
+        
         params.append('SmsEnabled', 'true');
         params.append('Limit', '1');
         
@@ -382,33 +532,66 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           phoneNumberToPurchase = response.data.available_phone_numbers[0].phone_number;
           console.log(`Found available number via direct API: ${phoneNumberToPurchase}`);
         } else {
-          console.log('No numbers found via direct API, trying toll-free');
+          // If no number found with city+region, try with just region
+          if (locationData.city && locationData.region) {
+            console.log('No numbers found with city+region, trying with just region');
+            
+            const regionParams = new URLSearchParams();
+            if (locationData.region) regionParams.append('InRegion', locationData.region);
+            regionParams.append('SmsEnabled', 'true');
+            regionParams.append('Limit', '1');
+            
+            const regionResponse = await axios.get(`${twilioBaseUrl}?${regionParams.toString()}`, {
+              auth: {
+                username: accountSid,
+                password: authToken
+              },
+              headers: {
+                'Content-Type': 'application/json',
+                'User-Agent': 'PhoneSmsAiApp/1.0',
+                'X-Debug-Request-ID': `debug-${Date.now()}`
+              },
+              timeout: 10000,
+              httpsAgent
+            });
+            
+            if (regionResponse.data && 
+                regionResponse.data.available_phone_numbers && 
+                regionResponse.data.available_phone_numbers.length > 0) {
+              phoneNumberToPurchase = regionResponse.data.available_phone_numbers[0].phone_number;
+              console.log(`Found number with region-only search: ${phoneNumberToPurchase}`);
+            }
+          }
           
-          // Try toll-free as fallback
-          const tollFreeUrl = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/AvailablePhoneNumbers/${isoCountryCode}/TollFree.json`;
-          const tollFreeParams = new URLSearchParams();
-          tollFreeParams.append('SmsEnabled', 'true');
-          tollFreeParams.append('Limit', '1');
-          
-          const tollFreeResponse = await axios.get(`${tollFreeUrl}?${tollFreeParams.toString()}`, {
-            auth: {
-              username: accountSid,
-              password: authToken
-            },
-            headers: {
-              'Content-Type': 'application/json',
-              'User-Agent': 'PhoneSmsAiApp/1.0',
-              'X-Debug-Request-ID': `debug-${Date.now()}`
-            },
-            timeout: 10000,
-            httpsAgent
-          });
-          
-          if (tollFreeResponse.data && 
-              tollFreeResponse.data.available_phone_numbers && 
-              tollFreeResponse.data.available_phone_numbers.length > 0) {
-            phoneNumberToPurchase = tollFreeResponse.data.available_phone_numbers[0].phone_number;
-            console.log(`Found toll-free number via direct API: ${phoneNumberToPurchase}`);
+          // If still no number, try toll-free as fallback
+          if (!phoneNumberToPurchase) {
+            console.log('No numbers found with region search, trying toll-free');
+            
+            const tollFreeUrl = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/AvailablePhoneNumbers/${isoCountryCode}/TollFree.json`;
+            const tollFreeParams = new URLSearchParams();
+            tollFreeParams.append('SmsEnabled', 'true');
+            tollFreeParams.append('Limit', '1');
+            
+            const tollFreeResponse = await axios.get(`${tollFreeUrl}?${tollFreeParams.toString()}`, {
+              auth: {
+                username: accountSid,
+                password: authToken
+              },
+              headers: {
+                'Content-Type': 'application/json',
+                'User-Agent': 'PhoneSmsAiApp/1.0',
+                'X-Debug-Request-ID': `debug-${Date.now()}`
+              },
+              timeout: 10000,
+              httpsAgent
+            });
+            
+            if (tollFreeResponse.data && 
+                tollFreeResponse.data.available_phone_numbers && 
+                tollFreeResponse.data.available_phone_numbers.length > 0) {
+              phoneNumberToPurchase = tollFreeResponse.data.available_phone_numbers[0].phone_number;
+              console.log(`Found toll-free number via direct API: ${phoneNumberToPurchase}`);
+            }
           }
         }
       } catch (directApiError) {
@@ -424,25 +607,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           console.error('  - Network error?:', directApiError.message.includes('Network Error'));
           console.error('  - Response status:', directApiError.response?.status);
           console.error('  - Response data:', JSON.stringify(directApiError.response?.data));
-          
-          // Log specific network errors
-          if (directApiError.code === 'ENOTFOUND') {
-            console.error('  - DNS lookup failed - check your network connection and the hostname');
-          } else if (directApiError.code === 'ECONNREFUSED') {
-            console.error('  - Connection refused - server may be down or firewall blocking');
-          } else if (directApiError.code === 'ETIMEDOUT') {
-            console.error('  - Request timed out - server may be slow or network issue');
-          }
-          
-          // Check for specific Twilio error codes in response data
-          if (directApiError.response?.data) {
-            const twilioData = directApiError.response.data;
-            if (twilioData.code) {
-              console.error('  - Twilio error code:', twilioData.code);
-              console.error('  - Twilio error message:', twilioData.message);
-              console.error('  - Twilio error more info:', twilioData.more_info);
-            }
-          }
         } else if (directApiError instanceof Error) {
           console.error('  - Error name:', directApiError.name);
           console.error('  - Error message:', directApiError.message);
@@ -450,8 +614,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         } else {
           console.error('  - Unknown error type:', directApiError);
         }
-        
-        console.log('Falling back to Twilio SDK approach');
       }
     }
 
@@ -460,66 +622,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       phoneNumberToPurchase = specificNumber;
       console.log(`Using specific number provided by user: ${phoneNumberToPurchase}`);
     } else if (!phoneNumberToPurchase) {
-      // If direct API failed and no specific number, try SDK approach
-      // Search for available phone numbers
-      console.log(`Searching for a number with area code ${areaCode} in country ${isoCountryCode}`);
-      
-      try {
-        const numberParams = { 
-          areaCode: parseInt(areaCode, 10), 
-          limit: 1,
-          smsEnabled: true 
-        };
-        
-        const availableNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
-        .local
-          .list(numberParams);
-
-      if (!availableNumbers || availableNumbers.length === 0) {
-          // Try toll-free as fallback
-          console.log('No local numbers found, trying toll-free numbers');
-          const tollFreeNumbers = await twilioClient.availablePhoneNumbers(isoCountryCode)
-            .tollFree
-            .list({
-              limit: 1,
-              smsEnabled: true
-            });
-              
-          if (!tollFreeNumbers || tollFreeNumbers.length === 0) {
-            return res.status(404).json({ 
-              error: 'No available phone numbers found',
-              message: `No available phone numbers found in ${isoCountryCode}. Please try a different country code.`
-            });
-          }
-              
-          phoneNumberToPurchase = tollFreeNumbers[0].phoneNumber;
-          console.log(`Found toll-free number: ${phoneNumberToPurchase}`);
-        } else {
-      phoneNumberToPurchase = availableNumbers[0].phoneNumber;
-          console.log(`Found available local number: ${phoneNumberToPurchase}`);
-        }
-      } catch (numberSearchError) {
-        console.error('Error searching for available numbers:', numberSearchError);
-        
-        // More detailed error logging
-        if (numberSearchError instanceof Error) {
-          console.error('Error name:', numberSearchError.name);
-          console.error('Error message:', numberSearchError.message);
-          console.error('Error stack:', numberSearchError.stack);
-        }
-        
-        return res.status(500).json({
-          error: 'Failed to find available phone numbers',
-          details: numberSearchError instanceof Error ? numberSearchError.message : 'Unknown error',
-          errorType: numberSearchError instanceof Error ? numberSearchError.name : 'Unknown'
-        });
-      }
-    }
-
-    if (!phoneNumberToPurchase) {
-      return res.status(404).json({
+      // If no number found through direct API methods, return an error
+      return res.status(404).json({ 
         error: 'No available phone numbers found',
-        message: 'Could not find any available phone numbers after multiple attempts'
+        message: `We couldn't find any available phone numbers matching your criteria. Please try searching for a number again with different location information.`
       });
     }
 

@@ -17,6 +17,118 @@ const client = accountSid && authToken
   ? twilio(accountSid, authToken)
   : null;
 
+// Area code lookup table for major cities
+const AREA_CODE_TABLE: Record<string, number[]> = {
+  'CA-ON-TORONTO':    [416, 647, 437],
+  'CA-BC-VANCOUVER':  [604, 778, 236],
+  'CA-AB-CALGARY':    [403, 587, 825, 368],
+  'CA-AB-EDMONTON':   [780, 587, 825],
+  'CA-QC-MONTREAL':   [514, 438, 263],
+  'CA-ON-OTTAWA':     [613, 343],
+  'US-CA-LOS ANGELES':[213, 323, 424],
+  'US-NY-NEW YORK':   [212, 646, 332, 917, 929],
+  'US-IL-CHICAGO':    [312, 773, 872],
+  'US-TX-DALLAS':     [214, 469, 972],
+  'US-FL-MIAMI':      [305, 786],
+  'US-GA-ATLANTA':    [404, 470, 678],
+};
+
+// Helper function to create a lookup key for the area code table
+const createAreaCodeKey = (country?: string, region?: string, city?: string) => {
+  return [country, region, city?.toUpperCase()].filter(Boolean).join('-');
+};
+
+// Get potential area codes for a location
+const getAreaCodesForLocation = (country?: string, region?: string, city?: string): number[] | undefined => {
+  const key = createAreaCodeKey(country, region, city);
+  return AREA_CODE_TABLE[key];
+};
+
+// Geocode an address to extract location components
+const geocodeAddress = async (address: string): Promise<{
+  country: string;
+  region?: string;
+  city?: string;
+  postalCode?: string;
+  lat?: number;
+  lng?: number;
+  areaCodes?: number[];
+  formattedAddress?: string;
+}> => {
+  try {
+    // Get Google Maps API key
+    const googleMapsApiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
+    if (!googleMapsApiKey) {
+      throw new Error('Google Maps API key not configured');
+    }
+
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(address)}&key=${googleMapsApiKey}`;
+    
+    const response = await axios.get(url);
+    const data = response.data;
+    
+    if (!data.results || data.results.length === 0) {
+      throw new Error('Address not found');
+    }
+    
+    // Get the first result
+    const result = data.results[0];
+    const components = result.address_components;
+    
+    // Extract location information
+    const locationInfo: {
+      country: string;
+      region?: string;
+      city?: string;
+      postalCode?: string;
+      lat?: number;
+      lng?: number;
+      areaCodes?: number[];
+      formattedAddress?: string;
+    } = {
+      country: '',
+      formattedAddress: result.formatted_address
+    };
+    
+    // Process address components
+    components.forEach((component: any) => {
+      if (component.types.includes('country')) {
+        locationInfo.country = component.short_name;
+      }
+      if (component.types.includes('administrative_area_level_1')) {
+        locationInfo.region = component.short_name;
+      }
+      if (component.types.includes('locality')) {
+        locationInfo.city = component.long_name;
+      }
+      if (component.types.includes('postal_code')) {
+        locationInfo.postalCode = component.short_name;
+      }
+    });
+    
+    // Get coordinates
+    if (result.geometry && result.geometry.location) {
+      locationInfo.lat = result.geometry.location.lat;
+      locationInfo.lng = result.geometry.location.lng;
+    }
+    
+    // Look up area codes if we have country, region, and city
+    if (locationInfo.country && locationInfo.region && locationInfo.city) {
+      locationInfo.areaCodes = getAreaCodesForLocation(
+        locationInfo.country, 
+        locationInfo.region, 
+        locationInfo.city
+      );
+    }
+    
+    console.log('Geocoded address result:', locationInfo);
+    return locationInfo;
+  } catch (error) {
+    console.error('Error geocoding address:', error);
+    throw error;
+  }
+};
+
 // Set up HTTP debugging
 // Create custom HTTP agents for different SSL validation settings
 const secureHttpsAgent = new https.Agent({ 
@@ -360,11 +472,13 @@ export default async function handler(
   }
 
   try {
+    // Extract query parameters
     const {
       areaCode,
       city,
       region,
       postalCode,
+      address,
       countryCode = 'US',
       countryIsoCode = '',
       excludeTollFree = 'true'
@@ -373,13 +487,65 @@ export default async function handler(
       city?: string;
       region?: string;
       postalCode?: string;
+      address?: string;
       countryCode?: string;
       countryIsoCode?: string;
       excludeTollFree?: string;
     };
 
+    // Store original location info before any geocoding changes
+    let originalLocation = {
+      city,
+      region,
+      postalCode,
+      countryCode,
+      countryIsoCode
+    };
+
+    // Set up location parameters
+    let searchParams = {
+      areaCode,
+      city,
+      region,
+      postalCode,
+      countryCode,
+      countryIsoCode
+    };
+
+    // Use address geocoding if provided
+    if (address) {
+      console.log(`Address provided: "${address}". Using geocoding to extract location details.`);
+      
+      try {
+        // Geocode the address to get detailed location information
+        const geocodedLocation = await geocodeAddress(address);
+        console.log('Geocoded address successfully:', geocodedLocation);
+        
+        // Update search parameters with geocoded info
+        searchParams = {
+          ...searchParams,
+          city: geocodedLocation.city || city,
+          region: geocodedLocation.region || region,
+          postalCode: geocodedLocation.postalCode || postalCode,
+          countryCode: geocodedLocation.country || countryCode
+        };
+        
+        // If we have area codes from our lookup table and no areaCode was specified
+        if (!areaCode && geocodedLocation.areaCodes && geocodedLocation.areaCodes.length > 0) {
+          searchParams.areaCode = geocodedLocation.areaCodes[0].toString();
+          console.log(`Using area code ${searchParams.areaCode} from location lookup table`);
+        }
+
+        console.log('Updated search parameters from geocoding:', searchParams);
+      } catch (geocodeError) {
+        console.error('Error during geocoding:', geocodeError);
+        // Continue with original parameters if geocoding fails
+        console.log('Continuing with original parameters due to geocoding failure');
+      }
+    }
+
     // Validate country code
-    if (!countryCode && !countryIsoCode) {
+    if (!searchParams.countryCode && !searchParams.countryIsoCode) {
       return res.status(400).json({ error: 'Country code is required' });
     }
 
@@ -387,439 +553,315 @@ export default async function handler(
     let isoCountryCode;
     
     // If explicit ISO code provided, use it
-    if (countryIsoCode && isIsoCountryCode(countryIsoCode)) {
-      isoCountryCode = countryIsoCode.toUpperCase();
+    if (searchParams.countryIsoCode && isIsoCountryCode(searchParams.countryIsoCode)) {
+      isoCountryCode = searchParams.countryIsoCode.toUpperCase();
+      console.log(`Using explicitly provided ISO country code: ${isoCountryCode}`);
     } 
     // Special handling for North America (US/Canada)
-    else if (countryCode === '1') {
+    else if (searchParams.countryCode === '1') {
+      console.log('Determining North American country (US/Canada) based on location...');
       // Check if we have region information that suggests Canada
-      if (region && ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 
+      if (searchParams.region && ['Alberta', 'British Columbia', 'Manitoba', 'New Brunswick', 
                     'Newfoundland and Labrador', 'Nova Scotia', 'Ontario', 
-                    'Prince Edward Island', 'Quebec', 'Saskatchewan'].includes(region)) {
+                    'Prince Edward Island', 'Quebec', 'Saskatchewan',
+                    'Northwest Territories', 'Nunavut', 'Yukon'].includes(searchParams.region)) {
         isoCountryCode = 'CA';
+        console.log(`Setting country to CA based on Canadian region: ${searchParams.region}`);
       } 
       // Check for Canadian postal code format (A1A 1A1)
-      else if (postalCode && /^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$/.test(postalCode)) {
+      else if (searchParams.postalCode && /^[A-Za-z]\d[A-Za-z][ -]?\d[A-Za-z]\d$/.test(searchParams.postalCode)) {
         isoCountryCode = 'CA';
+        console.log(`Setting country to CA based on Canadian postal code format: ${searchParams.postalCode}`);
       }
       // Default to US
       else {
         isoCountryCode = 'US';
+        console.log('No Canadian indicators found, defaulting to US');
       }
     }
     // Otherwise look up in map or default to the code itself
     else {
-      isoCountryCode = countryCodeMap[countryCode] || countryCode;
+      isoCountryCode = countryCodeMap[searchParams.countryCode] || searchParams.countryCode;
+      console.log(`Mapped dial code ${searchParams.countryCode} to ISO code ${isoCountryCode}`);
     }
     
-    console.log(`Looking for numbers in country: ${isoCountryCode} (input code: ${countryCode}, iso code: ${countryIsoCode})`);
-
-    // Build search params for local numbers only with proper Twilio parameter format
-    const searchParams = {
-      limit: 100, // Increase limit for better chances of finding local numbers
-      smsEnabled: true,
-      voiceEnabled: true,
-      mmsEnabled: true
-    } as any; // Type assertion since we know these are valid Twilio params
-
-    // Add location-based search parameters with proper Twilio naming convention
-    if (areaCode) {
-      searchParams.areaCode = parseInt(areaCode, 10);
-      console.log(`Using area code: ${areaCode} for search`);
+    console.log(`Looking for numbers in country: ${isoCountryCode} (input code: ${searchParams.countryCode}, iso code: ${searchParams.countryIsoCode})`);
+    
+    // Direct API call with proper parameter casing and naming
+    console.log('Making direct API call with proper Twilio parameter naming');
+    
+    // Build the base URL
+    const twilioBaseUrl = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/AvailablePhoneNumbers/${isoCountryCode}/Local.json`;
+    
+    // Create query params with exact Twilio parameter names (case-sensitive)
+    const queryParams = new URLSearchParams();
+    
+    // Add parameters exactly as specified in Twilio API docs
+    if (searchParams.areaCode) {
+      queryParams.append('AreaCode', searchParams.areaCode);
+      console.log(`Adding AreaCode parameter: ${searchParams.areaCode}`);
     }
-    if (city) {
-      searchParams.inLocality = city;
-      console.log(`Using city/locality: ${city} for search`);
+    
+    if (searchParams.city) {
+      queryParams.append('InLocality', searchParams.city);
+      console.log(`Adding InLocality parameter: ${searchParams.city}`);
     }
-    if (region) {
-      searchParams.inRegion = region;
-      console.log(`Using region: ${region} for search`);
+    
+    if (searchParams.region) {
+      queryParams.append('InRegion', searchParams.region);
+      console.log(`Adding InRegion parameter: ${searchParams.region}`);
     }
-    if (postalCode) {
-      // For Canadian postal codes, format them correctly (remove spaces)
-      const formattedPostalCode = postalCode.replace(/\s+/g, '');
-      searchParams.inPostalCode = formattedPostalCode;
-      console.log(`Using postal code: ${formattedPostalCode} for search`);
+    
+    if (searchParams.postalCode) {
+      queryParams.append('InPostalCode', searchParams.postalCode);
+      console.log(`Adding InPostalCode parameter: ${searchParams.postalCode}`);
     }
-
-    // Special handling for Canadian numbers
-    if (isoCountryCode === 'CA') {
-      console.log('Canadian number search - using Canada-specific logic');
+    
+    // Add capabilities filters
+    queryParams.append('SmsEnabled', 'true');
+    queryParams.append('VoiceEnabled', 'true');
+    queryParams.append('MmsEnabled', 'true');
+    
+    // Set a higher page size to get more results
+    queryParams.append('PageSize', '100');
+    
+    // Add URL for direct API call
+    const fullUrl = `${twilioBaseUrl}?${queryParams.toString()}`;
+    console.log('Making API call to URL:', fullUrl);
+    console.log('Using auth credentials:', !!accountSid, !!authToken);
+    
+    // Make the direct API call
+    const requestStart = Date.now();
+    console.log('Starting API request at:', new Date().toISOString());
+    
+    try {
+      const response = await axios.get(fullUrl, {
+        auth: {
+          username: accountSid || '',
+          password: authToken || ''
+        },
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'PhoneSmsAiApp/1.0',
+          'X-Debug-Request-ID': `debug-${Date.now()}`
+        },
+        timeout: 15000,
+        validateStatus: () => true,
+        httpsAgent
+      });
       
-      // If we have a region, search by region
-      if (region) {
-        console.log(`Focusing search on Canadian region: ${region}`);
-        searchParams.inRegion = region;
-      }
+      const requestEnd = Date.now();
+      console.log(`API request completed in ${requestEnd - requestStart}ms`);
+      console.log(`Direct API call status: ${response.status}`);
+      console.log('Response status text:', response.statusText);
       
-      // If city is specified, include it to narrow down the search
-      if (city) {
-        console.log(`Including city in search: ${city}`);
-        searchParams.inLocality = city;
-      }
-    }
-
-    // Exclude toll-free numbers if specified
-    if (excludeTollFree === 'true') {
-      searchParams.excludeAllAddressRequired = true;
-      searchParams.excludeLocalAddressRequired = true;
-      searchParams.excludeForeignAddressRequired = true;
-      // Additional check to filter out toll-free area codes
-      const tollFreeAreaCodes = ['800', '888', '877', '866', '855', '844', '833'];
-      if (areaCode && tollFreeAreaCodes.includes(areaCode)) {
-        return res.status(400).json({ 
-          error: 'Toll-free numbers are not supported' 
-        });
-      }
-    }
-
-    // Log the search parameters
-    console.log('Searching with params:', { ...searchParams, country: isoCountryCode });
-
-    // Try with a different endpoint if using the normal one fails
-    const useAlternativeMethod = true;
-
-    if (useAlternativeMethod) {
-      console.log('Using alternative method to fetch phone numbers');
-      try {
-        // For Canadian searches, focus on region-based search
-        if (isoCountryCode === 'CA') {
-          console.log('Performing Canadian region-based search');
-        }
-
-        // Build direct API URL to Twilio's REST API
-        const twilioBaseUrl = `https://api.twilio.com/2010-04-01/Accounts/${accountSid}/AvailablePhoneNumbers/${isoCountryCode}/Local.json`;
-        
-        // Convert searchParams to URL query params - ensure proper Twilio parameter format
-        const queryParams = new URLSearchParams();
-        // Twilio uses proper parameter case: AreaCode, InRegion, InPostalCode, etc.
-        if (searchParams.areaCode) {
-          queryParams.append('AreaCode', searchParams.areaCode.toString());
-        }
-        if (searchParams.inLocality) {
-          queryParams.append('InLocality', searchParams.inLocality);
-          console.log(`Adding InLocality parameter: ${searchParams.inLocality}`);
-        }
-        if (searchParams.inRegion) {
-          queryParams.append('InRegion', searchParams.inRegion);
-          console.log(`Adding InRegion parameter: ${searchParams.inRegion}`);
-        }
-        if (searchParams.inPostalCode) {
-          // For Canadian postal codes, format them correctly (remove spaces)
-          const formattedPostalCode = searchParams.inPostalCode.replace(/\s+/g, '');
-          queryParams.append('InPostalCode', formattedPostalCode);
-          console.log(`Adding InPostalCode parameter: ${formattedPostalCode}`);
-        }
-        // Ensure we're properly filtering for SMS and Voice capabilities
-        queryParams.append('SmsEnabled', 'true');
-        queryParams.append('VoiceEnabled', 'true');
-        queryParams.append('MmsEnabled', 'true');
-        // Set a higher limit to ensure we get enough numbers to filter from
-        queryParams.append('PageSize', '100');
-        
-        // Log the complete URL we're calling
-        const fullUrl = `${twilioBaseUrl}?${queryParams.toString()}`;
-        console.log('Making API call to complete URL:', fullUrl);
-        console.log('Using auth credentials:', !!accountSid, !!authToken);
-        
-        // Add network trace
-        console.log('Network trace before API call:');
-        try {
-          const { exec } = require('child_process');
-          exec('traceroute -n -w 1 -q 1 api.twilio.com', (error: Error | null, stdout: string, stderr: string) => {
-            if (error) {
-              console.log('Traceroute failed:', error);
-              return;
-            }
-            console.log('Traceroute results:', stdout || stderr);
-          });
-        } catch (traceError) {
-          console.log('Failed to run traceroute:', traceError);
-        }
-        
-        // Make direct HTTP request to Twilio API with additional debugging
-        const requestStart = Date.now();
-        console.log('Starting API request at:', new Date().toISOString());
-        
-        const response = await axios.get(fullUrl, {
-          auth: {
-            username: accountSid || '',
-            password: authToken || ''
-          },
-          headers: {
-            'Content-Type': 'application/json',
-            'User-Agent': 'PhoneSmsAiApp/1.0',
-            'X-Debug-Request-ID': `debug-${Date.now()}`
-          },
-          timeout: 15000, // Increase timeout for better debugging
-          validateStatus: () => true, // Accept any status code for debugging
-          httpsAgent // Use our custom agent
-        });
-        
-        const requestEnd = Date.now();
-        console.log(`API request completed in ${requestEnd - requestStart}ms`);
-        console.log(`Direct API call status: ${response.status}`);
-        console.log('Response status text:', response.statusText);
-        console.log('Response headers:', JSON.stringify(response.headers));
+      if (response.status === 200) {
+        console.log('Response data preview:', JSON.stringify(response.data).substring(0, 200));
         
         if (response.data && response.data.available_phone_numbers) {
-          // Map the response to our format
-          const numbers: PhoneNumberData[] = response.data.available_phone_numbers.map((number: TwilioPhoneNumber) => {
-            // For Canadian provinces, add the abbreviation if available
-            let regionDisplay = number.region;
-            if (isoCountryCode === 'CA' && number.region) {
-              const provinceAbbr = getProvinceAbbreviation(normalizeRegionName(number.region));
-              if (provinceAbbr) {
-                regionDisplay = `${number.region} (${provinceAbbr})`;
-              }
+          const availableNumbers = response.data.available_phone_numbers;
+          console.log(`Found ${availableNumbers.length} numbers via Twilio API`);
+          
+          if (availableNumbers.length === 0 && city) {
+            // Try with just the region if city+region didn't work
+            console.log('No numbers found with city and region, trying with just region');
+            
+            // Build a region-only query
+            const regionQueryParams = new URLSearchParams();
+            if (region) {
+              regionQueryParams.append('InRegion', region);
+              console.log(`Adding InRegion parameter: ${region}`);
             }
             
-            return {
-              phoneNumber: number.phone_number,
-              friendlyName: number.friendly_name,
-              locality: number.locality,
-              region: regionDisplay,
-              postalCode: number.postal_code,
-              capabilities: number.capabilities
-            };
-          });
-          
-          console.log(`Found ${numbers.length} numbers via direct API call`);
-          
-          // Sort the phone numbers to prioritize the requested region and city
-          if (numbers.length > 0) {
-            // First, categorize numbers by location relevance
-            const exactMatches: PhoneNumberData[] = [];
-            const postalMatches: PhoneNumberData[] = [];
-            const cityMatches: PhoneNumberData[] = [];
-            const regionMatches: PhoneNumberData[] = [];
-            const otherNumbers: PhoneNumberData[] = [];
+            // Add capabilities filters
+            regionQueryParams.append('SmsEnabled', 'true');
+            regionQueryParams.append('VoiceEnabled', 'true');
+            regionQueryParams.append('MmsEnabled', 'true');
+            regionQueryParams.append('PageSize', '100');
             
-            // Process each number
-            numbers.forEach(number => {
-              // Check if this number matches postal code
-              if (postalCode && postalCodeMatches(number.postalCode, postalCode)) {
-                // If it also matches city and region, it's an exact match
-                if (
-                  city && 
-                  region && 
-                  isCityMatch(number.locality, city) &&
-                  isRegionMatch(number.region, region)
-                ) {
-                  exactMatches.push(number);
-                } else {
-                  postalMatches.push(number);
-                }
-              }
-              // Check if this number matches both city and region (exact match)
-              else if (
-                city && 
-                region && 
-                isCityMatch(number.locality, city) &&
-                isRegionMatch(number.region, region)
-              ) {
-                exactMatches.push(number);
-              }
-              // Check if just the city matches
-              else if (
-                city && 
-                isCityMatch(number.locality, city)
-              ) {
-                cityMatches.push(number);
-              } 
-              // Check if just the region matches (region match)
-              else if (
-                region && 
-                isRegionMatch(number.region, region)
-              ) {
-                regionMatches.push(number);
-              } 
-              // Everything else goes to the other numbers category
-              else {
-                otherNumbers.push(number);
-              }
+            const regionUrl = `${twilioBaseUrl}?${regionQueryParams.toString()}`;
+            console.log('Making region-only API call to URL:', regionUrl);
+            
+            const regionResponse = await axios.get(regionUrl, {
+              auth: {
+                username: accountSid || '',
+                password: authToken || ''
+              },
+              headers: {
+                'Content-Type': 'application/json',
+                'User-Agent': 'PhoneSmsAiApp/1.0'
+              },
+              timeout: 15000,
+              validateStatus: () => true,
+              httpsAgent
             });
             
-            // Log the filtering results
-            console.log(`Location-based filtering results: 
-              Exact matches (city + region): ${exactMatches.length}
-              Postal code matches: ${postalMatches.length}
-              City matches: ${cityMatches.length}
-              Region matches: ${regionMatches.length}
-              Other numbers: ${otherNumbers.length}`);
-            
-            // Combine the arrays with priority order
-            const sortedNumbers = [...exactMatches, ...postalMatches, ...cityMatches, ...regionMatches, ...otherNumbers];
-            
+            if (regionResponse.status === 200 && 
+                regionResponse.data && 
+                regionResponse.data.available_phone_numbers && 
+                regionResponse.data.available_phone_numbers.length > 0) {
+              
+              const regionNumbers = regionResponse.data.available_phone_numbers;
+              console.log(`Found ${regionNumbers.length} numbers with region-only search`);
+              
+              // Map the numbers to our format
+              const numbers = regionNumbers.map((number: TwilioPhoneNumber) => {
+                let regionDisplay = number.region;
+                if (isoCountryCode === 'CA' && number.region) {
+                  const provinceAbbr = getProvinceAbbreviation(normalizeRegionName(number.region));
+                  if (provinceAbbr) {
+                    regionDisplay = `${number.region} (${provinceAbbr})`;
+                  }
+                }
+                
+                return {
+                  phoneNumber: number.phone_number,
+                  friendlyName: number.friendly_name,
+                  locality: number.locality,
+                  region: regionDisplay,
+                  postalCode: number.postal_code,
+                  capabilities: number.capabilities
+                };
+              });
+              
+              // Sort and categorize numbers
+              const exactMatches: PhoneNumberData[] = [];
+              const regionMatches: PhoneNumberData[] = [];
+              const otherNumbers: PhoneNumberData[] = [];
+              
+              numbers.forEach((number: PhoneNumberData) => {
+                if (region && number.region && 
+                    isRegionMatch(number.region, region)) {
+                  regionMatches.push(number);
+                } else {
+                  otherNumbers.push(number);
+                }
+              });
+              
+              console.log(`Categorized numbers - Region matches: ${regionMatches.length}, Others: ${otherNumbers.length}`);
+              
+              const sortedNumbers = [...regionMatches, ...otherNumbers];
+              
       return res.status(200).json({ 
         success: true, 
-              availableNumbers: sortedNumbers,
-              filterStats: {
-                exactMatches: exactMatches.length,
-                postalMatches: postalMatches.length,
-                cityMatches: cityMatches.length,
-                regionMatches: regionMatches.length,
-                otherNumbers: otherNumbers.length,
-                requestedCity: city,
-                requestedRegion: region,
-                requestedPostal: postalCode
-              }
+                availableNumbers: sortedNumbers,
+                filterStats: {
+                  exactMatches: 0,
+                  regionMatches: regionMatches.length,
+                  otherNumbers: otherNumbers.length,
+                  requestedCity: city,
+                  requestedRegion: region
+                }
+              });
+            }
+            
+            // If no results from either search, return empty with helpful message
+            return res.status(200).json({
+              success: true,
+              availableNumbers: [],
+              message: 'No phone numbers available for this location at the moment.',
+              suggestion: `Try again later as phone number inventory changes frequently. You might try searching with a different area in ${region}.`
             });
+          } else if (availableNumbers.length > 0) {
+            // Map the response to our format
+            const numbers: PhoneNumberData[] = availableNumbers.map((number: TwilioPhoneNumber) => {
+              // For Canadian provinces, add the abbreviation if available
+              let regionDisplay = number.region;
+              if (isoCountryCode === 'CA' && number.region) {
+                const provinceAbbr = getProvinceAbbreviation(normalizeRegionName(number.region));
+                if (provinceAbbr) {
+                  regionDisplay = `${number.region} (${provinceAbbr})`;
+                }
+              }
+              
+              return {
+                phoneNumber: number.phone_number,
+                friendlyName: number.friendly_name,
+                locality: number.locality,
+                region: regionDisplay,
+                postalCode: number.postal_code,
+                capabilities: number.capabilities
+              };
+            });
+            
+            console.log(`Mapped ${numbers.length} total numbers`);
+            
+            // Sort the phone numbers to prioritize the requested region and city
+            if (numbers.length > 0) {
+              // First, categorize numbers by location relevance
+              const exactMatches: PhoneNumberData[] = [];
+              const cityMatches: PhoneNumberData[] = [];
+              const regionMatches: PhoneNumberData[] = [];
+              const otherNumbers: PhoneNumberData[] = [];
+              
+              // Process each number
+              numbers.forEach((number: PhoneNumberData) => {
+                // Check for exact match (city and region)
+                if (city && region && 
+                    number.locality && number.region &&
+                    isCityMatch(number.locality, city) &&
+                    isRegionMatch(number.region, region)) {
+                  exactMatches.push(number);
+                }
+                // Check for city match
+                else if (city && number.locality && 
+                    isCityMatch(number.locality, city)) {
+                  cityMatches.push(number);
+                }
+                // Check for region match
+                else if (region && number.region && 
+                    isRegionMatch(number.region, region)) {
+                  regionMatches.push(number);
+                }
+                // Everything else
+                else {
+                  otherNumbers.push(number);
+                }
+              });
+              
+              // Log the filtering results
+              console.log(`Location-based filtering results: 
+                Exact matches (city + region): ${exactMatches.length}
+                City matches: ${cityMatches.length}
+                Region matches: ${regionMatches.length}
+                Other numbers: ${otherNumbers.length}`);
+              
+              // Combine the arrays with priority order
+              const sortedNumbers = [...exactMatches, ...cityMatches, ...regionMatches, ...otherNumbers];
+              
+              return res.status(200).json({ 
+                success: true, 
+                availableNumbers: sortedNumbers,
+                filterStats: {
+                  exactMatches: exactMatches.length,
+                  cityMatches: cityMatches.length,
+                  regionMatches: regionMatches.length,
+                  otherNumbers: otherNumbers.length,
+                  requestedCity: city,
+                  requestedRegion: region
+                }
+              });
+            }
           }
         }
-      } catch (directApiError) {
-        console.error('Direct API call failed:', directApiError);
-        // Continue to standard method if direct API fails
-      }
-    }
-
-    // Search for available phone numbers using standard Twilio SDK
-    console.log('Attempting to use Twilio SDK...');
-
-    // Create SDK-specific params object with correct parameter names
-    const sdkParams: any = {
-      limit: 100, // Increase limit to get more numbers
-      smsEnabled: true,
-      voiceEnabled: true,
-      mmsEnabled: true
-    };
-
-    // Add location parameters with the correct parameter format for SDK
-    if (areaCode) {
-      sdkParams.areaCode = parseInt(areaCode, 10);
-      console.log(`SDK using areaCode: ${areaCode}`);
-    }
-    if (city) {
-      sdkParams.inLocalityOrRegion = city; 
-      console.log(`SDK using inLocalityOrRegion: ${city}`);
-    }
-    if (region) {
-      sdkParams.inRegion = region;
-      console.log(`SDK using inRegion: ${region}`);
-    }
-    if (postalCode) {
-      // For Canadian postal codes, format them correctly (remove spaces)
-      const formattedPostalCode = postalCode.replace(/\s+/g, '');
-      sdkParams.inPostalCode = formattedPostalCode;
-      console.log(`SDK using inPostalCode: ${formattedPostalCode}`);
-    }
-
-    const availableNumbers = await client.availablePhoneNumbers(isoCountryCode)
-      .local
-      .list(sdkParams);
-
-    console.log(`Found ${availableNumbers.length} available numbers via SDK`);
-
-    // Format the response
-    const numbers: PhoneNumberData[] = availableNumbers.map(number => {
-      // For Canadian provinces, add the abbreviation if available
-      let regionDisplay = number.region;
-      if (isoCountryCode === 'CA' && number.region) {
-        const provinceAbbr = getProvinceAbbreviation(normalizeRegionName(number.region));
-        if (provinceAbbr) {
-          regionDisplay = `${number.region} (${provinceAbbr})`;
-        }
       }
       
-      return {
-        phoneNumber: number.phoneNumber,
-        friendlyName: number.friendlyName,
-        locality: number.locality,
-        region: regionDisplay,
-        postalCode: number.postalCode,
-        capabilities: number.capabilities
-      };
-    });
-
-    // Sort the phone numbers to prioritize the requested region and city
-    if (numbers.length > 0) {
-      // First, categorize numbers by location relevance
-      const exactMatches: PhoneNumberData[] = [];
-      const postalMatches: PhoneNumberData[] = [];
-      const cityMatches: PhoneNumberData[] = [];
-      const regionMatches: PhoneNumberData[] = [];
-      const otherNumbers: PhoneNumberData[] = [];
-      
-      // Process each number
-      numbers.forEach(number => {
-        // Check if this number matches postal code
-        if (postalCode && postalCodeMatches(number.postalCode, postalCode)) {
-          // If it also matches city and region, it's an exact match
-          if (
-            city && 
-            region && 
-            isCityMatch(number.locality, city) &&
-            isRegionMatch(number.region, region)
-          ) {
-            exactMatches.push(number);
-          } else {
-            postalMatches.push(number);
-          }
-        }
-        // Check if this number matches both city and region (exact match)
-        else if (
-          city && 
-          region && 
-          isCityMatch(number.locality, city) &&
-          isRegionMatch(number.region, region)
-        ) {
-          exactMatches.push(number);
-        }
-        // Check if just the city matches
-        else if (
-          city && 
-          isCityMatch(number.locality, city)
-        ) {
-          cityMatches.push(number);
-        } 
-        // Check if just the region matches (region match)
-        else if (
-          region && 
-          isRegionMatch(number.region, region)
-        ) {
-          regionMatches.push(number);
-        } 
-        // Everything else goes to the other numbers category
-        else {
-          otherNumbers.push(number);
-        }
-      });
-      
-      // Log the filtering results
-      console.log(`Location-based filtering results: 
-        Exact matches (city + region): ${exactMatches.length}
-        Postal code matches: ${postalMatches.length}
-        City matches: ${cityMatches.length}
-        Region matches: ${regionMatches.length}
-        Other numbers: ${otherNumbers.length}`);
-      
-      // Combine the arrays with priority order
-      const sortedNumbers = [...exactMatches, ...postalMatches, ...cityMatches, ...regionMatches, ...otherNumbers];
-      
+      // If we reach here, we've tried all direct API methods and found no numbers
       return res.status(200).json({
         success: true,
-        availableNumbers: sortedNumbers,
-        filterStats: {
-          exactMatches: exactMatches.length,
-          postalMatches: postalMatches.length,
-          cityMatches: cityMatches.length,
-          regionMatches: regionMatches.length,
-          otherNumbers: otherNumbers.length,
-          requestedCity: city,
-          requestedRegion: region,
-          requestedPostal: postalCode
-        }
+        availableNumbers: [],
+        message: 'No phone numbers available for this location at the moment.',
+        suggestion: `Try again later as phone number inventory changes frequently.${city ? ` You might try searching for just ${region} without specifying a city.` : ''}`
+      });
+    } catch (apiError) {
+      console.error('Direct API call failed:', apiError);
+      
+      return res.status(500).json({
+        success: false,
+        error: apiError instanceof Error ? apiError.message : 'Failed to fetch available numbers',
+        message: 'Error connecting to phone number service. Please try again later.'
       });
     }
-
-    // If we get here, we have no numbers to return
-    return res.status(200).json({
-      success: true,
-      availableNumbers: [],
-      message: 'Refreshing phone number inventory. Please try again in a moment.',
-      suggestion: `Available phone numbers change frequently. ${city ? `Try broadening your search beyond ${city}.` : region ? `Try a different location in ${region}.` : 'Try a different location.'}`
-    });
-
   } catch (error) {
     console.error('=== ERROR ENCOUNTERED ===');
     console.error('Timestamp:', new Date().toISOString());
@@ -837,28 +879,13 @@ export default async function handler(
       console.error('Error message:', error.message);
       console.error('Error stack:', error.stack);
       
-      // Check for network-related errors
+      // Return a user-friendly message for network issues
       if (error.message.includes('Network') || 
           error.message.includes('ENOTFOUND') ||
           error.message.includes('ETIMEDOUT') ||
           error.message.includes('ECONNREFUSED')) {
         console.error('NETWORK ERROR DETECTED: This appears to be a connectivity issue.');
         
-        // Add environment info
-        console.error('Environment info:');
-        console.error('  - NODE_ENV:', process.env.NODE_ENV);
-        console.error('  - VERCEL_ENV:', process.env.VERCEL_ENV);
-        console.error('  - VERCEL_REGION:', process.env.VERCEL_REGION);
-        
-        // Log DNS info
-        try {
-          const { networkInterfaces } = require('os');
-          console.error('Network interfaces:', JSON.stringify(networkInterfaces()));
-        } catch (netError) {
-          console.error('Could not log network interfaces:', netError);
-        }
-        
-        // Return a user-friendly message for network issues
         return res.status(503).json({
           error: 'Network connectivity issue',
           message: 'We are having trouble connecting to our phone provider. Please try again in a few minutes.',
@@ -866,33 +893,11 @@ export default async function handler(
         });
       }
       
-      // Check for Axios-specific errors
-      if (axios.isAxiosError(error)) {
-        console.error('Axios error detected:');
-        console.error('  - Request URL:', error.config?.url);
-        console.error('  - Request method:', error.config?.method);
-        console.error('  - Response status:', error.response?.status);
-        console.error('  - Response data:', error.response?.data);
-        
-        // Log request and response details
-        if (error.request) {
-          console.error('  - Request details:', {
-            host: error.request._currentUrl,
-            path: error.request.path,
-            method: error.request.method,
-          });
-        }
-      }
-      
       // Check for Twilio-specific errors
       if (error.name === 'TwilioError' || 
           error.name === 'RestException' ||
           (typeof error === 'object' && error !== null && 'code' in error && 'moreInfo' in error)) {
         console.error('Twilio API error detected:');
-        console.error('  - Error code:', (error as any).code);
-        console.error('  - More info:', (error as any).moreInfo);
-        console.error('  - Status:', (error as any).status);
-        console.error('  - Details:', (error as any).details);
         
         // Handle specific Twilio error codes with user-friendly messages
         const twilioCode = (error as any).code;
@@ -908,8 +913,8 @@ export default async function handler(
           const queryRegion = req.query.region as string | undefined;
           
           // Instead of error, return success with empty array and suggestion
-          return res.status(200).json({
-            success: true,
+    return res.status(200).json({
+      success: true,
             availableNumbers: [],
             message: 'Refreshing phone number inventory. Please try again in a moment.',
             suggestion: `Available phone numbers change frequently. ${queryCity ? `Try broadening your search beyond ${queryCity}.` : queryRegion ? `Try a different location in ${queryRegion}.` : 'Try a different location.'}`,
@@ -923,9 +928,7 @@ export default async function handler(
       error: error instanceof Error ? error.message : 'Failed to fetch available numbers',
       errorType: error instanceof Error ? error.name : 'Unknown',
       details: error instanceof Error ? error.stack : undefined,
-      // Add more diagnostic info
       timestamp: new Date().toISOString(),
-      env: process.env.NODE_ENV,
       requestId: req.headers['x-request-id'] || 'unknown'
     });
   }

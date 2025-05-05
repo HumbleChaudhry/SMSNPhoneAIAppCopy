@@ -241,19 +241,21 @@ export default function OnboardingFlow({
           countryIsoCode: formData.countryIsoCode,
           city: formData.city,
           region: formData.region,
-          postalCode: formData.postalCode
+          postalCode: formData.postalCode,
+          address: formData.address
         });
         
         setLoadingNumbers(true);
         setNumbersError(null);
         
         try {
-          // Get available numbers with all the location information
+          // Get available numbers using all the location information we have, especially the address
           const response = 
             await getAvailableTwilioNumbers(
               undefined, // Don't pass area code - let the server handle finding all numbers for the region
               formData.countryIsoCode || formData.countryCode, // Use ISO code if available
               { // location object with all available info
+                address: formData.address, // Include the full address for geocoding
                 city: formData.city,
                 region: formData.region,
                 postalCode: formData.postalCode
@@ -265,7 +267,8 @@ export default function OnboardingFlow({
             numbersCount: response.availableNumbers?.length, 
             error: response.error,
             message: response.message,
-            suggestion: response.suggestion
+            suggestion: response.suggestion,
+            place: response.place
           });
           
           if (response.success && response.availableNumbers && response.availableNumbers.length > 0) {
@@ -555,7 +558,8 @@ export default function OnboardingFlow({
       countryIsoCode: formData.countryIsoCode,
       city: formData.city,
       region: formData.region,
-      postalCode: formData.postalCode
+      postalCode: formData.postalCode,
+      address: formData.address
     });
     
     setLoadingNumbers(true);
@@ -568,6 +572,7 @@ export default function OnboardingFlow({
         undefined, // Don't pass area code - let the server handle finding numbers for the region
         formData.countryIsoCode || formData.countryCode,
         {
+          address: formData.address, // Include the full address for geocoding
           city: formData.city,
           region: formData.region,
           postalCode: formData.postalCode
