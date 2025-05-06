@@ -91,11 +91,6 @@ function InviteForm({ visible, onDismiss, onSubmit, loading }: InviteFormProps) 
     }
     
     onSubmit(email, name, role);
-    
-    // Reset form
-    emailInputRef.current?.clear();
-    nameInputRef.current?.clear();
-    setRole('member');
   };
 
   const handleDismiss = () => {
@@ -144,16 +139,18 @@ function InviteForm({ visible, onDismiss, onSubmit, loading }: InviteFormProps) 
             </Button>
           }
         >
-          {Object.entries(ROLES).map(([key, value]) => (
-            <Menu.Item
-              key={key}
-              onPress={() => {
-                setRole(key as RoleType);
-                setRoleMenuVisible(false);
-              }}
-              title={value.label}
-            />
-          ))}
+          {Object.entries(ROLES)
+            .filter(([key]) => key !== 'owner') // Exclude 'owner' from selectable options
+            .map(([key, value]) => (
+              <Menu.Item
+                key={key}
+                onPress={() => {
+                  setRole(key as RoleType);
+                  setRoleMenuVisible(false);
+                }}
+                title={value.label}
+              />
+            ))}
         </Menu>
         
         <View style={styles.modalActions}>

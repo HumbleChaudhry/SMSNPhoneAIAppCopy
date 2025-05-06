@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, ScrollView, Alert, Platform, Linking } from 'react-native';
+import { View, StyleSheet, ScrollView, Alert, Platform, Linking, ActivityIndicator } from 'react-native';
 import { Text, Button, Surface, IconButton, Portal, Modal, Menu, Divider, Avatar, Chip, useTheme } from 'react-native-paper';
 import { useRouter } from 'expo-router';
 import { supabase } from '../../lib/supabase';
@@ -47,6 +47,24 @@ export default function TeamMembersScreen() {
   const [selectedMember, setSelectedMember] = useState<TeamMember | null>(null);
   const [roleEditMenuVisible, setRoleEditMenuVisible] = useState(false);
   const [selectedNewRole, setSelectedNewRole] = useState<RoleType>('member');
+  const [loadingMessage, setLoadingMessage] = useState<string | null>(null);
+  const [resendCooldowns, setResendCooldowns] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setResendCooldowns(prev => {
+        const updated = {...prev};
+        Object.keys(updated).forEach(key => {
+          if (updated[key] > 0) {
+            updated[key] -= 1;
+          }
+        });
+        return updated;
+      });
+    }, 1000);
+    
+    return () => clearInterval(interval);
+  }, []);
 
   // Only fetch data when component mounts or company changes
   useEffect(() => {
@@ -167,11 +185,43 @@ export default function TeamMembersScreen() {
       return;
     }
     
+    // Check if email is already invited
+    const emailToInvite = email.trim().toLowerCase();
+    if (invitations.some(invite => invite.email.toLowerCase() === emailToInvite)) {
+      Alert.alert(
+        'Duplicate Invitation', 
+        'This email has already been invited. Would you like to resend the invitation?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { 
+            text: 'Resend', 
+            onPress: () => {
+              // Find the invitation and resend it
+              const existingInvite = invitations.find(
+                invite => invite.email.toLowerCase() === emailToInvite
+              );
+              if (existingInvite) {
+                resendInvitation(existingInvite.id);
+              }
+            } 
+          }
+        ]
+      );
+      return;
+    }
+    
+    // Also check if email is already a member
+    if (members.some(member => member.user_email?.toLowerCase() === emailToInvite)) {
+      Alert.alert('Error', 'This email already belongs to a team member');
+      return;
+    }
+    
     try {
+      // Show loading overlay
+      setLoadingMessage('Sending invitation...');
       setLoading(true);
       
       // Prepare invitation details
-      const emailToInvite = email.trim();
       const roleName = role;
       const message = name.trim() || null;
       
@@ -196,6 +246,7 @@ export default function TeamMembersScreen() {
         } else {
           Alert.alert('Error', 'Failed to create invitation. Please try again.');
         }
+        setLoadingMessage(null);
         return;
       }
       
@@ -214,8 +265,13 @@ export default function TeamMembersScreen() {
             email: emailToInvite,
             inviteLink: realInviteLink,
             companyName: company.name,
-            inviterEmail: user.email || 'noreply@clientcomm.app'
+            inviterEmail: user.email || 'noreply@clientcomm.app',
+            role: roleName // Pass the role to the email function
           });
+          
+          // Close modal first
+          setInviteModalVisible(false);
+          setLoadingMessage(null);
           
           // Show success alert with the invitation link
           Alert.alert(
@@ -233,6 +289,10 @@ export default function TeamMembersScreen() {
           );
         } catch (emailError) {
           console.error('Email sending error:', emailError);
+          
+          // Close modal first
+          setInviteModalVisible(false);
+          setLoadingMessage(null);
           
           // Invitation was created but email failed - still show success with manual link
           Alert.alert(
@@ -252,38 +312,41 @@ export default function TeamMembersScreen() {
       
         // Refresh invitations list
         fetchInvitations();
-        setInviteModalVisible(false);
       }
     } catch (error: any) {
       console.error('Error sending invitation:', error);
       Alert.alert('Error', 'Failed to send invitation. Please try again.');
     } finally {
       setLoading(false);
+      setLoadingMessage(null);
     }
-  }, [company, user]);
+  }, [company, user, invitations, members]);
 
   // Function to send invitation email using the Edge Function
   const sendInvitationEmail = async ({ 
     email, 
     inviteLink, 
     companyName, 
-    inviterEmail 
+    inviterEmail,
+    role = 'member'
   }: { 
     email: string; 
     inviteLink: string; 
     companyName: string; 
     inviterEmail: string;
+    role?: string;
   }) => {
     // Call the Supabase Edge Function directly
     try {
-      console.log('Sending invitation email via Edge Function:', { email, inviteLink });
+      console.log('Sending invitation email via Edge Function:', { email, inviteLink, role });
       
       const { data, error } = await supabase.functions.invoke('send-invite-email', {
         body: {
           email,
           invitation_link: inviteLink,
           company_name: companyName,
-          inviter_email: inviterEmail
+          inviter_email: inviterEmail,
+          role
         }
       });
       
@@ -312,28 +375,105 @@ export default function TeamMembersScreen() {
     }
   };
 
-  const cancelInvitation = useCallback(async (invitationId: string) => {
+  // Function to resend an invitation
+  const resendInvitation = useCallback(async (invitationId: string) => {
     try {
+      // Check cooldown first
+      if (resendCooldowns[invitationId] && resendCooldowns[invitationId] > 0) {
+        Alert.alert('Please wait', `You can resend this invitation in ${resendCooldowns[invitationId]} seconds.`);
+        return;
+      }
+      
+      setLoadingMessage('Resending invitation...');
       setLoading(true);
       
-      // Use the new secure RPC function instead of direct table access
+      // Get the invitation details first
+      const invitation = invitations.find(inv => inv.id === invitationId);
+      if (!invitation) {
+        throw new Error('Invitation not found');
+      }
+      
+      // Generate base URL
+      const baseUrl = Platform.OS === 'web' 
+        ? (typeof window !== 'undefined' && window.location ? window.location.origin : 'https://www.clientcomm.app')
+        : 'https://www.clientcomm.app';
+        
+      // Always get the token from the database to ensure we have the latest
       const { data, error } = await supabase
-        .rpc('cancel_company_invitation', {
-          p_invitation_id: invitationId
-        });
+        .from('company_invitations')
+        .select('token')
+        .eq('id', invitationId)
+        .single();
+        
+      if (error || !data) throw new Error('Could not retrieve invitation token');
+      const token = data.token;
       
-      if (error) throw error;
+      // Generate invitation link
+      const inviteLink = `${baseUrl}/invite/${invitationId}/${token}`;
       
-      // Refresh invitations list
-      fetchInvitations();
+      // Resend the email
+      await sendInvitationEmail({
+        email: invitation.email,
+        inviteLink,
+        companyName: company?.name || 'ClientComm',
+        inviterEmail: user?.email || 'noreply@clientcomm.app',
+        role: invitation.role
+      });
       
-      Alert.alert('Success', 'Invitation cancelled');
+      // Set cooldown
+      setResendCooldowns(prev => ({
+        ...prev,
+        [invitationId]: 60 // 60 second cooldown
+      }));
+      
+      Alert.alert('Success', 'Invitation email resent successfully');
     } catch (error) {
-      console.error('Error cancelling invitation:', error);
-      Alert.alert('Error', 'Failed to cancel invitation');
+      console.error('Error resending invitation:', error);
+      Alert.alert('Error', 'Failed to resend invitation. Please try again.');
     } finally {
       setLoading(false);
+      setLoadingMessage(null);
     }
+  }, [invitations, company, user, resendCooldowns]);
+
+  const cancelInvitation = useCallback(async (invitationId: string) => {
+    // Show confirmation dialog
+    Alert.alert(
+      'Cancel Invitation',
+      'Are you sure you want to cancel this invitation?',
+      [
+        { text: 'No', style: 'cancel' },
+        { 
+          text: 'Yes', 
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              setLoading(true);
+              setLoadingMessage('Cancelling invitation...');
+              
+              // Use the new secure RPC function instead of direct table access
+              const { data, error } = await supabase
+                .rpc('cancel_company_invitation', {
+                  p_invitation_id: invitationId
+                });
+              
+              if (error) throw error;
+              
+              // Refresh invitations list
+              fetchInvitations();
+              
+              Alert.alert('Success', 'Invitation cancelled');
+            } catch (error) {
+              console.error('Error cancelling invitation:', error);
+              Alert.alert('Error', 'Failed to cancel invitation');
+            } finally {
+              setLoading(false);
+              setLoadingMessage(null);
+            }
+          }
+        }
+      ]
+    );
   }, [company]);
 
   const updateMemberRole = useCallback(async () => {
@@ -547,6 +687,10 @@ export default function TeamMembersScreen() {
       }
     };
     
+    // Get cooldown status for this invitation
+    const cooldown = resendCooldowns[invitation.id] || 0;
+    const canResend = cooldown <= 0;
+    
     return (
       <Surface key={invitation.id} style={styles.inviteCard} elevation={1}>
         <View style={styles.inviteCardContent}>
@@ -570,22 +714,37 @@ export default function TeamMembersScreen() {
           
           <View style={styles.inviteActions}>
             <IconButton
+              icon="send"
+              size={20}
+              iconColor={canResend ? "#1976D2" : "#BDBDBD"}
+              disabled={!canResend}
+              onPress={() => resendInvitation(invitation.id)}
+              style={styles.compactButton}
+            />
+            {!canResend && (
+              <Text variant="bodySmall" style={styles.cooldownText}>
+                {cooldown}s
+              </Text>
+            )}
+            <IconButton
               icon="content-copy"
               size={20}
               iconColor="#1976D2"
               onPress={handleCopyLink}
+              style={styles.compactButton}
             />
             <IconButton
               icon="close"
               size={20}
               iconColor="#D32F2F"
               onPress={() => cancelInvitation(invitation.id)}
+              style={styles.compactButton}
             />
           </View>
         </View>
       </Surface>
     );
-  }, [copyInviteLink, cancelInvitation]);
+  }, [copyInviteLink, cancelInvitation, resendCooldowns, resendInvitation]);
 
   // The Members section is memoized to prevent re-renders
   const MembersSection = useCallback(() => (
@@ -684,6 +843,18 @@ export default function TeamMembersScreen() {
         <InvitationsSection />
         <RolesSection />
       </ScrollView>
+      
+      {/* Loading Overlay */}
+      {loadingMessage && (
+        <Portal>
+          <View style={styles.loadingOverlay}>
+            <Surface style={styles.loadingCard}>
+              <ActivityIndicator size="large" color={appColors.primary} />
+              <Text style={styles.loadingText}>{loadingMessage}</Text>
+            </Surface>
+          </View>
+        </Portal>
+      )}
       
       {/* Use the completely isolated InviteForm component */}
       <InviteForm
@@ -817,9 +988,11 @@ const styles = StyleSheet.create({
   inviteInfo: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
   },
   inviteDetails: {
     marginLeft: 12,
+    flex: 1,
   },
   inviteStatusRow: {
     flexDirection: 'row',
@@ -884,5 +1057,42 @@ const styles = StyleSheet.create({
   },
   inviteActions: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    marginLeft: 8,
+  },
+  cooldownText: {
+    color: '#757575',
+    marginRight: 4,
+    minWidth: 28,
+    textAlign: 'center',
+    fontSize: 12,
+  },
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1000,
+  },
+  loadingCard: {
+    padding: 20,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 200,
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+  },
+  compactButton: {
+    margin: 0,
+    padding: 2,
+    marginHorizontal: 1,
   },
 }); 
