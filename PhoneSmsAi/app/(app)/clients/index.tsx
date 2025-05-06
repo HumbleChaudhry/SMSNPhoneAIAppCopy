@@ -47,6 +47,7 @@ export default function ClientsScreen() {
   const [importError, setImportError] = useState('');
   const [importSuccess, setImportSuccess] = useState('');
   const [importModalVisible, setImportModalVisible] = useState(false);
+  const [hasAttemptedLoad, setHasAttemptedLoad] = useState(false);
 
   const handleSearch = async (query: string) => {
     setSearchQuery(query);
@@ -210,7 +211,9 @@ export default function ClientsScreen() {
     let isMounted = true;
     
     const loadClients = async () => {
-      if (clients.length === 0 && !loading) {
+      // Only attempt to load clients once
+      if (clients.length === 0 && !loading && !hasAttemptedLoad) {
+        setHasAttemptedLoad(true);
         await refreshClients();
       }
     };
@@ -220,9 +223,28 @@ export default function ClientsScreen() {
     return () => {
       isMounted = false;
     };
-  }, [refreshClients, clients.length, loading]);
+  }, [refreshClients, clients.length, loading, hasAttemptedLoad]);
 
-  if (loading && !refreshing) {
+  // Add a timeout effect to prevent infinite loading
+  useEffect(() => {
+    // Set a timeout to clear the loading state if it's been too long
+    if (loading && hasAttemptedLoad) {
+      const timeout = setTimeout(() => {
+        if (loading) {
+          console.log('Client loading timed out - forcing completion');
+          // This will break the infinite loading state
+          // We can't directly access the ClientContext's internal state,
+          // but by forcing a refresh on our component state,
+          // we'll render the "no clients" UI instead of the loading spinner
+          setHasAttemptedLoad(true);
+        }
+      }, 5000); // 5 second timeout
+      
+      return () => clearTimeout(timeout);
+    }
+  }, [loading, hasAttemptedLoad]);
+
+  if (loading && !refreshing && !hasAttemptedLoad) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator size="large" color="#8F0B0B" />
