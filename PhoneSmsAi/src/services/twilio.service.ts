@@ -246,7 +246,7 @@ export const getAvailableTwilioNumbers = async (
     region?: string;
     postalCode?: string;
     capabilities?: any;
-    matchType?: 'exact' | 'region' | 'other' | 'postal' | 'city';
+    matchType?: 'exact' | 'region' | 'other' | 'postal';
   }>;
   error?: string;
   message?: string;
@@ -257,7 +257,7 @@ export const getAvailableTwilioNumbers = async (
     exactMatches: number;
     regionMatches: number;
     otherNumbers: number;
-    cityMatches?: number;
+    postalMatches?: number;
   };
 }> => {
   try {
@@ -401,99 +401,167 @@ export const getAvailableTwilioNumbers = async (
   }
 };
 
-// Purchase and assign a Twilio number to a company
+// Function to purchase a Twilio phone number
 export const purchaseTwilioNumber = async (
-  companyId: string, 
+  companyId: string,
   areaCode?: string,
   countryCode: string = '1',
-  specificNumber?: string
+  specificNumber?: string,
 ): Promise<{
   success: boolean;
   phoneNumber?: string;
   error?: string;
 }> => {
   try {
-    // Get current user to validate
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) {
-      throw new Error('User not authenticated');
-    }
-
-    // Determine if countryCode is a dial code or ISO code
-    const isDialCode = /^\d+$/.test(countryCode);
-    const dialCode = isDialCode ? countryCode : '1'; // Default to 1 if it's an ISO code
-    const isoCode = isDialCode ? '' : countryCode.toUpperCase();
-
-    console.log('Purchasing Twilio number for company:', companyId);
-    console.log('Purchase parameters:', {
-      companyId,
-      userId: user.id,
-      areaCode,
-      dialCode,
-      isoCode,
-      specificNumber: specificNumber ? 'Specific number provided' : 'No specific number'
-    });
+    console.log('Starting Twilio number purchase process for company:', companyId);
     
-    // Use the API_URL from environment variables or fallback to the default
-    const apiUrl = API_URL || 'https://www.clientcomm.app';
-    const purchaseUrl = `${apiUrl}/api/twilio/purchase-number`;
-    
-    console.log('Making purchase request to:', purchaseUrl);
-    
-    const response = await fetch(purchaseUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({
-        companyId,
-        userId: user.id,
-        areaCode,
-        countryCode: dialCode,
-        countryIsoCode: isoCode,
-        specificNumber,
-        // Include callback and deauthorize URLs for Twilio
-        callbackUrl: TWILIO_CALLBACK_URL,
-        deauthorizeUrl: TWILIO_DEAUTHORIZE_URL
-      }),
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      let errorMessage;
-      
-      try {
-        const errorJson = JSON.parse(errorText);
-        errorMessage = errorJson.error || errorJson.message || errorText;
-      } catch {
-        errorMessage = errorText;
-      }
-      
-      console.error('API Error Response for number purchase:', {
-        status: response.status,
-        statusText: response.statusText,
-        error: errorMessage
-      });
-      
-      return {
-        success: false,
-        error: errorMessage
+    // Check that we have a specific number to purchase
+    if (!specificNumber) {
+      console.error('No specific number provided for purchase');
+      return { 
+        success: false, 
+        error: 'No phone number specified for purchase' 
       };
     }
 
-    const data = await response.json();
-    console.log('Successfully purchased number:', data.phoneNumber);
+    // Format the phone number to E.164 format if needed
+    const formattedNumber = specificNumber.startsWith('+') 
+      ? specificNumber 
+      : `+${specificNumber}`;
     
-    return {
-      success: true,
-      phoneNumber: data.phoneNumber
+    console.log(`Using formatted number for purchase: ${formattedNumber}`);
+
+    // Get current user ID
+    const { data: { user }, error: userError } = await supabase.auth.getUser();
+    if (userError || !user) {
+      console.error('User authentication required:', userError);
+      return { success: false, error: 'Authentication required' };
+    }
+    
+    // Prepare request body with all required parameters
+    const requestBody = {
+      companyId,
+      userId: user.id,
+      specificNumber: formattedNumber,
+      countryCode,
+      areaCode,
+      // Add callback URLs if needed
+      callbackUrl: process.env.EXPO_PUBLIC_TWILIO_CALLBACK_URL,
+      deauthorizeUrl: process.env.EXPO_PUBLIC_TWILIO_DEAUTHORIZE_URL
     };
+    
+    console.log('Purchase request body:', {
+      companyId,
+      userId: user.id,
+      specificNumber: formattedNumber,
+      countryCode,
+      areaCode: areaCode || 'Not provided',
+      hasCallbackUrl: !!process.env.EXPO_PUBLIC_TWILIO_CALLBACK_URL,
+      hasDeauthorizeUrl: !!process.env.EXPO_PUBLIC_TWILIO_DEAUTHORIZE_URL
+    });
+    
+    // Get API URL from environment or use default
+    const apiUrl = process.env.EXPO_PUBLIC_API_URL || 'https://phone-sms-ai.vercel.app';
+    
+    // Try the primary purchase endpoint first
+    try {
+      const purchaseEndpoint = `${apiUrl}/api/twilio/purchase-number`;
+      console.log('Making purchase request to primary endpoint:', purchaseEndpoint);
+      
+      const response = await fetch(purchaseEndpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${(await supabase.auth.getSession()).data.session?.access_token}`,
+        },
+        body: JSON.stringify(requestBody),
+      });
+      
+      console.log('Primary purchase API response status:', response.status);
+      
+      // Parse the response if available
+      let data;
+      try {
+        data = await response.json();
+      } catch (parseError) {
+        console.error('Error parsing primary API response:', parseError);
+        // Continue to fallback
+        throw new Error('Failed to parse response from primary endpoint');
+      }
+      
+      // If successful, return the result
+      if (response.ok && data.success && data.phoneNumber) {
+        console.log('Primary purchase endpoint succeeded:', {
+          phoneNumber: data.phoneNumber,
+          sid: data.sid
+        });
+        
+        return {
+          success: true,
+          phoneNumber: data.phoneNumber,
+          error: undefined
+        };
+      }
+      
+      // Otherwise, log the error and continue to the fallback
+      console.warn('Primary purchase endpoint failed:', data);
+      throw new Error(data.error || data.details || 'Primary endpoint failed');
+    } catch (primaryError) {
+      // Primary endpoint failed, try the fallback direct purchase endpoint
+      console.log('Primary purchase endpoint failed, trying direct purchase fallback');
+      
+      try {
+        const directPurchaseEndpoint = `${apiUrl}/api/twilio/direct-purchase`;
+        console.log('Making purchase request to direct purchase endpoint:', directPurchaseEndpoint);
+        
+        const directResponse = await fetch(directPurchaseEndpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ 
+            phoneNumber: formattedNumber,
+            clientToken: process.env.EXPO_PUBLIC_CLIENT_API_TOKEN
+          }),
+        });
+        
+        console.log('Direct purchase API response status:', directResponse.status);
+        
+        // Parse the response
+        const directData = await directResponse.json();
+        
+        if (directResponse.ok && directData.success && directData.phoneNumber) {
+          console.log('Direct purchase endpoint succeeded:', {
+            phoneNumber: directData.phoneNumber,
+            sid: directData.sid
+          });
+          
+          return {
+            success: true,
+            phoneNumber: directData.phoneNumber,
+            error: undefined
+          };
+        }
+        
+        // If we're here, both endpoints failed
+        console.error('All purchase attempts failed');
+        return {
+          success: false,
+          error: `Failed to purchase phone number: ${directData.error || directData.details || 'Unknown error'}`
+        };
+      } catch (directError) {
+        console.error('Direct purchase endpoint error:', directError);
+        return {
+          success: false,
+          error: `All purchase attempts failed: ${directError instanceof Error ? directError.message : 'Unknown error'}`
+        };
+      }
+    }
   } catch (error) {
-    console.error('Failed to purchase Twilio number:', error);
+    console.error('Exception during Twilio number purchase:', error);
     return {
       success: false,
-      error: error instanceof Error ? error.message : 'Unknown error purchasing number'
+      error: error instanceof Error ? error.message : 'Unknown error occurred',
     };
   }
 };

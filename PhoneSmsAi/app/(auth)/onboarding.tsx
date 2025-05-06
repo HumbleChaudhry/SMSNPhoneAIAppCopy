@@ -13,7 +13,10 @@ export default function OnboardingScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const handleOnboardingComplete = async (formData: Record<string, string>) => {
+    console.log('Onboarding complete, processing data:', formData);
+    
     if (!user) {
+      console.error('No authenticated user found');
       setError('You must be logged in to complete onboarding');
       return;
     }
@@ -22,8 +25,15 @@ export default function OnboardingScreen() {
       // If twilio phone number and company ID are already set during the flow,
       // we can skip the company creation step
       if (formData.companyId) {
-        await selectCompany(formData.companyId);
-        router.replace('/');
+        console.log('Company ID already exists, selecting company:', formData.companyId);
+        const success = await selectCompany(formData.companyId);
+        if (success) {
+          console.log('Company selection successful, navigating to home');
+          router.replace('/');
+        } else {
+          console.error('Company selection failed');
+          setError('Failed to select company. Please try again.');
+        }
         return;
       }
 
@@ -37,13 +47,25 @@ export default function OnboardingScreen() {
         twilio_phone_number: formData.twilioPhoneNumber || undefined,
       };
 
+      console.log('Creating company with data:', companyData);
       // Create the company
       const company = await createCompany(companyData);
 
       if (company && company.id) {
-        await selectCompany(company.id);
-        // Navigate to the main app
-        router.replace('/');
+        console.log('Company created successfully:', company.id);
+        console.log('Selecting company...');
+        const success = await selectCompany(company.id);
+        if (success) {
+          console.log('Company selection successful, navigating to home');
+          // Navigate to the main app
+          router.replace('/');
+        } else {
+          console.error('Company selection failed');
+          setError('Failed to select company. Please try again.');
+        }
+      } else {
+        console.error('Company creation returned no company ID');
+        setError('Failed to create company. Please try again.');
       }
     } catch (err) {
       console.error('Error during onboarding:', err);

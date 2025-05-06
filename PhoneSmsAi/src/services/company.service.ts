@@ -66,7 +66,8 @@ export const safeCreateCompany = async (data: Partial<Company>): Promise<Company
       p_address: data.address || null,
       p_city: data.city || null,
       p_country: data.country || 'US',
-      p_business_hours: data.business_hours || '9am-5pm Monday to Friday'
+      p_business_hours: data.business_hours || '9am-5pm Monday to Friday',
+      p_twilio_phone_number: data.twilio_phone_number || null
     });
 
     if (error) throw error;
