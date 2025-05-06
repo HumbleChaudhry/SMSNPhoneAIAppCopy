@@ -620,7 +620,14 @@ export default function TeamMembersScreen() {
             style={{ backgroundColor: appColors.primary }}
           />
           <View style={styles.memberDetails}>
-            <Text variant="titleMedium">{member.user_email}</Text>
+            <Text 
+              variant="titleMedium" 
+              numberOfLines={1} 
+              ellipsizeMode="tail"
+              style={styles.emailText}
+            >
+              {member.user_email}
+            </Text>
             <Chip 
               style={{ 
                 backgroundColor: 
@@ -645,12 +652,14 @@ export default function TeamMembersScreen() {
                 setSelectedNewRole(member.role as RoleType);
                 setRoleModalVisible(true);
               }}
+              style={styles.compactButton}
             />
             <IconButton
               icon="delete"
               size={20}
               iconColor="#D32F2F"
               onPress={() => removeMember(member.id, member.role)}
+              style={styles.compactButton}
             />
           </View>
         )}
@@ -697,7 +706,14 @@ export default function TeamMembersScreen() {
           <View style={styles.inviteInfo}>
             <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
             <View style={styles.inviteDetails}>
-              <Text variant="titleMedium">{invitation.email}</Text>
+              <Text 
+                variant="titleMedium" 
+                numberOfLines={1} 
+                ellipsizeMode="tail"
+                style={styles.emailText}
+              >
+                {invitation.email}
+              </Text>
               <View style={styles.inviteStatusRow}>
                 <Chip 
                   style={{ backgroundColor: '#E1BEE7' }}
@@ -966,9 +982,14 @@ const styles = StyleSheet.create({
   memberInfo: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    width: '70%',
   },
   memberDetails: {
     marginLeft: 12,
+    flex: 1,
+    width: '100%',
+    overflow: 'hidden',
   },
   memberActions: {
     flexDirection: 'row',
@@ -989,10 +1010,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    width: '70%',
   },
   inviteDetails: {
     marginLeft: 12,
     flex: 1,
+    width: '100%',
+    overflow: 'hidden',
   },
   inviteStatusRow: {
     flexDirection: 'row',
@@ -1094,5 +1118,9 @@ const styles = StyleSheet.create({
     margin: 0,
     padding: 2,
     marginHorizontal: 1,
+  },
+  emailText: {
+    marginBottom: 4,
+    width: '100%',
   },
 }); 
