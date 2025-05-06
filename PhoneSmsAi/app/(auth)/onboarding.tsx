@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, StatusBar } from 'react-native';
+import { View, StyleSheet, StatusBar, ActivityIndicator } from 'react-native';
 import { Text } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useAuth } from '../../contexts/AuthContext';
@@ -11,6 +11,7 @@ export default function OnboardingScreen() {
   const { user } = useAuth();
   const { createCompany } = useCompanyStore();
   const [error, setError] = useState<string | null>(null);
+  const [isTransitioning, setIsTransitioning] = useState(false);
 
   const handleOnboardingComplete = async (formData: Record<string, string>) => {
     console.log('Onboarding complete, processing data:', formData);
@@ -22,6 +23,9 @@ export default function OnboardingScreen() {
     }
 
     try {
+      // Set transitioning state to true immediately to prevent UI flickering
+      setIsTransitioning(true);
+      
       // If twilio phone number and company ID are already set during the flow,
       // we can skip the company creation step
       if (formData.companyId) {
@@ -33,6 +37,7 @@ export default function OnboardingScreen() {
         } else {
           console.error('Company selection failed');
           setError('Failed to select company. Please try again.');
+          setIsTransitioning(false);
         }
         return;
       }
@@ -62,18 +67,31 @@ export default function OnboardingScreen() {
         } else {
           console.error('Company selection failed');
           setError('Failed to select company. Please try again.');
+          setIsTransitioning(false);
         }
       } else {
         console.error('Company creation returned no company ID');
         setError('Failed to create company. Please try again.');
+        setIsTransitioning(false);
       }
     } catch (err) {
       console.error('Error during onboarding:', err);
       setError(
         err instanceof Error ? err.message : 'An unexpected error occurred'
       );
+      setIsTransitioning(false);
     }
   };
+
+  // If transitioning, show a loading screen instead of the onboarding flow
+  if (isTransitioning) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#8f0b0b" />
+        <Text style={styles.loadingText}>Setting up your company...</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -107,5 +125,16 @@ const styles = StyleSheet.create({
   errorText: {
     color: '#d32f2f',
     textAlign: 'center',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+    color: '#333',
   },
 });

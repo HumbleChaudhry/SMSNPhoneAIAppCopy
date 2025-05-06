@@ -58,11 +58,9 @@ export const selectCompany = async (companyId: string, router?: any) => {
     console.error('Error selecting company:', error);
     return false;
   } finally {
-    // Hide company switching indicator after a short delay for smoother UX
+    // Immediately hide company switching indicator without delay
     if (companySwitchSetter) {
-      setTimeout(() => {
-        companySwitchSetter!(false);
-      }, 500);
+      companySwitchSetter(false);
     }
   }
 }; 

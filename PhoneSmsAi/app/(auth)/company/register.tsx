@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { Text, IconButton } from 'react-native-paper';
 import { router } from 'expo-router';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -31,6 +31,7 @@ export default function CompanyRegistration() {
     }
 
     try {
+      // Set loading immediately to prevent UI flickering
       setLoading(true);
 
       // Create the company
@@ -48,7 +49,7 @@ export default function CompanyRegistration() {
         // The company was already created by the onboarding flow
         await selectCompany(formData.companyId);
         router.replace('/');
-        return;
+        return; // Never reset loading here, as we're navigating away
       }
 
       // Otherwise create the company now
@@ -57,16 +58,26 @@ export default function CompanyRegistration() {
       if (company && company.id) {
         await selectCompany(company.id);
         router.replace('/');
+        // Don't reset loading here either, as we're navigating away
       } else {
         throw new Error('Failed to create company');
       }
     } catch (err) {
       console.error('Error registering company:', err);
       setError('Failed to register company');
-    } finally {
-      setLoading(false);
+      setLoading(false); // Only reset loading on error
     }
   };
+
+  // Show loading overlay if loading is true
+  if (loading) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#8f0b0b" />
+        <Text style={styles.loadingText}>Setting up your company...</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
@@ -129,5 +140,16 @@ const styles = StyleSheet.create({
     marginLeft: 5,
     color: '#8F0B0B',
     fontWeight: '500',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+    color: '#333',
   },
 });
