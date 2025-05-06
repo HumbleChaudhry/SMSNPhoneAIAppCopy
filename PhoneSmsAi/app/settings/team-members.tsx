@@ -778,6 +778,7 @@ export default function TeamMembersScreen() {
           </Button>
         )}
       </View>
+      <Divider style={{ marginVertical: 10 }} />
       
       {members.length === 0 ? (
         <Text style={styles.emptyText}>No team members found</Text>
@@ -792,6 +793,7 @@ export default function TeamMembersScreen() {
     invitations.length > 0 && (
       <View style={styles.section}>
         <Text variant="titleLarge">Pending Invitations</Text>
+        <Divider style={{ marginVertical: 10 }} />
         {invitations.map(renderInvitation)}
       </View>
     )
