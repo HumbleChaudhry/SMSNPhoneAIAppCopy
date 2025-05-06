@@ -28,13 +28,14 @@ export default function AppLayout() {
   const pathname = usePathname();
   const lastClientsRoute = useRef<string>('/clients');
   const lastScheduleRoute = useRef<string>('/schedule');
-  const { companyLoading, company } = useCompanyStore();
+  const { companyLoading, company, loadCompany } = useCompanyStore();
   const fadeAnim = useRef(new Animated.Value(0)).current;
   const { clients } = useClientStore();
   const { messages } = useMessageStore();
   const unreadCount = useUnreadMessageCount();
+  const [initialLoadAttempted, setInitialLoadAttempted] = useState(false);
 
-  // Initialize message subscription only when we have a valid company
+  // Initialize resources only when we have a valid company
   useEffect(() => {
     if (!company || !company.id) return;
 
@@ -47,6 +48,13 @@ export default function AppLayout() {
       .getState()
       .fetchMessages()
       .catch((err) => console.error('Error preloading messages:', err));
+
+    // Fade in content when company is loaded
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 500,
+      useNativeDriver: true,
+    }).start();
 
     return () => {
       // Use the new unsubscribeFromMessages method
@@ -62,21 +70,6 @@ export default function AppLayout() {
       lastScheduleRoute.current = pathname;
     }
   }, [pathname]);
-
-  // Handle fade animation when loading changes
-  useEffect(() => {
-    if (!companyLoading) {
-      // Fade in content when loading completes
-      Animated.timing(fadeAnim, {
-        toValue: 1,
-        duration: 500,
-        useNativeDriver: true,
-      }).start();
-    } else {
-      // Reset opacity when loading starts
-      fadeAnim.setValue(0);
-    }
-  }, [companyLoading, fadeAnim]);
 
   // Calculate unread chats count based on unread messages now
   const unreadChatsCount = useMemo(

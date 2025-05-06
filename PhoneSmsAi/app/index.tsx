@@ -1,52 +1,89 @@
-import { Redirect } from 'expo-router';
+import { router } from 'expo-router';
 import { useAuth } from '../contexts/AuthContext';
 import { useCompanyStore } from '../src/stores/CompanyStore';
 import { ActivityIndicator, View, StyleSheet } from 'react-native';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Text } from 'react-native-paper';
 import { MessageSquareText } from 'lucide-react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function Index() {
-  const { user, loading } = useAuth();
-  const { company, companyLoading, companies, fetchCompanies } =
-    useCompanyStore();
-  const [fetchedCompanies, setFetchedCompanies] = useState(false);
+  const { user, loading: authLoading } = useAuth();
+  const [initializing, setInitializing] = useState(true);
+  const navigationExecuted = useRef(false);
 
-  // Fetch companies when component mounts if user is authenticated
+  // Completely bypass React navigation components and use direct router.replace
+  // to avoid any potential flashing or intermediate renders
   useEffect(() => {
-    if (user && !companyLoading && !fetchedCompanies) {
-      fetchCompanies().then(() => {
-        setFetchedCompanies(true);
-      });
-    }
-  }, [user, companyLoading, fetchedCompanies]);
+    async function initializeAndNavigate() {
+      // Only run this once
+      if (navigationExecuted.current) return;
+      navigationExecuted.current = true;
 
-  // Show loading indicator while initializing
-  if (loading || (user && !fetchedCompanies)) {
-    return (
-      <View style={styles.loadingContainer}>
-        {/* ClientComm Logo */}
-        <View style={styles.logoContainer}>
-          <MessageSquareText color="#8F0B0B" size={60} />
-          <Text style={styles.logoText}>
-            Client<Text style={styles.commText}>Comm</Text>
-          </Text>
-        </View>
+      try {
+        // Wait for auth to be ready
+        if (authLoading) return;
+
+        // If no user, redirect to auth
+        if (!user) {
+          console.log('No user, navigating to auth screen');
+          router.replace('/(auth)');
+          return;
+        }
+
+        console.log('User authenticated, checking for saved company...');
         
-        <ActivityIndicator size="large" color="#8F0B0B" style={styles.loader} />
+        // Try to load company directly from AsyncStorage
+        const companyData = await AsyncStorage.getItem('SELECTED_COMPANY');
+        
+        if (companyData) {
+          // We found a company in storage
+          const parsedCompany = JSON.parse(companyData);
+          console.log('Found saved company:', parsedCompany.name);
+          
+          // Set it in the store in the background
+          useCompanyStore.getState().setCompany(parsedCompany).catch(err => {
+            console.error('Error setting company in store:', err);
+          });
+          
+          // Go straight to dashboard
+          console.log('Navigating directly to dashboard');
+          router.replace('/(app)/dashboard');
+        } else {
+          // No company found, go to company select
+          console.log('No saved company, navigating to company select');
+          router.replace('/(auth)/company/select');
+        }
+      } catch (error) {
+        console.error('Error during navigation:', error);
+        // In case of error, go to company select as fallback
+        if (user) {
+          router.replace('/(auth)/company/select');
+        } else {
+          router.replace('/(auth)');
+        }
+      } finally {
+        setInitializing(false);
+      }
+    }
+
+    initializeAndNavigate();
+  }, [user, authLoading]);
+
+  // Always show loading indicator while initializing
+  return (
+    <View style={styles.loadingContainer}>
+      {/* ClientComm Logo */}
+      <View style={styles.logoContainer}>
+        <MessageSquareText color="#8F0B0B" size={60} />
+        <Text style={styles.logoText}>
+          Client<Text style={styles.commText}>Comm</Text>
+        </Text>
       </View>
-    );
-  }
-
-  // Determine where to redirect based on authentication and company state
-  if (!user) {
-    return <Redirect href="/(auth)" />;
-  }
-
-  if (company) {
-    // User has selected a company, go to dashboard
-    return <Redirect href="/(app)/dashboard" />;
-  }
+      
+      <ActivityIndicator size="large" color="#8F0B0B" style={styles.loader} />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({

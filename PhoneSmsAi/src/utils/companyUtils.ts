@@ -6,6 +6,7 @@ import { useSettingsStore } from '../stores/SettingsStore';
 import { useGeneratorStore } from '../stores/GeneratorStore';
 import { supabase } from '../../lib/supabase';
 import { ToastAndroid, Platform, Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Function to get the CompanySwitchContext state setter without direct import
 // This allows us to avoid circular imports
@@ -45,7 +46,15 @@ export const selectCompany = async (companyId: string, router?: any) => {
       throw new Error('Company not found');
     }
     
-    // Set the company in the store
+    // Store company in AsyncStorage FIRST - this is the most critical operation
+    // This ensures persistence even if subsequent operations fail
+    await AsyncStorage.setItem('SELECTED_COMPANY', JSON.stringify(company));
+    console.log('Company stored in AsyncStorage:', company.name);
+    
+    // Update last used timestamp for this company
+    await AsyncStorage.setItem('LAST_COMPANY_ACCESS_TIME', Date.now().toString());
+    
+    // Then set the company in the store
     await useCompanyStore.getState().setCompany(company);
     
     // Navigate to dashboard if router is provided

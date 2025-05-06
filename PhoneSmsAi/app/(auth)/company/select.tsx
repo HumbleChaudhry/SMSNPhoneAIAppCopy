@@ -29,41 +29,28 @@ import { useMessageStore } from '../../../src/stores/MessageStore';
 export default function CompanySelect() {
   const router = useRouter();
   const { user, signOut } = useAuth();
-  const { companies, fetchCompanies, companyLoading, loading, setCompany } =
+  const { companies, fetchCompanies, companyLoading, loading, setCompany, company } =
     useCompanyStore();
   const [reorderVisible, setReorderVisible] = useState(false);
   const { skipRefresh } = useLocalSearchParams();
 
+  // We're deliberately removing the auto-redirect to dashboard here
+  // because if we've reached this screen, the app index has already determined
+  // we should show the company select screen
+
   useEffect(() => {
-    // Immediately force loading to false
+    // Only force loading states to false
     useCompanyStore.setState({
       loading: false,
       companyLoading: false,
     });
-  }, []);
-
-  useEffect(() => {
-    // Only fetch on initial load
+    
+    // Only fetch companies if explicitly requested (skipRefresh=false)
     if (!skipRefresh) {
       fetchCompanies();
       useCompanyStore.getState().loadCompanyOrder();
     }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      // Clean up all store states when this screen is focused, but don't show loading indicator
-      useCompanyStore.setState({ company: null, loading: false });
-      useClientStore.getState().clearClients();
-      useMessageStore.getState().clearMessages();
-
-      // Only fetch fresh data if we're NOT returning from dashboard (indicated by skipRefresh)
-      if (!skipRefresh) {
-        fetchCompanies();
-        useCompanyStore.getState().loadCompanyOrder();
-      }
-    }, [skipRefresh])
-  );
+  }, [skipRefresh]);
 
   const handleCompanySelect = async (companyId: string) => {
     const lastSelectedId = await AsyncStorage.getItem('lastSelectedCompanyId');

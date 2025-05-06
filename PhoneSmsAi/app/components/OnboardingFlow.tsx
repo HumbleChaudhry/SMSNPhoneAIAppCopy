@@ -709,11 +709,11 @@ export default function OnboardingFlow({
             specificNumber: formData.specificNumber
           });
             
-          const {
-            success,
-            phoneNumber,
-            error: twilioError,
-          } = await purchaseTwilioNumber(
+              const {
+                success,
+                phoneNumber,
+                error: twilioError,
+              } = await purchaseTwilioNumber(
             tempCompanyId,
             undefined,
             formData.countryIsoCode || formData.countryCode || '1',
@@ -723,11 +723,11 @@ export default function OnboardingFlow({
           console.log('Phone number purchase result:', { success, phoneNumber, error: twilioError });
 
           // Only proceed with company creation if we successfully purchased the phone number
-          if (success && phoneNumber) {
-            setTwilioStatus({
-              loading: false,
-              phoneNumber,
-            });
+              if (success && phoneNumber) {
+                setTwilioStatus({
+                  loading: false,
+                  phoneNumber,
+                });
 
             // NOW create the company WITH the phone number already set
             console.log('Creating company with purchased number:', {
@@ -778,19 +778,19 @@ export default function OnboardingFlow({
               // Complete onboarding
               console.log('Completing onboarding with data:', {
                 ...formData,
-                twilioPhoneNumber: phoneNumber,
+                  twilioPhoneNumber: phoneNumber,
                 companyId: companyWithNumber.id
               });
 
               setLoading(false);
-              onComplete({
-                ...formData,
-                twilioPhoneNumber: phoneNumber,
+                  onComplete({
+                    ...formData,
+                    twilioPhoneNumber: phoneNumber,
                 companyId: companyWithNumber.id
-              });
+                  });
               
               return; // Exit function after successful completion
-            } else {
+              } else {
               console.error('Company creation failed after successful number purchase');
               setError('Error creating your company after number purchase. Please try again.');
               setLoading(false);
@@ -799,19 +799,19 @@ export default function OnboardingFlow({
           } else {
             // Failed to purchase the phone number
             console.error('Failed to purchase phone number:', twilioError);
-            setTwilioStatus({
-              loading: false,
-              error: twilioError || 'Failed to purchase phone number',
-            });
+                setTwilioStatus({
+                  loading: false,
+                  error: twilioError || 'Failed to purchase phone number',
+                });
 
             setError('Unable to purchase the selected phone number. Please try a different number.');
-            setLoading(false);
+              setLoading(false);
             return;
           }
         } catch (purchaseErr) {
           console.error('Exception in purchase process:', purchaseErr);
           setError('Error during phone number purchase. Please try again.');
-          setLoading(false);
+              setLoading(false);
           return;
         }
       } catch (err) {
