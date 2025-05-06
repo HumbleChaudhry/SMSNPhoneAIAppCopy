@@ -83,7 +83,7 @@ export function AnimatedButton({
       {/* Animated background for glow variant */}
       {variant === 'glow' && (
         <motion.div
-          className="absolute inset-0 -z-10 rounded-md opacity-50 blur-md"
+          className="absolute inset-0 -z-10 rounded-md opacity-50 blur-md overflow-hidden"
           animate={{
             scale: [1, 1.2, 1],
             opacity: [0.5, 0.8, 0.5]
@@ -96,7 +96,8 @@ export function AnimatedButton({
           style={{
             backgroundColor: '#8F0B0B',
             boxShadow: '0 0 20px 5px rgba(143, 11, 11, 0.7)',
-            transform: 'translateZ(0)'
+            transform: 'translateZ(0)',
+            maxWidth: '100%'
           }}
         />
       )}

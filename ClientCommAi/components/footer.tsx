@@ -67,7 +67,7 @@ export function Footer() {
         <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_30%_30%,#8F0B0B_0%,transparent_30%)]" />
       </div>
 
-      <div className="container mx-auto px-4 relative z-10">
+      <div className="container mx-auto px-4 relative z-10 max-w-full">
         <div className="flex flex-col md:flex-row justify-between gap-6 sm:gap-8 mb-8 sm:mb-10 md:mb-12">
           <motion.div
             className="flex flex-col gap-4 sm:gap-6 items-center md:items-start mb-4 md:mb-0"

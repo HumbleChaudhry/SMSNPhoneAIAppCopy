@@ -28,7 +28,7 @@ export function PageLayout({
       {showParticles && <ParticlesBackground />}
       {showSpotlight && <CursorSpotlight />}
 
-      <div className="container mx-auto px-4 pb-16 relative z-10">
+      <div className="container mx-auto px-4 pb-16 relative z-10 max-w-full">
         <ScrollReveal className="max-w-4xl mx-auto text-center mb-8 md:mb-16">
           <h1 className="text-3xl sm:text-4xl md:text-5xl font-bold mb-4 md:mb-6">
             <GradientText>{title}</GradientText>

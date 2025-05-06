@@ -18,8 +18,17 @@ interface FloatingElement {
 export function FloatingElements() {
   const [elements, setElements] = useState<FloatingElement[]>([]);
   const [mousePosition, setMousePosition] = useState({ x: 0, y: 0 });
+  const [isClient, setIsClient] = useState(false);
+
+  // Set isClient to true on mount to avoid hydration mismatch
+  useEffect(() => {
+    setIsClient(true);
+  }, []);
 
   useEffect(() => {
+    // Only run on client side
+    if (!isClient) return;
+
     // Generate random elements
     const icons = [
       <MessageSquare key="message" className="text-primary" />,
@@ -64,10 +73,15 @@ export function FloatingElements() {
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
     };
-  }, []);
+  }, [isClient]);
+
+  // Only render on client side to avoid hydration mismatch
+  if (!isClient) {
+    return null;
+  }
 
   return (
-    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0 max-w-[100vw]">
       {elements.map((element) => (
         <motion.div
           key={element.id}
@@ -77,6 +91,7 @@ export function FloatingElements() {
             top: `${element.y}%`,
             width: `${element.size}px`,
             height: `${element.size}px`,
+            maxWidth: '100vw',
           }}
           initial={{
             opacity: 0,

@@ -41,8 +41,18 @@ export function Card3D({
   const [isMobile, setIsMobile] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
 
+  // Track if we're on the client side
+  const [isClient, setIsClient] = React.useState(false);
+
+  // Set isClient to true on mount
+  React.useEffect(() => {
+    setIsClient(true);
+  }, []);
+
   // Check for mobile on client-side only
   React.useEffect(() => {
+    if (!isClient) return;
+
     const mediaQuery = window.matchMedia('(max-width: 768px)');
     setIsMobile(mediaQuery.matches);
 
@@ -54,7 +64,7 @@ export function Card3D({
       mediaQuery.addEventListener('change', handleMediaChange);
       return () => mediaQuery.removeEventListener('change', handleMediaChange);
     }
-  }, []);
+  }, [isClient]);
 
   // Motion values for tracking mouse position
   const mouseX = useMotionValue(0);

@@ -49,12 +49,17 @@ export function CursorSpotlight({
     };
   }, [enabled, isVisible]);
 
-  // Check if we're on the client side and if it's a mobile device
-  const isMobileDevice = typeof window !== 'undefined' && (
-    window.matchMedia('(max-width: 768px)').matches ||
-    'ontouchstart' in window ||
-    navigator.maxTouchPoints > 0
-  );
+  // We'll use a state to track if we're on mobile
+  const [isMobileDevice, setIsMobileDevice] = useState(false);
+
+  // Check for mobile device in useEffect to avoid hydration mismatch
+  useEffect(() => {
+    setIsMobileDevice(
+      window.matchMedia('(max-width: 768px)').matches ||
+      'ontouchstart' in window ||
+      navigator.maxTouchPoints > 0
+    );
+  }, []);
 
   // Don't render on mobile or when disabled
   if (!enabled || isMobileDevice) return null;

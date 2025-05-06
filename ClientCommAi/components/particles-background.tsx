@@ -18,8 +18,17 @@ export function ParticlesBackground() {
   const particles = useRef<Particle[]>([]);
   const animationFrameId = useRef<number>(0);
   const mousePosition = useRef({ x: 0, y: 0 });
+  const [isClient, setIsClient] = React.useState(false);
+
+  // Set isClient to true on mount to avoid hydration mismatch
+  React.useEffect(() => {
+    setIsClient(true);
+  }, []);
 
   useEffect(() => {
+    // Only run on client side
+    if (!isClient) return;
+
     const canvas = canvasRef.current;
     if (!canvas) return;
 
@@ -135,10 +144,15 @@ export function ParticlesBackground() {
     };
   }, []);
 
+  // Only render the canvas on the client side to avoid hydration mismatch
+  if (!isClient) {
+    return null;
+  }
+
   return (
     <motion.canvas
       ref={canvasRef}
-      className="fixed inset-0 pointer-events-none z-0"
+      className="fixed inset-0 pointer-events-none z-0 max-w-[100vw] overflow-hidden"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 1 }}
