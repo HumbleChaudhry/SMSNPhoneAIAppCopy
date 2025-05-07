@@ -666,719 +666,110 @@ function ChatDetailScreen() {
     }
   }, [id, client]);
 
-  // Add an effect cleanup and check to prevent infinite markAsRead calls
-  useEffect(() => {
-    let isMounted = true;
-    let hasMarkedAsRead = false;
-
-    // Only mark as read once when the component mounts
-    if (!hasMarkedAsRead && isMounted && client?.id) {
-      hasMarkedAsRead = true;
-      useClientStore.getState().markConversationAsRead(client.id);
-    }
-
-    return () => {
-      isMounted = false;
-    };
-  }, [client?.id]); // Make sure this only runs when client changes
-
-  const animateMessage = (content: string) => {
-    const newMessage: ChatMessage = {
-      id: `temp-${Date.now()}`,
-      body: content, // Changed from content to body
-      direction: 'outbound',
-      status: 'sending',
-      created_at: new Date().toISOString(),
-      client_id: id,
-      company_id: client?.company_id || '',
-    };
-    sendingMessages.add(newMessage.id);
-
-    // Animate message sending
-    Animated.sequence([
-      Animated.timing(messageAnimation, {
-        toValue: 1,
-        duration: 300,
-        useNativeDriver: true,
-      }),
-      Animated.timing(messageAnimation, {
-        toValue: 0,
-        duration: 200,
-        useNativeDriver: true,
-      }),
-    ]).start();
-
-    return newMessage;
-  };
-
-  // Update handleSend to refresh messages after sending
-  const handleSend = async () => {
-    if (!message.trim()) return;
-
-    // Store message content and clear input immediately
-    const messageContent = message.trim();
-    setMessage('');
-
-    // Create a temporary ID for this message to track it
-    const tempId = `temp-${Date.now()}`;
-
-    // Check if id is a phone number (starts with +)
-    const isPhoneNumber = id.startsWith('+');
-    
-    // Get company info from the store
-    const companyInfo = useCompanyStore.getState().company;
-    
-    // Create a temporary message with "sending" status
-    const tempMessage: ChatMessage = {
-      id: tempId,
-      body: messageContent,
-      direction: 'outbound',
-      status: 'sending',
-      created_at: new Date().toISOString(),
-      // For phone numbers, set client_id to null; otherwise use the client id
-      client_id: isPhoneNumber ? null : id,
-      company_id: client?.company_id || '',
-      // Add phone number info explicitly
-      from_number: client?.company_id ? companyInfo?.twilio_phone_number : undefined,
-      to_number: isPhoneNumber ? id : client?.phone
-    };
-
-    // Add to message store
-    useMessageStore.setState((state) => ({
-      messages: [tempMessage, ...state.messages],
-    }));
-
-    // Track in pendingMessages map
-    pendingMessages.set(tempId, messageContent);
-
-    // IMMEDIATELY scroll to bottom - don't wait
-    if (flatListRef.current) {
-      flatListRef.current.scrollToOffset({ offset: 0, animated: false });
-      // Second scroll to ensure it reaches the bottom
-      requestAnimationFrame(() => {
-        if (flatListRef.current) {
-          flatListRef.current.scrollToOffset({ offset: 0, animated: true });
-        }
-      });
-    }
-
-    // Send message and handle response
-    try {
-      // Use the sendMessage function from MessageStore which handles phone numbers correctly
-      const sentMessage = await sendMessage(messageContent, id);
-      
-      console.log('Message sent successfully:', sentMessage);
-
-      // Update status to sent - both in local state and database
-      useMessageStore.setState((state) => ({
-        messages: state.messages.map((m) =>
-          m.id === tempId 
-            ? { 
-                ...m, 
-                id: (sentMessage && typeof sentMessage === 'object' && 'id' in sentMessage) 
-                  ? sentMessage.id 
-                  : m.id, 
-                status: 'sent'
-              } 
-            : m
-        ),
-      }));
-
-      // Update status in database if we have a real message ID
-      if (sentMessage && typeof sentMessage === 'object' && 'id' in sentMessage) {
-        await supabase
-          .from('messages')
-          .update({ status: 'sent' })
-          .eq('id', sentMessage.id);
-  
-        // After a short delay, update to delivered if we don't have server confirmation yet
-        setTimeout(async () => {
-          useMessageStore.setState((state) => ({
-            messages: state.messages.map((m) =>
-              m.id === tempId || m.id === sentMessage.id
-                ? { ...m, id: sentMessage.id, status: 'delivered' as MessageStatus }
-                : m
-            ),
-          }));
-  
-          // Also update in database
-          await supabase
-            .from('messages')
-            .update({ status: 'delivered' })
-            .eq('id', sentMessage.id);
-        }, 1000);
-      }
-      
-      // Schedule refresh attempts to catch AI responses
-      refreshMessagesAfterDelay(id);
-    } catch (error) {
-      console.error('Error sending message:', error);
-      // Update the temporary message with failed status
-      useMessageStore.setState((state) => ({
-        messages: state.messages.map((m) =>
-          m.id === tempId ? { ...m, status: 'failed' } : m
-        ),
-      }));
-
-      // IMPORTANT: Save the failed status to the database if it's a real message (not a temp one)
-      if (!tempId.startsWith('temp-')) {
-        await supabase
-          .from('messages')
-          .update({
-            status: 'failed',
-            error:
-              error instanceof Error ? error.message : 'Unknown error occurred',
-          })
-          .eq('id', tempId);
-      }
-    }
-  };
-
-  const chatTheme: ChatTheme = useMemo(
-    () => ({
-      headerBackground:
-        client?.chat_theme?.headerBackground || DEFAULT_THEME.headerBackground,
-      bubbleOutgoing:
-        client?.chat_theme?.bubbleOutgoing || DEFAULT_THEME.bubbleOutgoing,
-      bubbleIncoming:
-        client?.chat_theme?.bubbleIncoming || DEFAULT_THEME.bubbleIncoming,
-      textOutgoing:
-        client?.chat_theme?.textOutgoing || DEFAULT_THEME.textOutgoing,
-      textIncoming:
-        client?.chat_theme?.textIncoming || DEFAULT_THEME.textIncoming,
-      background: client?.chat_theme?.background || DEFAULT_THEME.background,
-    }),
-    [client?.chat_theme]
-  );
-
-  const openColorPicker = (colorType: keyof ChatTheme) => {
-    if (!chatTheme) return;
-    setTempTheme({ ...chatTheme });
-    setEditingColor(colorType);
-    setShowColorPicker(true);
-  };
-
-  const updateTheme = async (newTheme: ChatTheme) => {
-    await updateClient(id, { chat_theme: newTheme });
-  };
-
-  const COLOR_PRESETS: ColorPresets = {
-    headerBackground: [
-      { id: 'blue', color: '#007AFF' },
-      { id: 'green', color: '#34C759' },
-      { id: 'pink', color: '#FF2D55' },
-      { id: 'purple', color: '#5856D6' },
-      { id: 'orange', color: '#FF9500' },
-    ],
-    bubbleOutgoing: [
-      { id: 'blue', color: MESSAGE_COLORS.outbound.bubble },
-      { id: 'green', color: '#34C759' },
-      { id: 'pink', color: '#FF2D55' },
-      { id: 'purple', color: '#5856D6' },
-      { id: 'orange', color: '#FF9500' },
-    ],
-    bubbleIncoming: [
-      { id: 'gray', color: MESSAGE_COLORS.inbound.bubble },
-      { id: 'darkGray', color: '#2C2C2E' },
-      { id: 'lightGray', color: '#D1D1D6' },
-      { id: 'charcoal', color: '#48484A' },
-      { id: 'slate', color: '#636366' },
-    ],
-    textOutgoing: [
-      { id: 'white', color: MESSAGE_COLORS.outbound.text },
-      { id: 'black', color: '#000000' },
-    ],
-    textIncoming: [
-      { id: 'black', color: MESSAGE_COLORS.inbound.text },
-      { id: 'white', color: '#FFFFFF' },
-    ],
-    background: [
-      { id: 'white', color: '#FFFFFF' },
-      { id: 'black', color: '#000000' },
-      { id: 'lightGray', color: '#F2F2F7' },
-      { id: 'darkGray', color: '#1C1C1E' },
-    ],
-  };
-
-  // Update the retry handler to update existing messages instead of creating new ones
-  const handleRetry = async (failedMessage: ChatMessage) => {
-    try {
-      // First update the UI status
-      useMessageStore.setState((state) => ({
-        messages: state.messages.map((m) =>
-          m.id === failedMessage.id ? { ...m, status: 'sending' as MessageStatus } : m
-        ),
-      }));
-
-      // Check if this is a temporary message or a real one
-      const isTemp = failedMessage.id.startsWith('temp-');
-
-      if (isTemp) {
-        // For temp messages, just call sendMessage normally
-        const sentMessage = await sendMessage(failedMessage.body, id);
-        
-        // Safely update the messages array
-        if (sentMessage && typeof sentMessage === 'object') {
-          useMessageStore.setState((state) => ({
-            messages: state.messages.map((m) =>
-              m.id === failedMessage.id
-                ? { 
-                    ...m, 
-                    id: 'id' in sentMessage ? sentMessage.id : m.id,
-                    status: 'delivered' as MessageStatus 
-                  }
-                : m
-            ),
-          }));
-        }
-      } else {
-        // For real messages with IDs, update instead of creating new
-        // First update the message in the database
-        const { data, error } = await supabase
-          .from('messages')
-          .update({
-            status: 'sent',
-            // Reset any error fields if they exist
-            error: null,
-            error_code: null,
-            error_message: null,
-          })
-          .eq('id', failedMessage.id)
-          .select();
-
-        if (error) throw error;
-
-        // Use existing retryMessage function if available, otherwise manually update
-        if (typeof retryMessage === 'function') {
-          await retryMessage(failedMessage.id);
-        } else {
-          // Simulate sending through Twilio again
-          const { error: twilioError } = await supabase.functions.invoke(
-            'resend-message',
-            {
-              body: { messageId: failedMessage.id },
-            }
-          );
-
-          if (twilioError) throw twilioError;
-
-          // Update to delivered status after successful resend
-          await supabase
-            .from('messages')
-            .update({ status: 'delivered' })
-            .eq('id', failedMessage.id);
-
-          // Update UI
-          useMessageStore.setState((state) => ({
-            messages: state.messages.map((m) =>
-              m.id === failedMessage.id ? { ...m, status: 'delivered' } : m
-            ),
-          }));
-        }
-      }
-    } catch (error) {
-      console.error('Error retrying message:', error);
-
-      // Revert to failed status in UI
-      useMessageStore.setState((state) => ({
-        messages: state.messages.map((m) =>
-          m.id === failedMessage.id ? { ...m, status: 'failed' } : m
-        ),
-      }));
-    }
-  };
-
-  // Move this outside the renderMessage function
-  const MessageItem = React.memo(
-    ({ item, index }: { item: ChatMessage; index: number }) => {
-      const isOutbound = item.direction === 'outbound';
-      const isNew = index === displayMessages.length - 1;
-      const opacity = useRef(new Animated.Value(1)).current;
-
-      const bubbleColor = isOutbound
-        ? MESSAGE_COLORS.outbound.bubble
-        : MESSAGE_COLORS.inbound.bubble;
-      const textColor = isOutbound
-        ? MESSAGE_COLORS.outbound.text
-        : MESSAGE_COLORS.inbound.text;
-
-      const animatedStyle = {
-        transform: [
-          {
-            scale: isNew
-              ? (isOutbound ? messageAnimation : incomingAnimation).interpolate(
-                  {
-                    inputRange: [0, 1],
-                    outputRange: [0.95, 1],
-                  }
-                )
-              : 1,
-          },
-        ],
-        opacity: isNew
-          ? (isOutbound ? messageAnimation : incomingAnimation).interpolate({
-              inputRange: [0, 1],
-              outputRange: [0.5, 1],
-            })
-          : 1,
-      };
-
-      const flash = useCallback(() => {
-        Animated.sequence([
-          Animated.timing(opacity, {
-            toValue: 0.4,
-            duration: 200,
-            useNativeDriver: true,
-          }),
-          Animated.timing(opacity, {
-            toValue: 1,
-            duration: 200,
-            useNativeDriver: true,
-          }),
-        ]).start();
-      }, [opacity]);
-
-      // Store the flash function ref
-      useEffect(() => {
-        messageRefs.current[item.id] = { flash };
-        return () => {
-          delete messageRefs.current[item.id];
-        };
-      }, [item.id, flash]);
-
-      // Determine which status icon to show
-      const renderStatusIcon = () => {
-        if (!isOutbound) return null; // Only show for outbound messages
-
-        switch (item.status) {
-          case 'sending':
-            return (
-              <MaterialCommunityIcons
-                name="clock-outline"
-                size={14}
-                color="#999"
-              />
-            );
-          case 'sent':
-            return (
-              <MaterialCommunityIcons name="check" size={14} color="#999" />
-            );
-          case 'delivered':
-            return (
-              <MaterialCommunityIcons name="check-all" size={14} color="#999" />
-            );
-          case 'read':
-            return (
-              <MaterialCommunityIcons
-                name="check-all"
-                size={14}
-                color="#2196F3"
-              />
-            );
-          case 'failed':
-            return (
-              <MaterialCommunityIcons
-                name="alert-circle"
-                size={14}
-                color="#F44336"
-              />
-            );
-          default:
-            return null;
-        }
-      };
-
-      return (
-        <Animated.View
-          style={[
-            styles.messageWrapper,
-            isOutbound ? styles.sentWrapper : styles.receivedWrapper,
-            animatedStyle,
-            { opacity },
-          ]}
-        >
-          <View
-            style={[
-              styles.messageBubble,
-              isOutbound ? styles.sentBubble : styles.receivedBubble,
-              { backgroundColor: bubbleColor },
-            ]}
-          >
-            <Text style={[styles.messageText, { color: textColor }]}>
-              {item.body}
-            </Text>
-          </View>
-          <View style={styles.messageFooter}>
-            <Text style={styles.timestamp}>
-              {formatDistanceToNow(new Date(item.created_at), {
-                addSuffix: true,
-              })}
-            </Text>
-            {renderStatusIcon()}
-          </View>
-          {item.status === 'failed' && (
-            <View style={styles.errorContainer}>
-              <Text style={styles.errorText}>Failed to send</Text>
-              <TouchableOpacity
-                style={styles.retryButton}
-                onPress={() => handleRetry(item)}
-              >
-                <Text style={styles.retryText}>Retry</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </Animated.View>
-      );
-    }
-  );
-
-  // Update the renderMessage function to be more reliable
-  const renderMessage = (props: { item: ChatMessage; index: number }) => {
-    return <MessageItem {...props} />;
-  };
-
-  const handleThemeUpdate = async (color: string) => {
-    if (!editingColor || !client || !chatTheme) return;
-
-    const newTheme: ChatTheme = {
-      ...chatTheme,
-      [editingColor]: color,
-    };
-
-    try {
-      // Update in database
-      await updateClient(id, { chat_theme: newTheme });
-
-      // Update MESSAGE_COLORS to reflect the new theme
-      if (editingColor === 'bubbleOutgoing') {
-        MESSAGE_COLORS.outbound.bubble = color;
-      } else if (editingColor === 'bubbleIncoming') {
-        MESSAGE_COLORS.inbound.bubble = color;
-      } else if (editingColor === 'textOutgoing') {
-        MESSAGE_COLORS.outbound.text = color;
-      } else if (editingColor === 'textIncoming') {
-        MESSAGE_COLORS.inbound.text = color;
-      }
-
-      // Update local client state to persist theme
-      useClientStore.setState((state) => ({
-        clients: state.clients.map((c) =>
-          c.id === id ? { ...c, chat_theme: newTheme } : c
-        ),
-      }));
-
-      // Force re-render all messages
-      useMessageStore.setState((state) => ({
-        messages: [...state.messages],
-      }));
-
-      setShowColorPicker(false);
-    } catch (error) {
-      console.error('Failed to update theme:', error);
-      // NO alerts or toasts here
-    }
-  };
-
-  // Update the loadOlderMessages function to properly maintain state
-  const loadOlderMessages = useCallback(async () => {
-    if (isLoadingOlderRef.current || !id || !hasMoreMessages) return;
-
-    try {
-      isLoadingOlderRef.current = true;
-      setLoadingOlderMessages(true);
-
-      // Record the current messages length
-      const oldMessagesLength = messages.length;
-      const currentOffset = scrollPositionRef.current;
-
-      // Load more messages but don't await
-      const promise = loadMoreMessages(id, 100);
-
-      // Wait for render cycle to complete before releasing loading state
-      setTimeout(async () => {
-        await promise;
-
-        // Only update hasMoreMessages if we actually got new messages
-        if (messages.length > oldMessagesLength) {
-          setHasMoreMessages(true);
-        } else {
-          setHasMoreMessages(false);
-        }
-
-        isLoadingOlderRef.current = false;
-        setLoadingOlderMessages(false);
-      }, 300);
-    } catch (error) {
-      console.error('Error loading older messages:', error);
-      isLoadingOlderRef.current = false;
-      setLoadingOlderMessages(false);
-    }
-  }, [id, loadMoreMessages, messages.length]);
-
-  // Fix the scrollToBottom function to better prepare for loading older messages after badge use
-  const scrollToBottom = (animated = true) => {
-    // Only scroll if we have a FlatList ref and messages to show
-    if (!flatListRef.current || displayMessages.length === 0) return;
-
-    console.log('Manually scrolling to bottom of chat');
-
-    // Store current scroll position
-    const currentPosition = scrollPositionRef.current;
-
-    // CRITICAL: Reset ALL loading-related state immediately
-    isLoadingOlderRef.current = false;
-    setLoadingOlderMessages(false);
-    // Important - force hasMoreMessages to true to enable loading again
-    setHasMoreMessages(true);
-    // Reset load attempts counter
-    loadAttemptsRef.current = 0;
-
-    // Use requestAnimationFrame for more reliable scrolling
-    requestAnimationFrame(() => {
-      if (flatListRef.current) {
-        // Perform the scroll
-        flatListRef.current.scrollToOffset({
-          offset: 0,
-          animated,
-        });
-
-        // Clear new messages indicator
-        setHasNewMessages(false);
-        setIsAtBottom(true);
-
-        // Add a secondary reset after scrolling completes
-        setTimeout(() => {
-          console.log('Reset loading flags after scrollToBottom complete');
-          isLoadingOlderRef.current = false;
-          setLoadingOlderMessages(false);
-          setHasMoreMessages(true);
-        }, 300);
-      }
-    });
-  };
-
-  // Add a special handler in handleScroll to detect a recent badge click
-  const handleScroll = (event: any) => {
-    // Store the scroll position immediately to prevent any lag
-    scrollPositionRef.current = event.nativeEvent.contentOffset.y;
-
-    // Near bottom detection (for inverted list, small number = near bottom)
-    const bottomThreshold = 5;
-    const isNearBottom = scrollPositionRef.current < bottomThreshold;
-
-    // Check if we just came from bottom (likely after badge click)
-    const justScrolledFromBottom = isAtBottom && scrollPositionRef.current > 50;
-    if (justScrolledFromBottom) {
-      console.log(
-        'Just scrolled away from bottom after being at bottom - resetting loading state'
-      );
-      isLoadingOlderRef.current = false;
-      setLoadingOlderMessages(false);
-      setHasMoreMessages(true);
-    }
-
-    // CRITICAL: Always reset loading flags on any scroll event
-    // This ensures we can load older messages after any user interaction
-    isLoadingOlderRef.current = false;
-    setLoadingOlderMessages(false);
-
-    // Rest of function remains the same...
-  };
-
-  // Add the toggleMute function back
-  const toggleMute = async () => {
-    if (!client) return;
-
-    try {
-      const newMutedState = !(client.preferences?.muted || false);
-      const newMutedClients = new Set(mutedClients);
-
-      if (newMutedState) {
-        newMutedClients.add(client.id);
-      } else {
-        newMutedClients.delete(client.id);
-      }
-
-      setMutedClients(newMutedClients);
-
-      // Create a proper preferences object
-      const preferences = {
-        muted: newMutedState,
-        ...(client.preferences || {}), // Spread existing preferences if any
-      };
-
-      // Update client in store with full client object
-      updateClient(id, {
-        ...client,
-        preferences: preferences,
-      });
-
-      // Update in database with proper error handling
-      const { error } = await supabase
-        .from('clients')
-        .update({ preferences })
-        .eq('id', client.id);
-
-      if (error) {
-        console.error('Error saving mute preference:', error);
-        // NO alerts or toasts
-      } else {
-        console.log('Client mute preferences saved to database');
-        // NO alerts or toasts for success either
-      }
-    } catch (error) {
-      console.error('Error toggling mute:', error);
-      // NO alerts or toasts
-    }
-  };
-
-  // Also completely disable the markMessagesAsRead function's error handling
+  // Improved markMessagesAsRead function to handle both clients and phone numbers
   const markMessagesAsRead = useCallback(async () => {
-    // Skip if already marking as read or no client
-    if (!id || !client?.id || isMarkingAsRead.current) return;
-
-    // Skip if we're not allowed to mark as read right now
-    if (!canMarkAsRead.current) return;
+    // Skip if already marking as read
+    if (isMarkingAsRead.current) return;
 
     try {
       // Set the flag to prevent recursive calls
       isMarkingAsRead.current = true;
 
-      console.log('Marking messages as read for client:', id);
-
-      // First update messages in database
-      const { error: updateError } = await supabase
-        .from('messages')
-        .update({ read_at: new Date().toISOString() })
-        .eq('client_id', id)
-        .eq('direction', 'inbound')
-        .is('read_at', null);
-
-      if (updateError) {
-        console.error('Error updating message read status:', updateError);
-        // No alerts or toasts, just return
+      const now = new Date().toISOString();
+      const companyId = useCompanyStore.getState().company?.id;
+      
+      if (!companyId) {
+        console.error('No company found, cannot mark messages as read');
         return;
       }
 
-      // Then reset the client's unread count
-      const { error: clientError } = await supabase
-        .from('clients')
-        .update({ unread_count: 0 })
-        .eq('id', id);
+      console.log('Marking messages as read for:', id);
+      
+      // Handle differently based on whether id is a phone number or client id
+      const isPhoneNumber = typeof id === 'string' && id.startsWith('+');
+      
+      if (isPhoneNumber) {
+        // For phone numbers, update messages with matching from_number
+        console.log(`Marking messages as read for phone number: ${id}`);
+        
+        // First update local state for responsiveness
+        useMessageStore.setState(state => ({
+          messages: state.messages.map(msg => {
+            if (msg.company_id === companyId && 
+                msg.direction === 'inbound' && 
+                msg.from_number === id && 
+                !msg.read_at) {
+              return { ...msg, read_at: now };
+            }
+            return msg;
+          })
+        }));
+        
+        // Then update in database
+        const { error } = await supabase
+          .from('messages')
+          .update({ read_at: now })
+          .eq('company_id', companyId)
+          .eq('direction', 'inbound')
+          .eq('from_number', id)
+          .is('read_at', null);
+          
+        if (error) {
+          console.error('Error marking phone messages as read:', error);
+        }
+      } else if (client?.id) {
+        // For clients, use client_id
+        console.log(`Marking messages as read for client: ${client.id}`);
+        
+        // First update local state
+        useMessageStore.setState(state => ({
+          messages: state.messages.map(msg => {
+            if (msg.client_id === client.id && 
+                msg.direction === 'inbound' && 
+                !msg.read_at) {
+              return { ...msg, read_at: now };
+            }
+            return msg;
+          })
+        }));
+        
+        // Then update in database
+        const { error: updateError } = await supabase
+          .from('messages')
+          .update({ read_at: now })
+          .eq('client_id', client.id)
+          .eq('direction', 'inbound')
+          .is('read_at', null);
 
-      if (clientError) {
-        console.error('Error updating client unread count:', clientError);
-        // No alerts or toasts here either
+        if (updateError) {
+          console.error('Error updating message read status:', updateError);
+        }
+
+        // Also reset client's unread count
+        if (typeof client.unread_count !== 'undefined') {
+          // Update client locally first
+          updateClient(client.id, {
+            ...client,
+            unread_count: 0,
+          });
+          
+          // Then update in database
+          const { error: clientError } = await supabase
+            .from('clients')
+            .update({ unread_count: 0 })
+            .eq('id', client.id);
+
+          if (clientError) {
+            console.error('Error updating client unread count:', clientError);
+          }
+        }
       }
-
-      // Update client locally
-      updateClient(id, {
-        ...client,
-        unread_count: 0,
-      });
+      
+      // Force refresh unread counts in the UI by updating the client store
+      useClientStore.getState().fetchClients();
+      
     } catch (error) {
       console.error('Error in markMessagesAsRead:', error);
-      // Silent error handling, no alerts or toasts
     } finally {
       // Clear the flag
       isMarkingAsRead.current = false;
@@ -1540,6 +931,14 @@ function ChatDetailScreen() {
     return '';
   }, [client, id]);
 
+  // Effect to mark messages as read when the chat is opened
+  useEffect(() => {
+    if (id && !isMarkingAsRead.current && canMarkAsRead.current) {
+      console.log('Chat opened, marking messages as read for:', id);
+      markMessagesAsRead();
+    }
+  }, [id, markMessagesAsRead]);
+
   // Just render the chat component directly without the loading check
   return (
     <View style={styles.container}>
@@ -1559,9 +958,11 @@ function ChatDetailScreen() {
               }
             : null
         }
-        chatTheme={chatTheme}
-        onOpenColorPicker={openColorPicker}
-        toggleMute={toggleMute}
+        chatTheme={theme}
+        onOpenColorPicker={() => setShowColorPicker(true)}
+        toggleMute={() => {
+          // Implement mute functionality
+        }}
       />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -1571,14 +972,16 @@ function ChatDetailScreen() {
         <View
           style={[
             styles.content,
-            { backgroundColor: chatTheme.background, flex: 1 },
+            { backgroundColor: theme.background, flex: 1 },
           ]}
         >
           <FlatList
             ref={flatListRef}
             data={displayMessages}
             keyExtractor={(item: ChatMessage) => item.id}
-            renderItem={renderMessage}
+            renderItem={({ item }) => (
+              <MessageItem item={item} />
+            )}
             contentContainerStyle={styles.messagesContainer}
             inverted={true}
             maintainVisibleContentPosition={{
@@ -1603,7 +1006,7 @@ function ChatDetailScreen() {
               loadingOlderMessages ? (
                 <View style={styles.loadMoreContainer}>
                   <ActivityIndicator
-                    color={client?.chat_theme?.bubbleOutgoing || '#007AFF'}
+                    color={theme.bubbleOutgoing}
                     size="small"
                   />
                 </View>
@@ -1619,7 +1022,7 @@ function ChatDetailScreen() {
                   styles.newMessageIndicator,
                   {
                     backgroundColor:
-                      client?.chat_theme?.bubbleOutgoing || '#007AFF',
+                      theme.bubbleOutgoing,
                     shadowColor: '#000',
                     shadowOffset: { width: 0, height: 3 },
                     shadowOpacity: 0.7,
@@ -1752,7 +1155,7 @@ function ChatDetailScreen() {
           </Text>
           <View style={styles.colorGrid}>
             {editingColor &&
-              COLOR_PRESETS[editingColor]?.map((preset) => (
+              theme[editingColor]?.map((preset) => (
                 <TouchableOpacity
                   key={`${editingColor}-${preset.id}`}
                   onPress={async () => {
@@ -1761,7 +1164,7 @@ function ChatDetailScreen() {
                   style={[
                     styles.colorSwatch,
                     { backgroundColor: preset.color },
-                    chatTheme[editingColor] === preset.color &&
+                    theme[editingColor] === preset.color &&
                       styles.selectedSwatch,
                   ]}
                 />
