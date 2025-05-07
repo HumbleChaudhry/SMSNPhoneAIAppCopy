@@ -7,6 +7,7 @@ import { useClientStore } from '../stores/ClientStore';
 import { useMessageStore } from '../stores/MessageStore';
 import { CompanySelector } from './CompanySelector';
 import { MaterialIcons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export function CompanyHeader() {
   const router = useRouter();
@@ -15,7 +16,17 @@ export function CompanyHeader() {
   const [menuVisible, setMenuVisible] = useState(false);
   const [dropdownVisible, setDropdownVisible] = useState(false);
 
-  const handleBackToHub = () => {
+  const handleBackToHub = async () => {
+    // Clear the company from the store first
+    await useCompanyStore.getState().setCompany(null);
+    
+    // Also clear stored company from AsyncStorage
+    try {
+      await AsyncStorage.removeItem('SELECTED_COMPANY');
+    } catch (err) {
+      console.error('Error removing company from storage:', err);
+    }
+    
     // Force disable loading states without affecting company switching
     useCompanyStore.setState({
       loading: false,

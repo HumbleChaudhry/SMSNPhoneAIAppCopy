@@ -2,9 +2,10 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { router, useSegments, useRootNavigationState } from 'expo-router';
 import { supabase } from '../lib/supabase';
 import { Session, User, Provider, OAuthResponse } from '@supabase/supabase-js';
-import { ActivityIndicator, View, Platform } from 'react-native';
+import { ActivityIndicator, View, Platform, Text, StyleSheet } from 'react-native';
 import { useCompanyStore } from '../src/stores/CompanyStore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { MessageSquareText } from 'lucide-react-native';
 
 // Define OAuthProvider type
 type OAuthProvider = Provider;
@@ -453,8 +454,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Display loading indicator while initializing
   if (loading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color="#8F0B0B" />
+      <View style={styles.loadingContainer}>
+        {/* ClientComm Logo */}
+        <View style={styles.logoContainer}>
+          <MessageSquareText color="#8F0B0B" size={60} />
+          <Text style={styles.logoText}>
+            Client<Text style={styles.commText}>Comm</Text>
+          </Text>
+        </View>
       </View>
     );
   }
@@ -487,3 +494,31 @@ function ProtectedRouteManager({ children }: { children: React.ReactNode }) {
   useProtectedRoute(user);
   return <>{children}</>;
 }
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  logoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 40,
+  },
+  logoText: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#333',
+    marginLeft: 12,
+  },
+  commText: {
+    color: '#8F0B0B',
+    fontWeight: 'bold',
+  },
+  loader: {
+    marginTop: 20,
+  },
+});

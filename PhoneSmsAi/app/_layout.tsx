@@ -1,15 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { AuthProvider } from '../contexts/AuthContext';
 import { CompanyProvider } from '../contexts/CompanyContext';
 import { ClientProvider } from '../contexts/ClientContext';
 import { ThemeProvider, Provider as PaperProvider } from 'react-native-paper';
 import { NavigationGuard } from '../src/components/NavigationGuard';
-import { Stack } from 'expo-router';
+import { Stack, router, usePathname, useSegments } from 'expo-router';
 import { ErrorBoundary } from '../src/components/ErrorBoundary';
 import { Toast } from '../src/components/Toast';
 import { theme } from '../src/theme';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { StyleSheet, AppState, Platform } from 'react-native';
+import { StyleSheet, AppState, Platform, View } from 'react-native';
 import { useAuth } from '../contexts/AuthContext';
 import { Easing } from 'react-native';
 import { Asset } from 'expo-asset';
@@ -25,6 +25,10 @@ import { CompanySwitchManager } from '../src/components/CompanySwitchManager';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
 import PendingInvitations from './components/PendingInvitations';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useCompanyStore } from '../src/stores/CompanyStore';
+import { ActivityIndicator, Text } from 'react-native-paper';
+import { MessageSquareText } from 'lucide-react-native';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -73,9 +77,73 @@ function setupBackgroundNotificationHandlers() {
   });
 }
 
+// Custom Navigation Guard component to forcibly redirect from company select if needed
+function CompanyNavigationGuard() {
+  const { user } = useAuth();
+  const pathname = usePathname();
+  const segments = useSegments();
+  const initialCheckRef = useRef(false);
+  const navigationExecutedRef = useRef(false);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    // Only run this check once on app startup
+    if (initialCheckRef.current) return;
+    initialCheckRef.current = true;
+
+    async function checkCompanyAndRedirect() {
+      // Only check if we're logged in and at the company select screen
+      if (!user) {
+        setChecking(false);
+        return;
+      }
+
+      try {
+        // Check if we have a stored company and haven't navigated yet
+        const companyData = await AsyncStorage.getItem('SELECTED_COMPANY');
+        
+        // Only navigate away FROM company select screen
+        // This prevents redundant navigation if we're already going to dashboard
+        if (companyData && pathname === '/(auth)/company/select' && !navigationExecutedRef.current) {
+          // Prevent duplicate navigations by setting the flag first
+          navigationExecutedRef.current = true;
+          
+          // We have a company but we're on the select screen - redirect to dashboard
+          const parsedCompany = JSON.parse(companyData);
+          console.log('*** NAVIGATION GUARD: Found stored company, redirecting from SELECT to dashboard', parsedCompany.name);
+          
+          // Set company in store
+          await useCompanyStore.getState().setCompany(parsedCompany);
+          
+          // Only navigate if we're actually on the company select screen
+          router.replace('/(app)/dashboard');
+        } else if (companyData && !navigationExecutedRef.current) {
+          // If we're not on company select but have a company, just load it silently
+          navigationExecutedRef.current = true;
+          const parsedCompany = JSON.parse(companyData);
+          console.log('*** NAVIGATION GUARD: Found stored company, loading silently:', parsedCompany.name);
+          await useCompanyStore.getState().setCompany(parsedCompany);
+        }
+      } catch (error) {
+        console.error('Error checking company in navigation guard:', error);
+      } finally {
+        setChecking(false);
+      }
+    }
+
+    checkCompanyAndRedirect();
+  }, [user, pathname]);
+
+  // Don't block rendering once the check is complete
+  return null;
+}
+
 export default function RootLayout() {
   const [appIsReady, setAppIsReady] = useState(false);
+  const initialCheckRef = useRef(false);
+  const [initializing, setInitializing] = useState(true);
 
+  // Handle initial app startup and assets loading
   useEffect(() => {
     async function prepare() {
       try {
@@ -140,6 +208,7 @@ export default function RootLayout() {
                 <GestureHandlerRootView style={styles.container}>
                   <NavigationGuard />
                   <OrientationManager />
+                  <CompanyNavigationGuard />
                   <Stack
                     screenOptions={{
                       headerShown: false,

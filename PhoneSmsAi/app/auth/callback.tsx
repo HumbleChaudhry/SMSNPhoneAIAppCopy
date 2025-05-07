@@ -42,7 +42,7 @@ export default function AuthCallback() {
           setStatus('Sign-in successful! Redirecting...');
           
           setTimeout(() => {
-            router.replace('/(app)/dashboard');
+            // router.replace('/(app)/dashboard');
           }, 1000);
         } else {
           // No session yet - wait and retry

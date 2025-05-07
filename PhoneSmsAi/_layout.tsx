@@ -17,6 +17,7 @@ import {
   View,
   ActivityIndicator,
   useColorScheme,
+  Text,
 } from 'react-native';
 import { Asset } from 'expo-asset';
 import * as Font from 'expo-font';
@@ -29,6 +30,7 @@ import { OrientationManager } from './utils/OrientationManager';
 import { ThemeProvider, useTheme } from './contexts/ThemeContext';
 import { useCallStore } from './src/stores/CallStore';
 import IncomingCallNotification from './app/components/call/IncomingCallNotification';
+import { MessageSquareText } from 'lucide-react-native';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -83,8 +85,14 @@ function AppContent() {
   // Show loading indicator while loading company data
   if (authLoading || companyLoading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-        <ActivityIndicator size="large" color="#8F0B0B" />
+      <View style={styles.loadingContainer}>
+        {/* ClientComm Logo */}
+        <View style={styles.logoContainer}>
+          <MessageSquareText color="#8F0B0B" size={60} />
+          <Text style={styles.logoText}>
+            Client<Text style={styles.commText}>Comm</Text>
+          </Text>
+        </View>
       </View>
     );
   }
@@ -193,5 +201,30 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  logoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 40,
+  },
+  logoText: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#333',
+    marginLeft: 12,
+  },
+  commText: {
+    color: '#8F0B0B',
+    fontWeight: 'bold',
+  },
+  loader: {
+    marginTop: 20,
   },
 });

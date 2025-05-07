@@ -23,6 +23,8 @@ import { useClientStore } from '../../src/stores/ClientStore';
 import { useUnreadMessageCount } from '../../src/hooks/useUnreadMessageCount';
 import { BottomTabNavigationOptions } from '@react-navigation/bottom-tabs';
 import { ParamListBase, RouteProp } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { MessageSquareText } from 'lucide-react-native';
 
 export default function AppLayout() {
   const pathname = usePathname();
@@ -34,6 +36,8 @@ export default function AppLayout() {
   const { messages } = useMessageStore();
   const unreadCount = useUnreadMessageCount();
   const [initialLoadAttempted, setInitialLoadAttempted] = useState(false);
+  // Create navigation ref at the component level, not inside useEffect
+  const navigationExecutedRef = useRef(false);
 
   // Initialize resources only when we have a valid company
   useEffect(() => {
@@ -157,12 +161,49 @@ export default function AppLayout() {
     }, [pathname])
   );
 
+  // Check if we have a company on mount
+  useEffect(() => {
+    async function checkCompanyState() {
+      // Wait until we're not loading
+      if (companyLoading) return;
+      
+      // Only continue if we haven't already navigated
+      if (navigationExecutedRef.current) return;
+      
+      // If no company, but we are authenticated, go to company select
+      if (!company && !companyLoading) {
+        console.log('*** APP LAYOUT: No company found, redirecting to company select');
+        
+        // Try to load the company from storage first as a last attempt
+        const companyData = await AsyncStorage.getItem('SELECTED_COMPANY');
+        if (companyData) {
+          const parsedCompany = JSON.parse(companyData);
+          console.log('*** APP LAYOUT: Found company in storage:', parsedCompany.name);
+          await useCompanyStore.getState().setCompany(parsedCompany);
+          return; // Company loaded, no need to redirect
+        }
+        
+        // No company in storage either, redirect to select
+        // Set the flag first to prevent duplicate navigations
+        navigationExecutedRef.current = true;
+        router.replace('/(auth)/company/select');
+      }
+    }
+    
+    checkCompanyState();
+  }, [company, companyLoading]);
+
   return (
     <ScreenErrorBoundary>
       {companyLoading ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#8F0B0B" />
-          <Text style={styles.loadingText}>Loading company data...</Text>
+          {/* ClientComm Logo */}
+          <View style={styles.logoContainer}>
+            <MessageSquareText color="#8F0B0B" size={60} />
+            <Text style={styles.logoText}>
+              Client<Text style={styles.commText}>Comm</Text>
+            </Text>
+          </View>
         </View>
       ) : (
         <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
@@ -320,9 +361,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
   },
-  loadingText: {
-    marginTop: 16,
-    color: '#666666',
+  logoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 40,
+  },
+  logoText: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#333',
+    marginLeft: 12,
+  },
+  commText: {
+    color: '#8F0B0B',
+    fontWeight: 'bold',
+  },
+  loader: {
+    marginTop: 20,
   },
   badge: {
     position: 'absolute',

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   FlatList,
@@ -15,7 +15,7 @@ import {
   Surface,
   IconButton,
 } from 'react-native-paper';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams, usePathname } from 'expo-router';
 import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { useAuth } from '../../../contexts/AuthContext';
 import { supabase } from '../../../lib/supabase';
@@ -25,32 +25,87 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ReorderCompaniesSheet } from '../../../src/components/ReorderCompaniesSheet';
 import { useClientStore } from '../../../src/stores/ClientStore';
 import { useMessageStore } from '../../../src/stores/MessageStore';
+import { MessageSquareText } from 'lucide-react-native';
 
 export default function CompanySelect() {
   const router = useRouter();
+  const pathname = usePathname();
   const { user, signOut } = useAuth();
   const { companies, fetchCompanies, companyLoading, loading, setCompany, company } =
     useCompanyStore();
   const [reorderVisible, setReorderVisible] = useState(false);
   const { skipRefresh } = useLocalSearchParams();
+  const [initialCheckDone, setInitialCheckDone] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const navigationExecutedRef = useRef(false);
 
-  // We're deliberately removing the auto-redirect to dashboard here
-  // because if we've reached this screen, the app index has already determined
-  // we should show the company select screen
-
+  // Check for stored company on mount
   useEffect(() => {
-    // Only force loading states to false
-    useCompanyStore.setState({
-      loading: false,
-      companyLoading: false,
-    });
-    
-    // Only fetch companies if explicitly requested (skipRefresh=false)
-    if (!skipRefresh) {
-      fetchCompanies();
-      useCompanyStore.getState().loadCompanyOrder();
+    async function checkStoredCompany() {
+      try {
+        // Check for a stored company - only redirect if we need to
+        const companyData = await AsyncStorage.getItem('SELECTED_COMPANY');
+        
+        // Only redirect if we're actually on the company select screen
+        // This prevents redundant navigations
+        if (companyData && !skipRefresh && !navigationExecutedRef.current && pathname === '/(auth)/company/select') {
+          // Prevent duplicate navigation
+          navigationExecutedRef.current = true;
+          
+          // We found a company, redirect to dashboard
+          const parsedCompany = JSON.parse(companyData);
+          console.log('*** SELECT SCREEN: Found stored company, redirecting to dashboard:', parsedCompany.name);
+          
+          // Set it in the store
+          await setCompany(parsedCompany);
+          
+          // Navigate to dashboard with a single call
+          router.replace('/(app)/dashboard');
+          return;
+        } else if (companyData && !skipRefresh && !navigationExecutedRef.current) {
+          // Just load the company without redirecting if we're not on company select
+          navigationExecutedRef.current = true;
+          const parsedCompany = JSON.parse(companyData);
+          console.log('*** SELECT SCREEN: Found stored company, loading silently:', parsedCompany.name);
+          await setCompany(parsedCompany);
+        }
+      } catch (error) {
+        console.error('Error checking stored company in select screen:', error);
+      } finally {
+        // Force loading states to false
+        useCompanyStore.setState({
+          loading: false,
+          companyLoading: false,
+        });
+        
+        // Only fetch companies if we're staying on this screen
+        if (!skipRefresh) {
+          fetchCompanies();
+          useCompanyStore.getState().loadCompanyOrder();
+        }
+        
+        setInitialCheckDone(true);
+        setInitialLoading(false);
+      }
     }
-  }, [skipRefresh]);
+    
+    checkStoredCompany();
+  }, []);
+
+  // Show loading indicator while initial check is in progress
+  if (initialLoading) {
+    return (
+      <View style={styles.loadingContainer}>
+        {/* ClientComm Logo */}
+        <View style={styles.logoContainer}>
+          <MessageSquareText color="#8F0B0B" size={60} />
+          <Text style={styles.clientCommLogoText}>
+            Client<Text style={styles.commText}>Comm</Text>
+          </Text>
+        </View>
+      </View>
+    );
+  }
 
   const handleCompanySelect = async (companyId: string) => {
     const lastSelectedId = await AsyncStorage.getItem('lastSelectedCompanyId');
@@ -73,8 +128,13 @@ export default function CompanySelect() {
   if ((loading || companyLoading) && !skipRefresh) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#8F0B0B" />
-        <Text style={styles.loadingText}>Loading your companies...</Text>
+        {/* ClientComm Logo */}
+        <View style={styles.logoContainer}>
+          <MessageSquareText color="#8F0B0B" size={60} />
+          <Text style={styles.clientCommLogoText}>
+            Client<Text style={styles.commText}>Comm</Text>
+          </Text>
+        </View>
       </View>
     );
   }
@@ -94,7 +154,7 @@ export default function CompanySelect() {
           )}
           <View style={styles.companyInfo}>
             <Text variant="titleMedium">{item.name}</Text>
-            {item.phone && <Text variant="bodySmall">{item.phone}</Text>}
+            {item.twilio_phone_number && <Text variant="bodySmall">{item.twilio_phone_number}</Text>}
           </View>
         </View>
       </Card.Content>
@@ -263,5 +323,24 @@ const styles = StyleSheet.create({
   divider: {
     width: '100%',
     marginVertical: 16,
+  },
+  logoContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 40,
+  },
+  clientCommLogoText: {
+    fontSize: 36,
+    fontWeight: 'bold',
+    color: '#333',
+    marginLeft: 12,
+  },
+  commText: {
+    color: '#8F0B0B',
+    fontWeight: 'bold',
+  },
+  loader: {
+    marginTop: 20,
   },
 });

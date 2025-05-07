@@ -101,16 +101,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         smsUrl,
         statusCallback
       });
-        
-      // Purchase the phone number
+
+    // Purchase the phone number
       purchasedNumber = await twilioClient.incomingPhoneNumbers.create({
         phoneNumber: formattedNumber,
         smsUrl,
         statusCallback,
         friendlyName: `Company ${companyId.substring(0, 8)}`
       });
-      
-      console.log(`Successfully purchased number: ${purchasedNumber.phoneNumber} (SID: ${purchasedNumber.sid})`);
+
+    console.log(`Successfully purchased number: ${purchasedNumber.phoneNumber} (SID: ${purchasedNumber.sid})`);
     } catch (purchaseError) {
       // Special handling for common Twilio errors
       let errorDetails = 'Unknown error';
@@ -149,16 +149,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Now associate with company if it's not a temporary ID
     if (companyId && !companyId.startsWith('temp-')) {
       try {
-        // Update the company with the new phone number
-        const { error: updateError } = await supabase
-          .from('companies')
+    // Update the company with the new phone number
+    const { error: updateError } = await supabase
+      .from('companies')
           .update({ 
             twilio_phone_number: purchasedNumber.phoneNumber
           })
-          .eq('id', companyId);
+      .eq('id', companyId);
 
-        if (updateError) {
-          console.error('Error updating company with phone number:', updateError);
+    if (updateError) {
+      console.error('Error updating company with phone number:', updateError);
           // Don't return error, we've already purchased the number
         } else {
           console.log(`Successfully associated number ${purchasedNumber.phoneNumber} with company ${companyId}`);
