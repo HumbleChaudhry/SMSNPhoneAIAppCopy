@@ -2051,6 +2051,16 @@ You should proceed with booking the appointment or responding directly to the cl
 - The client is ONLY interested in future appointments, not past ones
 - If the client asks about "my appointment", they mean FUTURE appointments only
 
+⚠️⚠️ CRITICAL ANTI-HALLUCINATION INSTRUCTIONS ⚠️⚠️
+- DO NOT make up or fabricate ANY appointments that don't exist
+- The client message indicates confusion about appointments previously mentioned
+- VERIFY all appointments in the data before responding
+- If you find NO appointments after current date, tell client they have NO upcoming appointments
+- NEVER tell client they have an appointment unless it explicitly exists in the data
+- If you previously mentioned appointments that don't exist, CORRECT YOURSELF
+- Be extremely literal and factual about appointments - don't assume or guess
+- Client is asking about dates that may be past or non-existent - check the actual data
+
 ⚠️⚠️ CRITICAL APPOINTMENT TIME CHECK INSTRUCTIONS ⚠️⚠️
 - The client is asking about a specific appointment time: "${prompt}"
 - DIRECTLY check if there's a meeting at the time they mentioned
@@ -2100,7 +2110,8 @@ You should proceed with booking the appointment or responding directly to the cl
               try {
                 const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
                 const toolFeedbackResult = await model.generateContent([
-                  { text: pastMeetingsFeedbackPrompt + '\n\n⚠️ REMEMBER: ALWAYS CONVERT TIMES TO COMPANY LOCAL TIME WHEN RESPONDING' }
+                  { text: pastMeetingsFeedbackPrompt + '\n\n⚠️ REMEMBER: ALWAYS CONVERT TIMES TO COMPANY LOCAL TIME WHEN RESPONDING\n\n⚠️ CRITICAL: DO NOT MAKE UP APPOINTMENTS THAT DON\'T EXIST! If you previously mentioned appointments that aren\'t in the data, acknowledge your mistake and provide correct information.' }
+                  
                 ]);
                 
                 const toolFeedbackResponse = await toolFeedbackResult.response;
