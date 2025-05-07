@@ -204,6 +204,7 @@ export default function RootLayout() {
             <ClientProvider>
               <CompanySwitchProvider>
                 <CompanySwitchManager />
+                <LoadingOverlay />
                 <PendingInvitations />
                 <GestureHandlerRootView style={styles.container}>
                   <NavigationGuard />
@@ -264,7 +265,7 @@ export default function RootLayout() {
                     />
                   </Stack>
                   <Toast />
-                  <LoadingOverlay />
+                  
                 </GestureHandlerRootView>
               </CompanySwitchProvider>
             </ClientProvider>
