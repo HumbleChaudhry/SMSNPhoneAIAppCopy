@@ -48,6 +48,7 @@ import ChatHeader from './components/ChatHeader';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { useCompanyStore } from '@/stores/CompanyStore';
+import { refreshMessagesAfterDelay } from '@/stores/MessageStore';
 
 // Message types
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -165,6 +166,7 @@ function ChatDetailScreen() {
     retryMessage,
     loadMoreMessages,
     fetchMessages,
+    refreshClientAssociations,
   } = useMessageStore();
   const { clients, updateClient, markConversationAsRead } = useClientStore();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
@@ -445,11 +447,14 @@ function ChatDetailScreen() {
 
     console.log('Setting up message subscription for chat');
 
-    // Immediately load a large batch of messages
+    // Immediately load a large batch of messages and try to associate orphaned messages
     (async () => {
       try {
         // First fetch all messages
         await fetchMessages();
+
+        // Try to assign client_id to any orphaned messages
+        await useMessageStore.getState().refreshClientAssociations();
 
         // Then load a very large number of messages
         setHasMoreMessages(true);
@@ -524,9 +529,46 @@ function ChatDetailScreen() {
         }
       )
       .subscribe();
+    
+    // Also listen for messages with null client_id that may be related to this chat
+    const phoneNumberSubscription = supabase
+      .channel(`phone_${id}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'messages',
+          filter: 'client_id=is.null', // Look for messages with null client_id
+        },
+        async (payload) => {
+          if (processedMessageIds.has(payload.new.id)) return;
+          
+          // Check if this message is for the current phone number conversation
+          const isPhoneNumber = id.startsWith('+');
+          if (isPhoneNumber) {
+            const inboundMatch = payload.new.direction === 'inbound' && payload.new.from_number === id;
+            const outboundMatch = payload.new.direction === 'outbound' && payload.new.to_number === id;
+            
+            if (inboundMatch || outboundMatch) {
+              // This null client_id message is for this conversation
+              console.log('Found null client_id message for this phone conversation');
+              
+              // Force update the message store to include this message
+              await fetchMessages();
+              
+              if (scrollPositionRef.current > 5) {
+                setHasNewMessages(true);
+              }
+            }
+          }
+        }
+      )
+      .subscribe();
 
     return () => {
       subscription.unsubscribe();
+      phoneNumberSubscription.unsubscribe();
     };
   }, [id, fetchMessages, loadMoreMessages]);
 
@@ -583,7 +625,7 @@ function ChatDetailScreen() {
     return newMessage;
   };
 
-  // Update handleSend to persist status changes to the database
+  // Update handleSend to refresh messages after sending
   const handleSend = async () => {
     if (!message.trim()) return;
 
@@ -657,6 +699,9 @@ function ChatDetailScreen() {
           .update({ status: 'delivered' })
           .eq('id', sentMessage.id);
       }, 1000);
+      
+      // Schedule refresh attempts to catch AI responses
+      refreshMessagesAfterDelay(id);
     } catch (error) {
       console.error('Error sending message:', error);
       // Update the temporary message with failed status

@@ -476,6 +476,10 @@ export default function MessagesScreen() {
       setIsLoading(true);
       try {
         await Promise.all([fetchMessages(), fetchClients()]);
+        
+        // Attempt to associate orphaned messages with clients
+        await useMessageStore.getState().refreshClientAssociations();
+        
         // Mark that we've loaded data at least once
         setInitialDataLoaded(true);
       } finally {
@@ -488,9 +492,9 @@ export default function MessagesScreen() {
       loadData();
     } else {
       // If we already have data, just refresh in the background without showing loader
-      Promise.all([fetchMessages(), fetchClients()]).catch((err) =>
-        console.error('Error refreshing data:', err)
-      );
+      Promise.all([fetchMessages(), fetchClients()])
+        .then(() => useMessageStore.getState().refreshClientAssociations())
+        .catch((err) => console.error('Error refreshing data:', err));
     }
   }, [company?.id, lastUpdated]);
 
@@ -575,8 +579,15 @@ export default function MessagesScreen() {
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await Promise.all([fetchMessages(), fetchClients()]);
-    setRefreshing(false);
+    try {
+      await Promise.all([fetchMessages(), fetchClients()]);
+      // After fetching messages and clients, try to associate orphaned messages
+      await useMessageStore.getState().refreshClientAssociations();
+    } catch (error) {
+      console.error('Error during refresh:', error);
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const renderItem = ({ item }: { item: any }) => {

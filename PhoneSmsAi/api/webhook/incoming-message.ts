@@ -121,15 +121,12 @@ const findCompanyByPhone = async (twilioNumber: string): Promise<any> => {
   console.log('Looking up company by Twilio phone number:', twilioNumber);
   
   try {
-    // First try to find a company with this specific Twilio number
+    // Use the new security definer function to find company by Twilio number
     const { data: company, error } = await supabase
-      .from('companies')
-      .select('id, name')
-      .eq('twilio_phone_number', twilioNumber)
-      .eq('status', 'active')
+      .rpc('find_company_by_twilio_number', { twilio_number: twilioNumber })
       .single();
     
-    if (company) {
+    if (company && typeof company === 'object' && 'name' in company) {
       console.log(`Found company for Twilio number ${twilioNumber}:`, company.name);
       return company;
     }
@@ -388,12 +385,33 @@ async function generateAIResponseForMessage(
       const twilioResponse = await twilioClient.messages.create(messageOptions);
       console.log('✅ Twilio interim message sent:', twilioResponse.sid);
       
+      // Before storing the message, check if we have a client with this phone number
+      let messageClientId = clientId;
+      
+      if (!messageClientId) {
+        // Try to find client by phone number using our security definer function
+        const { data: foundClient, error: clientLookupError } = await supabase
+          .rpc('find_client_by_phone_number', {
+            phone_number: fromNumber,
+            company_id_param: company.id
+          })
+          .single();
+        
+        if (foundClient && typeof foundClient === 'object' && 'id' in foundClient && foundClient.id) {
+          console.log(`Found existing client ${foundClient.id} for phone ${fromNumber}, associating message`);
+          messageClientId = foundClient.id;
+        } else {
+          console.log(`No client found for phone ${fromNumber}, message will have null client_id`);
+          messageClientId = null;
+        }
+      }
+      
       // Store the outgoing message in the database
       const { data: storedMessage, error: storeError } = await supabase
         .from('messages')
         .insert({
           body: response.response,
-          client_id: clientId,
+          client_id: messageClientId,
           company_id: company.id,
           direction: 'outbound',
           message_id: twilioResponse.sid,
@@ -505,32 +523,53 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
     console.log('✅ No duplicate message found');
 
+    // First, look up the company based on the Twilio number that received the message
+    console.log('Looking up company by Twilio number:', parsedBody.To);
+    const companyFromPhone = await findCompanyByPhone(parsedBody.To);
+    
+    // Declare activeCompanies variable to use throughout the function
+    let activeCompanies: Array<{ id: string, name: string, status: string }> | null = null;
+    
+    if (!companyFromPhone) {
+      console.log('Company not found by Twilio number. Falling back to any active company...');
+      activeCompanies = await getActiveCompanies();
+      
+      if (!activeCompanies || activeCompanies.length === 0) {
+        throw new Error('No active company found');
+      }
+      
+      console.log(`Using first active company: ${activeCompanies[0].name} (${activeCompanies[0].id})`);
+    } else {
+      console.log(`Found company by Twilio number: ${companyFromPhone.name} (${companyFromPhone.id})`);
+    }
+    
     // Get or create client
     console.log('Looking up client by phone:', fromNumber);
     let clientData: ClientData;
-    const { data: existingClient } = await supabase
-      .from('clients')
-      .select('id, name, company_id')
-      .eq('phone', fromNumber)
+    
+    // Use security definer function to find client by phone number
+    const { data: existingClient, error: clientLookupError } = await supabase
+      .rpc('find_client_by_phone_number', {
+        phone_number: fromNumber,
+        company_id_param: companyFromPhone ? companyFromPhone.id : (activeCompanies && activeCompanies.length > 0 ? activeCompanies[0].id : null)
+      })
       .single();
 
     if (existingClient) {
       console.log('Found existing client:', existingClient);
-      clientData = existingClient;
+      clientData = existingClient as ClientData;
     } else {
       // Instead of automatically creating a new client, use the company id from the To number
-      console.log('Client not found. Looking up company by phone number...');
-      
-      // Get company based on the Twilio number that received the message using security definer function
-      const companyFromPhone = await findCompanyByPhone(parsedBody.To);
+      console.log('Client not found. Using unknown client placeholder');
         
       if (!companyFromPhone) {
-        // Fallback to any active company using security definer function
-        console.log('Company not found by phone. Falling back to any active company...');
-        const activeCompanies = await getActiveCompanies();
-
+        // We already checked for active companies above, but check again to be safe
         if (!activeCompanies || activeCompanies.length === 0) {
-          throw new Error('No active company found');
+          activeCompanies = await getActiveCompanies();
+          
+          if (!activeCompanies || activeCompanies.length === 0) {
+            throw new Error('No active company found');
+          }
         }
 
         // Use the first active company
@@ -544,7 +583,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           id: `unknown-${fromNumber.replace(/[^0-9]/g, '')}`,
           company_id: companyFromPhone.id
         };
-        console.log(`Found company by phone: ${companyFromPhone.name} (${companyFromPhone.id})`);
+        console.log(`Using company from Twilio number: ${companyFromPhone.name} (${companyFromPhone.id})`);
       }
       
       console.log('Using client placeholder for unknown number:', clientData);
@@ -825,6 +864,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         
         // Store the outgoing message in database for ALL clients
         console.log('Storing outgoing message in database...');
+        
+        // Let our database trigger handle client association if possible
         const { error: outgoingError } = await supabase
           .from('messages')
           .insert({

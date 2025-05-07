@@ -45,7 +45,7 @@ interface MessageState {
 }
 
 interface MessageActions {
-  fetchMessages: (limit?: number, offset?: number, clientId?: string) => Promise<boolean>;
+  fetchMessages: (limit?: number, offset?: number, clientId?: string, forceRefresh?: boolean) => Promise<boolean>;
   sendMessage: (content: string, clientId: string) => Promise<void>;
   subscribeToMessages: () => void;
   unsubscribeFromMessages: () => void;
@@ -55,6 +55,7 @@ interface MessageActions {
   loadMoreMessages: (clientId: string, limit?: number) => Promise<boolean>;
   clearMessages: () => void;
   markMessagesAsRead: (phoneNumber: string) => Promise<void>;
+  refreshClientAssociations: () => Promise<void>;
 }
 
 type MessageStore = MessageState & MessageActions;
@@ -82,9 +83,12 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     console.log('Messages cleared');
   },
 
-  fetchMessages: async (limit = 9999, offset = 0, clientId?: string) => {
+  fetchMessages: async (limit = 9999, offset = 0, clientId?: string, forceRefresh = false) => {
     try {
-      set({ loading: true, error: null });
+      // Only show loading indicator if this isn't a background refresh
+      if (!forceRefresh) {
+        set({ loading: true, error: null });
+      }
       
       // Get current company ID from CompanyStore
       const companyId = useCompanyStore.getState().company?.id;
@@ -238,6 +242,19 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         async (payload) => {
           console.log('Received real-time message update:', payload);
           
+          // Check if we should process this message
+          const companyId = useCompanyStore.getState().company?.id;
+          if (!companyId) {
+            console.log('No company selected, ignoring message update');
+            return;
+          }
+
+          // Only process messages for the current company
+          if (payload.new && typeof payload.new === 'object' && 'company_id' in payload.new && payload.new.company_id !== companyId) {
+            console.log('Message is for a different company, ignoring');
+            return;
+          }
+          
           // We'll handle three types of events
           if (payload.eventType === 'INSERT') {
             console.log('New message received:', payload.new);
@@ -259,111 +276,31 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
               retry_count: payload.new.retry_count
             };
             
-            // Add inbound message to store
+            // Check if this message is already in the store
+            const existingMessage = get().messages.find(msg => msg.id === newMessage.id);
+            if (existingMessage) {
+              console.log('Message already exists in store, skipping:', newMessage.id);
+              return;
+            }
+            
+            // Force fetch messages immediately for any messages - both inbound and outbound
+            // This ensures we catch AI-generated responses and messages with null client_id
+            if (newMessage.direction === 'inbound' || newMessage.direction === 'outbound') {
+              console.log('Refreshing messages after receiving a new message');
+              await get().fetchMessages();
+              return;
+            }
+          } else if (payload.eventType === 'UPDATE') {
+            // Handle message updates (e.g., read status changes)
+            console.log('Message updated:', payload.new);
+            
+            // Update the message in the store
             set(state => ({
               ...state,
-              messages: [newMessage, ...state.messages]
+              messages: state.messages.map(msg => 
+                msg.id === payload.new.id ? {...msg, ...payload.new} : msg
+              )
             }));
-            
-            // Only show notification and vibrate for inbound messages
-            if (newMessage.direction === 'inbound') {
-              console.log('Processing inbound message notification');
-              
-              // Only show notification if this message is for the currently selected company
-              const currentCompany = useCompanyStore.getState().company;
-              if (!currentCompany || currentCompany.id !== newMessage.company_id) {
-                console.log('Message is for a different company than currently selected, skipping notification');
-                return;
-                }
-              
-              // Check if message notifications are enabled
-              let messageNotificationsEnabled = true;
-              try {
-                const savedValue = await AsyncStorage.getItem(MESSAGE_NOTIFICATIONS_KEY);
-                if (savedValue !== null) {
-                  messageNotificationsEnabled = savedValue === 'true';
-                }
-              } catch (error) {
-                console.error('Error loading notification preferences:', error);
-              }
-              
-              // Find client to get the name and check AI settings
-              const allClients = useClientStore.getState().clients;
-              const phoneNumber = newMessage.from_number;
-              const client = allClients.find(c => c.phone === phoneNumber);
-              
-              // Determine if AI is enabled for this client
-              const aiEnabled = client?.preferences?.aiAutoResponseEnabled !== false;
-              const flaggedForHumanAttention = newMessage.metadata?.intent === 'needs_human' || 
-                                              newMessage.body.includes('human assistant will help you');
-              
-              console.log('AI enabled for client:', aiEnabled, 'Flagged for human attention:', flaggedForHumanAttention);
-              
-              // Always update unread status regardless of notification settings
-              try {
-                const clientStore = useClientStore.getState();
-                console.log('ClientStore accessed:', clientStore.clients.length);
-                
-                const messageClient = clientStore.clients.find(c => c.id === newMessage.client_id);
-                console.log('Client found:', messageClient?.id, messageClient?.name);
-                
-                if (messageClient) {
-                  console.log('Updating client with unread message');
-                  // Only update last_message and unread_count - REMOVED has_unread field
-                  clientStore.directUpdateClient({
-                    ...messageClient,
-                    last_message: newMessage.body,
-                    unread_count: (messageClient.unread_count || 0) + 1,
-                    // If flagged for human attention, disable AI responses temporarily
-                    preferences: flaggedForHumanAttention ? 
-                      { ...messageClient.preferences, aiAutoResponseEnabled: false } : 
-                      messageClient.preferences
-                  });
-                  console.log('Client updated with unread status');
-                }
-              } catch (err) {
-                console.error('Client update error:', err);
-              }
-
-              // Only show system notifications if AI is disabled OR it's flagged for human attention  
-              if (!aiEnabled || flaggedForHumanAttention) {
-                // Vibrate device if the app is in foreground
-                if (AppState.currentState === 'active' && Platform.OS !== 'web') {
-                  try {
-                    Vibration.vibrate([0, 200, 100, 200]);
-                    console.log('Device vibration triggered');
-                  } catch (err) {
-                    console.error('Vibration error:', err);
-                  }
-                }
-                  
-                // Only proceed if message notifications are enabled
-                if (messageNotificationsEnabled) {
-                  try {
-                    // Schedule system notifications
-                    await Notifications.scheduleNotificationAsync({
-                      content: {
-                        title: flaggedForHumanAttention 
-                          ? `🔔 ${client?.name || 'Human attention needed'}`
-                          : (client?.name || 'New Message'),
-                        body: newMessage.body.substring(0, 100) + (newMessage.body.length > 100 ? '...' : ''),
-                        data: client 
-                          ? { clientId: client.id } 
-                          : { phoneNumber: phoneNumber },
-                      },
-                      trigger: null, // Send immediately
-                    });
-                    console.log('System notification sent for new message');
-                  } catch (err) {
-                    console.error('Notification error:', err);
-                  }
-                }
-              } else {
-                console.log('Suppressing notification because AI auto-response is enabled for this client');
-              }
-                
-              console.log('Notification handling complete for new message');
-            }
           }
         }
       )
@@ -418,11 +355,11 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       }
       
       // Create optimistic message
-      const optimisticMessage = {
+      const optimisticMessage: Message = {
         id: tempId,
         body: content,
         client_id: isPhoneNumber ? null : clientId,
-        direction: 'outbound',
+        direction: 'outbound' as const,
         status: 'sending',
         created_at: new Date().toISOString(),
         company_id: companyId,
@@ -431,7 +368,9 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       };
       
       // Add to state
-      set(state => ({ messages: [optimisticMessage, ...state.messages] }));
+      set(state => ({ 
+        messages: [optimisticMessage, ...state.messages] 
+      }));
 
       let responseData;
       
@@ -480,19 +419,31 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         responseData = await response.json();
       }
 
-        // Update optimistic message in state with actual message ID
-        set(state => ({
-          messages: state.messages.map(m => 
-            m.id === tempId
-              ? {
-                  ...m, 
-                  status: 'sent',
+      // Update optimistic message in state with actual message ID
+      set(state => ({
+        messages: state.messages.map(m => 
+          m.id === tempId
+            ? {
+                ...m, 
+                status: 'sent',
                 id: responseData?.id || m.id,
                 message_id: responseData?.twilio_sid || responseData?.messageId || null
-                }
-              : m
-          ),
-        }));
+              } as Message
+            : m
+        ),
+      }));
+
+      // Schedule a refresh to catch any potential responses quickly
+      setTimeout(async () => {
+        console.log('Refreshing messages after send to catch AI responses');
+        await get().fetchMessages();
+        
+        // Schedule another refresh after 3 seconds to catch delayed AI responses
+        setTimeout(async () => {
+          console.log('Second refresh for delayed AI responses');
+          await get().fetchMessages();
+        }, 3000);
+      }, 1000);
 
       return responseData;
     } catch (error) {
@@ -504,9 +455,9 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           m.id === tempId
             ? { 
                 ...m, 
-                status: 'error',
+                status: 'failed',
                 error: error instanceof Error ? error.message : 'Failed to send message' 
-              }
+              } as Message
             : m
         ),
       }));
@@ -809,6 +760,79 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       // Refresh messages to ensure consistency
       await get().fetchMessages();
     }
+  },
+
+  // Add the refreshClientAssociations action to the store
+  refreshClientAssociations: async () => {
+    console.log('Refreshing client associations for messages');
+    
+    try {
+      // Use our new database function to find unassociated messages
+      const { data: orphanedMessages, error } = await supabase
+        .rpc('find_unassociated_messages')
+        .limit(100);  // Process in batches of 100
+      
+      if (error) {
+        console.error('Error fetching unassociated messages:', error);
+        return;
+      }
+      
+      console.log(`Found ${orphanedMessages?.length || 0} messages with missing client_id`);
+      
+      if (!orphanedMessages || orphanedMessages.length === 0) return;
+      
+      // Process each orphaned message
+      for (const msg of orphanedMessages) {
+        // For outbound messages, the to_number is the client's phone
+        // For inbound messages, the from_number is the client's phone
+        const phoneNumber = msg.direction === 'inbound' 
+          ? msg.from_number
+          : msg.to_number;
+        
+        if (!phoneNumber) continue;
+        
+        // Use our database function to find client by phone number
+        const { data: foundClient, error: clientError } = await supabase
+          .rpc('find_client_by_phone_number', {
+            phone_number: phoneNumber,
+            company_id_param: msg.company_id
+          })
+          .single();
+        
+        if (clientError) {
+          console.log(`No client found for phone ${phoneNumber}`);
+          continue;
+        }
+        
+        if (foundClient && typeof foundClient === 'object' && 'id' in foundClient) {
+          console.log(`Found client ${foundClient.id} for phone ${phoneNumber}`);
+          
+          try {
+            // Update the message with the client ID in the database
+            const { error: updateError } = await supabase
+              .from('messages')
+              .update({ client_id: foundClient.id })
+              .eq('id', msg.id);
+            
+            if (updateError) {
+              console.error(`Error updating message ${msg.id} with client ${foundClient.id}:`, updateError);
+            } else {
+              console.log(`Successfully associated message ${msg.id} with client ${foundClient.id}`);
+              
+              // Update the local message store to reflect the change
+              get().updateMessageStatus(msg.id, 'delivered');
+            }
+          } catch (error) {
+            console.error(`Error updating client association for message ${msg.id}:`, error);
+          }
+        }
+      }
+      
+      // Refresh messages to ensure we have the latest data
+      await get().fetchMessages(9999, 0, undefined, true);
+    } catch (err) {
+      console.error('Error in refreshClientAssociations:', err);
+    }
   }
 }));
 
@@ -832,4 +856,109 @@ function areMessagesLoadedForClient(clientId: string): boolean {
   // Check if we have at least some messages for this client
   const state = useMessageStore.getState();
   return state.messages.some((msg: Message) => msg.client_id === clientId);
-} 
+}
+
+// Add helper method after generateTempId
+function findClientByPhone(phoneNumber: string | null | undefined): { id: string; phone: string } | null {
+  if (!phoneNumber) return null;
+  
+  // Normalize phone number for consistent comparisons
+  const normalizedPhone = normalizePhoneNumber(phoneNumber);
+  if (!normalizedPhone) return null;
+  
+  // Get clients from store
+  const clients = useClientStore.getState().clients;
+  
+  // Find client with matching phone
+  const client = clients.find(c => normalizePhoneNumber(c.phone) === normalizedPhone);
+  
+  return client ? { id: client.id, phone: client.phone } : null;
+}
+
+// Add a new function to automatically refresh messages when needed after delays
+export async function refreshMessagesAfterDelay(clientIdOrPhone?: string, initialDelay = 1000) {
+  console.log('Scheduling message refresh after delay:', initialDelay);
+  
+  const messageStore = useMessageStore.getState();
+  
+  // Set up a series of refreshes with increasing delays
+  const delays = [initialDelay, 3000, 5000];
+  
+  for (let i = 0; i < delays.length; i++) {
+    await new Promise(resolve => setTimeout(resolve, delays[i]));
+    console.log(`Performing scheduled refresh #${i+1}`);
+    
+    try {
+      await messageStore.fetchMessages(9999, 0, clientIdOrPhone, true);
+    } catch (error) {
+      console.error(`Error in scheduled refresh #${i+1}:`, error);
+    }
+  }
+}
+
+// Add a new action to refresh client associations
+export const refreshClientAssociations = async () => {
+  console.log('Refreshing client associations for messages');
+  const store = useMessageStore.getState();
+  const messages = store.messages;
+  
+  // Look for messages with null client_id but with phone numbers
+  const orphanedMessages = messages.filter(msg => 
+    msg.client_id === null && 
+    (msg.from_number || msg.to_number || msg.metadata?.from || msg.metadata?.to)
+  );
+  
+  console.log(`Found ${orphanedMessages.length} messages with missing client_id`);
+  
+  if (orphanedMessages.length === 0) return;
+  
+  // Process each orphaned message
+  for (const msg of orphanedMessages) {
+    // For outbound messages, the to_number is the client's phone
+    // For inbound messages, the from_number is the client's phone
+    const phoneNumber = msg.direction === 'inbound' 
+      ? msg.from_number
+      : msg.to_number;
+    
+    if (!phoneNumber) continue;
+    
+    // Use our database function to find client by phone number
+    const { data: foundClient, error: clientError } = await supabase
+      .rpc('find_client_by_phone_number', {
+        phone_number: phoneNumber,
+        company_id_param: msg.company_id
+      })
+      .single();
+    
+    if (clientError) {
+      console.log(`No client found for phone ${phoneNumber}`);
+      continue;
+    }
+    
+    if (foundClient && typeof foundClient === 'object' && 'id' in foundClient) {
+      console.log(`Found client ${foundClient.id} for phone ${phoneNumber}`);
+      
+      try {
+        // Update the message with the client ID in the database
+        const { error: updateError } = await supabase
+          .from('messages')
+          .update({ client_id: foundClient.id })
+          .eq('id', msg.id);
+        
+        if (updateError) {
+          console.error(`Error updating message ${msg.id} with client ${foundClient.id}:`, updateError);
+        } else {
+          console.log(`Successfully associated message ${msg.id} with client ${foundClient.id}`);
+          
+          // Update the local message store to reflect the change
+          store.updateMessageStatus(msg.id, 'delivered');
+        }
+      } catch (error) {
+        console.error(`Error updating client association for message ${msg.id}:`, error);
+      }
+    }
+  }
+  
+  // Refresh messages to ensure we have the latest data
+  await store.fetchMessages(9999, 0, undefined, true);
+}; 
