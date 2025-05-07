@@ -119,6 +119,11 @@ export default function AppLayout() {
           Array.from(phoneNumbersWithUnread)
         );
       }
+      if (phoneNumbersWithAI.size > 0) {
+        console.log('Phone numbers with AI auto-responses (excluded from unread count):', 
+          Array.from(phoneNumbersWithAI)
+        );
+      }
       return count;
     },
     [messages, company?.id, clients]

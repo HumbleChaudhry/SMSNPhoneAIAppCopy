@@ -54,7 +54,7 @@ interface MessageActions {
   reassignMessages: (oldClientId: string, newClientId: string) => Promise<void>;
   loadMoreMessages: (clientId: string, limit?: number) => Promise<boolean>;
   clearMessages: () => void;
-  markMessagesAsRead: (idOrPhone: string) => Promise<void>;
+  markMessagesAsRead: (phoneNumber: string) => Promise<void>;
   refreshClientAssociations: () => Promise<void>;
 }
 
@@ -708,138 +708,59 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
     }
   },
 
-  // Enhanced markMessagesAsRead function to handle both client IDs and phone numbers
-  markMessagesAsRead: async (idOrPhone: string) => {
-    if (!idOrPhone) {
-      console.error('markMessagesAsRead: No ID or phone number provided');
-      return;
-    }
-    
-    const company = useCompanyStore.getState().company;
-    if (!company || !company.id) {
-      console.error('markMessagesAsRead: No active company');
-      return;
-    }
-    
+  // Function to mark all messages from a phone number as read
+  markMessagesAsRead: async (phoneNumber: string) => {
     try {
       const now = new Date().toISOString();
-      console.log(`Marking messages as read for: ${idOrPhone}`);
+      const { company } = useCompanyStore.getState();
+      const { clients } = useClientStore.getState();
       
-      // Determine if idOrPhone is a UUID (client ID) or a phone number
-      const isPhoneNumber = idOrPhone.startsWith('+');
-      const clients = useClientStore.getState().clients;
-      
-      if (isPhoneNumber) {
-        const phoneNumber = idOrPhone;
-        
-        // Check if this phone number has AI auto-responses enabled
-        const client = clients.find(c => c.phone === phoneNumber);
-        if (client?.preferences?.aiAutoResponseEnabled === true) {
-          console.log(`Skipping marking messages as read for ${phoneNumber} - AI responses enabled`);
-          return; // Skip updating read status for AI-handled conversations
-        }
-        
-        // First update in local state immediately for responsive UI
-        set(state => {
-          // Create a new messages array with updated read_at
-          const updatedMessages = state.messages.map(msg => {
-            // Check if this is an inbound message from the target phone number
-            if (msg.direction === 'inbound' && 
-                msg.from_number === phoneNumber && 
-                !msg.read_at &&
-                msg.company_id === company.id) {
-              return { ...msg, read_at: now };
-            }
-            return msg;
-          });
-          
-          // Return updated state
-          return { messages: updatedMessages };
-        });
-        
-        // Then update in the database
-        const { error } = await supabase
-          .from('messages')
-          .update({ read_at: now })
-          .eq('company_id', company.id)
-          .eq('from_number', phoneNumber)
-          .eq('direction', 'inbound')
-          .is('read_at', null);
-        
-        if (error) {
-          console.error('Error marking messages as read:', error);
-          // If there was an error, refresh the messages to get the correct state
-          await get().fetchMessages();
-        } else {
-          console.log(`Successfully marked messages from ${phoneNumber} as read`);
-          
-          // Also update the client's unread count if it exists
-          if (client && client.id) {
-            const { error: clientError } = await supabase
-              .from('clients')
-              .update({ unread_count: 0 })
-              .eq('id', client.id);
-              
-            if (clientError) {
-              console.error(`Error updating unread count for client ${client.id}:`, clientError);
-            }
-          }
-        }
-      } else {
-        // It's a client ID
-        const clientId = idOrPhone;
-        const client = clients.find(c => c.id === clientId);
-        
-        if (client?.preferences?.aiAutoResponseEnabled === true) {
-          console.log(`Skipping marking messages as read for client ${clientId} - AI responses enabled`);
-          return;
-        }
-        
-        // First update in local state
-        set(state => {
-          const updatedMessages = state.messages.map(msg => {
-            if (msg.direction === 'inbound' && 
-                msg.client_id === clientId && 
-                !msg.read_at &&
-                msg.company_id === company.id) {
-              return { ...msg, read_at: now };
-            }
-            return msg;
-          });
-          
-          return { messages: updatedMessages };
-        });
-        
-        // Then update in database
-        const { error } = await supabase
-          .from('messages')
-          .update({ read_at: now })
-          .eq('company_id', company.id)
-          .eq('client_id', clientId)
-          .eq('direction', 'inbound')
-          .is('read_at', null);
-          
-        if (error) {
-          console.error(`Error marking messages as read for client ${clientId}:`, error);
-          await get().fetchMessages();
-        } else {
-          console.log(`Successfully marked messages for client ${clientId} as read`);
-          
-          // Reset the client's unread count
-          const { error: clientError } = await supabase
-            .from('clients')
-            .update({ unread_count: 0 })
-            .eq('id', clientId);
-            
-          if (clientError) {
-            console.error(`Error updating unread count for client ${clientId}:`, clientError);
-          }
-        }
+      if (!company) {
+        console.error('No company selected, cannot mark messages as read');
+        return;
       }
       
-      // After marking as read, refresh the client list to update unread badges
-      await useClientStore.getState().fetchClients();
+      // Check if this phone number has AI auto-responses enabled
+      const client = clients.find(c => c.phone === phoneNumber);
+      if (client?.preferences?.aiAutoResponseEnabled === true) {
+        console.log(`Skipping marking messages as read for ${phoneNumber} - AI responses enabled`);
+        return; // Skip updating read status for AI-handled conversations
+      }
       
+      // First update in local state immediately for responsive UI
+      set(state => {
+        // Create a new messages array with updated read_at
+        const updatedMessages = state.messages.map(msg => {
+          // Check if this is an inbound message from the target phone number
+          if (msg.direction === 'inbound' && 
+              msg.from_number === phoneNumber && 
+              !msg.read_at &&
+              msg.company_id === company.id) {
+            return { ...msg, read_at: now };
+          }
+          return msg;
+        });
+        
+        // Return updated state
+        return { messages: updatedMessages };
+      });
+      
+      // Then update in the database - ONLY for inbound messages from this phone number
+      const { error } = await supabase
+        .from('messages')
+        .update({ read_at: now })
+        .eq('company_id', company.id)
+        .eq('from_number', phoneNumber)
+        .eq('direction', 'inbound')
+        .is('read_at', null);
+      
+      if (error) {
+        console.error('Error marking messages as read:', error);
+        // If there was an error, refresh the messages to get the correct state
+        await get().fetchMessages();
+      } else {
+        console.log(`Successfully marked messages from ${phoneNumber} as read`);
+      }
     } catch (error) {
       console.error('Error in markMessagesAsRead:', error);
       // Refresh messages to ensure consistency

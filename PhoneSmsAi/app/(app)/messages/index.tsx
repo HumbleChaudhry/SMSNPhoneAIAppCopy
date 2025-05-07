@@ -387,22 +387,30 @@ export default function MessagesScreen() {
 
     const result = Array.from(conversationMap.values());
     
-    // Calculate unread messages for each conversation by checking read_at field in messages
-    result.forEach(conversation => {
-      // Check for AI enabled status first
-      conversation.aiEnabled = checkAiEnabled(conversation.messages);
-      
+    // Calculate unread counts for each conversation
+    const calculateUnreadCounts = (conversation: Conversation) => {
       // Only count as unread if AI is NOT enabled
       // If AI is enabled, we don't want to show unread indicators
       if (conversation.aiEnabled && 
           conversation.client?.preferences?.aiAutoResponseEnabled === true) {
         conversation.unreadCount = 0; // Force to 0 for AI-handled conversations
       } else {
-        // Calculate unread count based on ONLY inbound messages that don't have read_at
+        // Calculate unread count based on messages that don't have read_at
+        // ONLY count inbound messages without read_at
         conversation.unreadCount = conversation.messages.filter(msg => 
           msg.direction === 'inbound' && !msg.read_at
         ).length;
       }
+      return conversation;
+    };
+    
+    // Make sure this function is called when processing conversations
+    result.forEach(conversation => {
+      // Check for AI enabled status first
+      conversation.aiEnabled = checkAiEnabled(conversation.messages);
+      
+      // Calculate unread counts
+      calculateUnreadCounts(conversation);
     });
     
     // Sort conversations by last message timestamp
@@ -416,16 +424,21 @@ export default function MessagesScreen() {
     // DEBUG: Check unread counts in conversations
     console.log('Conversations with unread messages:', 
       result.filter(c => c.unreadCount > 0).length);
-    console.log('Unread conversation details:', 
-      result.filter(c => c.unreadCount > 0)
-        .map(c => ({
-          name: c.client?.name || 'Unknown',
-          phone: c.phoneNumber,
-          unreadCount: c.unreadCount,
-          messageCount: c.messages.length,
-          unreadMessageIds: c.messages.filter(m => m.direction === 'inbound' && !m.read_at).map(m => m.id.substring(0, 6))
-        }))
-    );
+    
+    if (result.filter(c => c.unreadCount > 0).length > 0) {
+      console.log('Unread conversation details:', 
+        result.filter(c => c.unreadCount > 0)
+          .map(c => ({
+            name: c.client?.name || 'Unknown',
+            phone: c.phoneNumber,
+            unreadCount: c.unreadCount,
+            messageCount: c.messages.length,
+            inboundWithoutReadAt: c.messages.filter(m => m.direction === 'inbound' && !m.read_at).length,
+            unreadMessageIds: c.messages.filter(m => m.direction === 'inbound' && !m.read_at)
+              .map(m => ({ id: m.id.substring(0, 6), body: m.body.substring(0, 15) + '...' }))
+          }))
+      );
+    }
     console.log('================================');
     return result;
   }, [messages, clients, company?.id, company?.twilio_phone_number]);
@@ -596,41 +609,26 @@ export default function MessagesScreen() {
     // Only show AI badge if AI is explicitly enabled
     const aiEnabled = item.client?.preferences?.aiAutoResponseEnabled === true;
     
+    // Function to handle opening a conversation
+    const handleOpenConversation = (phoneNumber: string, clientId?: string) => {
+      // Mark messages as read when opening the conversation
+      if (hasUnread) {
+        useMessageStore.getState().markMessagesAsRead(phoneNumber)
+          .catch(err => console.error('Error marking messages as read:', err));
+      }
+      
+      // Navigate to the conversation
+      if (clientId) {
+        router.push(`/messages/${clientId}`);
+      } else {
+        router.push(`/messages/${phoneNumber}`);
+      }
+    };
+
     return (
       <TouchableOpacity
         style={styles.conversationItem}
-        onPress={() => {
-          if (isUnknownClient) {
-            // For unknown clients, redirect to new client page with phone pre-filled
-            router.push({
-              pathname: '/clients/new',
-              params: { phone: item.phoneNumber },
-            });
-          } else {
-            // Use the same logic as tapping the entire conversation row
-            // Mark messages as read when opening the conversation
-            if (hasUnread) {
-              try {
-                if (item.clientId) {
-                  // For clients, mark by client ID
-                  useMessageStore.getState().markMessagesAsRead(item.clientId);
-                } else {
-                  // For phone numbers, mark by phone
-                  useMessageStore.getState().markMessagesAsRead(item.phoneNumber);
-                }
-              } catch (err) {
-                console.error('Error marking messages as read:', err);
-              }
-            }
-            
-            // Navigate to the conversation
-            if (item.clientId) {
-              router.push(`/messages/${item.clientId}`);
-            } else {
-              router.push(`/messages/${item.phoneNumber}`);
-            }
-          }
-        }}
+        onPress={() => handleOpenConversation(item.phoneNumber, item.clientId)}
       >
         <TouchableOpacity
           style={styles.avatarContainer}
@@ -642,28 +640,7 @@ export default function MessagesScreen() {
                 params: { phone: item.phoneNumber },
               });
             } else {
-              // Use the same logic as tapping the entire conversation row
-              // Mark messages as read when opening the conversation
-              if (hasUnread) {
-                try {
-                  if (item.clientId) {
-                    // For clients, mark by client ID
-                    useMessageStore.getState().markMessagesAsRead(item.clientId);
-                  } else {
-                    // For phone numbers, mark by phone
-                    useMessageStore.getState().markMessagesAsRead(item.phoneNumber);
-                  }
-                } catch (err) {
-                  console.error('Error marking messages as read:', err);
-                }
-              }
-              
-              // Navigate to the conversation
-              if (item.clientId) {
-                router.push(`/messages/${item.clientId}`);
-              } else {
-                router.push(`/messages/${item.phoneNumber}`);
-              }
+              handleOpenConversation(item.phoneNumber, item.clientId);
             }
           }}
         >
