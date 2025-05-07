@@ -272,6 +272,43 @@ const TIMEZONE_CONVERSION_NOTE = (company: any) => `
 - Remember database times are ALWAYS in UTC format
 `;
 
+const TOOL_CALL_EFFICIENCY_NOTE = (company: any) => `
+⚠️⚠️ CRITICAL TOOL CALL EFFICIENCY INSTRUCTIONS ⚠️⚠️
+- You do NOT always need to include a "message" parameter when making tool calls
+- Only include a "message" parameter when the client expects immediate feedback
+- Tool calls that don't require messages:
+  * Initial checkAvailability during a booking flow
+  * getClientMeetings when checking for conflicts
+  * getMeetingTypes when determining available services
+- Tool calls that DO require messages:
+  * Final createMeeting confirmation 
+  * When client directly asks a question that needs a tool to answer
+  * Cancel/edit meeting confirmations
+  * Any tool call that would be the final action in a sequence
+- Examples of efficient tool calls WITHOUT messages:
+  * Client: "Book me tomorrow at 2pm" → Run checkAvailability without message → Then createMeeting WITH message
+  * Client: "Do you have my info?" → Run getClientMeetings without message → Then respond WITH message
+- Use your best judgment to determine when a message is actually needed
+- NEVER send "give me a sec" or "I'm checking" messages when executing tools
+- REMEMBER: You can call multiple tools in sequence without sending a message in between
+
+⚠️⚠️ CRITICAL CURRENT DATE/TIME AWARENESS ⚠️⚠️
+- CURRENT UTC DATETIME IS EXACTLY: ${new Date().toISOString()}
+- TODAY'S DATE IS EXACTLY: ${new Date().toISOString().split('T')[0]}
+- TODAY'S DAY OF WEEK IS: ${new Date().toLocaleString('en-US', { weekday: 'long' })}
+- TOMORROW'S DATE IS EXACTLY: ${new Date(Date.now() + 86400000).toISOString().split('T')[0]}
+- NEXT WEEK STARTS: ${new Date(Date.now() + 7*86400000).toISOString().split('T')[0]}
+- When deciding if a meeting is in the past or future:
+  * Compare the full ISO date string against CURRENT UTC DATETIME
+  * Meetings with timestamps BEFORE ${new Date().toISOString()} are IN THE PAST
+  * Meetings with timestamps AFTER ${new Date().toISOString()} are IN THE FUTURE
+- ALWAYS check the EXACT timestamp to determine if a meeting is upcoming or past
+- Use the FULL ISO timestamp comparison, not just the date portion
+- Meetings TODAY but earlier than current time are still in the past
+- Do NOT mention meetings that occurred in the past unless explicitly asked
+- Always focus on UPCOMING appointments first
+`;
+
 export class CloudAIService {
   private huggingfaceApiKey: string;
   private supabaseUrl: string;
@@ -1013,6 +1050,8 @@ TOOLS:
     const tomorrowDate = new Date(currentDate);
     tomorrowDate.setDate(currentDate.getDate() + 1);
 
+    const toolCallEfficiencyNote = TOOL_CALL_EFFICIENCY_NOTE(company);
+
     return `
 You are an AI assistant for ${knowledge.about || 'a business'}. 
 CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
@@ -1048,6 +1087,8 @@ Instructions:
 ${knowledge.customInstructions || ''}
 
 ${TIMEZONE_INSTRUCTIONS(company, currentDate, tomorrowDate)}
+
+${toolCallEfficiencyNote}
 `;
   }
 
@@ -2217,7 +2258,7 @@ DO NOT proceed to another tool without first responding to confirm what you just
         const isOnlyCheckingAvailability = toolState.originalClientIntent.toLowerCase().includes('check') && 
           !toolState.originalClientIntent.toLowerCase().includes('book') && 
           !toolState.originalClientIntent.toLowerCase().includes('schedule') &&
-          !toolStatealClientIntent.toLowerCase().includes('set up') &&
+          !toolState.originalClientIntent.toLowerCase().includes('set up') &&
           !toolState.originalClientIntent.toLowerCase().includes('make appointment');
         
         console.log(`Is client only checking availability? ${isOnlyCheckingAvailability ? 'YES' : 'NO'}`);
@@ -2609,9 +2650,15 @@ CLIENT INTENT ANALYSIS:
 - Be specific about exactly what you did or didn't do
 
 IMPORTANT TIME INFORMATION:
+- CURRENT UTC DATETIME IS EXACTLY: ${new Date().toISOString()}
+- TODAY'S DATE IS EXACTLY: ${new Date().toISOString().split('T')[0]}
+- TODAY'S DAY OF WEEK IS: ${new Date().toLocaleString('en-US', { weekday: 'long' })}
+- TOMORROW'S DATE IS EXACTLY: ${new Date(Date.now() + 86400000).toISOString().split('T')[0]}
 - ALWAYS use the company's local timezone (${company?.city}, ${company?.country} time) for any time references
 - When mentioning appointment times or dates, specify they are in the client's local timezone
 - If referring to specific times from previous messages, use the exact same format the client used
+- Meetings BEFORE ${new Date().toISOString()} are in the PAST - don't mention them unless explicitly asked
+- Focus on UPCOMING appointments (after ${new Date().toISOString()}) when responding to general inquiries
 
 ONLY provide a plain text response without any JSON formatting.
 `;
