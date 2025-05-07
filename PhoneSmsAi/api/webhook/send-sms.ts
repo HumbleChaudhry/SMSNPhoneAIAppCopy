@@ -88,21 +88,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     console.log(`SMS sent via Twilio: ${twilioResponse.sid}`);
 
-    // Optional: Store message in database if clientId and companyId are provided
-    if (clientId && companyId) {
-      await supabase
-        .from('messages')
-        .insert({
-          body: messageBody,
-          from_number: fromNumber,
-          to_number: to,
-          direction: 'outbound',
-          status: 'sent',
-          client_id: clientId,
-          company_id: companyId,
-          is_ai_response: false,
-          message_id: twilioResponse.sid
-        });
+    // Store message in database regardless of clientId (allowing null)
+    if (companyId) {
+      try {
+        const { data: messageData, error: messageError } = await supabase
+          .from('messages')
+          .insert({
+            body: messageBody,
+            from_number: fromNumber,
+            to_number: to,
+            direction: 'outbound',
+            status: 'sent',
+            client_id: clientId || null, // Allow null client_id
+            company_id: companyId,
+            is_ai_response: false,
+            message_id: twilioResponse.sid,
+            created_at: new Date().toISOString()
+          })
+          .select('id')
+          .single();
+          
+        if (messageError) {
+          console.error('Error storing message in database:', messageError);
+        } else {
+          console.log(`Message stored in database with ID: ${messageData.id}`);
+        }
+      } catch (dbError) {
+        console.error('Error storing message in database:', dbError);
+        // Continue with success response even if database storage fails
+      }
     }
 
     // Return success with Twilio response data

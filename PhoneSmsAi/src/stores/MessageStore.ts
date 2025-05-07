@@ -329,73 +329,56 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
   },
 
   sendMessage: async (content: string, clientId: string) => {
-    // Keep tempId outside try/catch
-    const tempId = generateTempId();
+    const companyId = useCompanyStore.getState().company?.id;
+    if (!companyId) throw new Error('No company selected');
+    
+    // Generate a temporary ID for optimistic updates
+    const tempId = `temp-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     
     try {
-      console.log('Sending message:', { content, clientId });
-      
-      // Get company ID
-      const companyId = useCompanyStore.getState().company?.id;
-      if (!companyId) throw new Error('No company selected');
-      
-      // Determine if this is a phone number
-      const isPhoneNumber = clientId.startsWith('+');
-      
-      // Get company's Twilio phone number
-      const company = useCompanyStore.getState().company;
-      const fromNumber = company?.twilio_phone_number;
-      
-      // Get client phone number if this is a client ID
-      let clientPhone;
-      if (!isPhoneNumber) {
-        const clientsState = useClientStore.getState();
-        const client = clientsState.clients.find(c => c.id === clientId);
-        clientPhone = client?.phone;
-      }
-      
-      // Create optimistic message
-      const optimisticMessage: Message = {
-        id: tempId,
-        body: content,
-        client_id: isPhoneNumber ? null : clientId,
-        direction: 'outbound' as const,
-        status: 'sending',
-        created_at: new Date().toISOString(),
-        company_id: companyId,
-        from_number: fromNumber,
-        to_number: isPhoneNumber ? clientId : clientPhone
-      };
-      
-      // Add to state
-      set(state => ({ 
-        messages: [optimisticMessage, ...state.messages] 
+      // Create an optimistic message that will be replaced with the real one
+      set(state => ({
+        messages: [
+          {
+            id: tempId,
+            body: content,
+            direction: 'outbound',
+            created_at: new Date().toISOString(),
+            status: 'sending',
+            client_id: clientId.startsWith('+') ? null : clientId, // Explicitly set client_id to null for phone numbers
+            company_id: companyId,
+            from_number: useCompanyStore.getState().company?.twilio_phone_number,
+            to_number: clientId.startsWith('+') ? clientId : undefined // Use undefined instead of null
+          } as Message,
+          ...state.messages
+        ]
       }));
-
-      let responseData;
       
-      if (isPhoneNumber) {
-        // For raw phone numbers that aren't clients yet, use the send-sms endpoint
+      let responseData: any = null;
+      
+      // If clientId looks like a phone number, use direct send API
+      if (clientId.startsWith('+')) {
+        console.log(`Sending message directly to phone number: ${clientId}`);
+        
         const response = await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/webhook/send-sms`, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
+            'Content-Type': 'application/json'
           },
           body: JSON.stringify({
+            apiKey: process.env.EXPO_PUBLIC_SMS_API_KEY,
             to: clientId,
-            from: fromNumber, 
             body: content,
-            clientId: null,
             companyId,
-            apiKey: process.env.EXPO_PUBLIC_TWILIO_API_KEY || 'default-key',
-          }),
+            clientId: null // Explicitly set to null for unknown numbers
+          })
         });
-
+        
         if (!response.ok) {
           const errorText = await response.text();
           throw new Error(`API error: ${response.status} ${errorText}`);
         }
-
+        
         responseData = await response.json();
       } else {
         // For actual clients with IDs, use the messages endpoint for proper delivery status
@@ -574,6 +557,8 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
 
     // Handle phone numbers
     if (clientId.startsWith('+')) {
+      console.log(`Loading more messages for phone number: ${clientId}`);
+      
       // Filter messages for this phone number
       const clientMessages = messages.filter((msg: Message) => {
         const fromNumber = String(msg.from_number || msg.metadata?.from || '');
@@ -582,9 +567,12 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
                (msg.direction === 'outbound' && toNumber === clientId);
       });
 
-      // If we have no messages yet, just load the first page
+      // If we have no messages yet, just load the first page with a specific phone number query
       if (clientMessages.length === 0) {
         try {
+          console.log(`No existing messages found for ${clientId}, fetching initial batch`);
+          // IMPORTANT: We need to query messages that are explicitly linked to this phone
+          // number or have null client_id (for unknown numbers)
           const { data, error } = await supabase
             .from('messages')
             .select('*')
@@ -596,6 +584,17 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
           if (error) throw error as PostgrestError;
 
           if (data) {
+            // Log message details for debugging
+            console.log(`Fetched ${data.length} messages for ${clientId}. First message:`, 
+              data.length > 0 ? {
+                id: data[0].id,
+                client_id: data[0].client_id,
+                from: data[0].from_number,
+                to: data[0].to_number,
+                body: data[0].body?.substring(0, 20) + '...'
+              } : 'No messages'
+            );
+            
             // Deduplicate and sort messages
             const messageMap = new Map<string, Message>();
             [...messages, ...data].forEach(msg => {
@@ -622,8 +621,14 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
       );
 
       const oldestMessage = clientMessages[0];
+      console.log(`Oldest message for ${clientId}:`, {
+        id: oldestMessage.id,
+        created_at: oldestMessage.created_at,
+        client_id: oldestMessage.client_id
+      });
 
       try {
+        // Find messages older than the oldest one we have
         const { data, error } = await supabase
           .from('messages')
           .select('*')
@@ -636,6 +641,7 @@ export const useMessageStore = create<MessageStore>((set, get) => ({
         if (error) throw error as PostgrestError;
 
         if (data) {
+          console.log(`Fetched ${data.length} older messages for ${clientId}`);
           // Deduplicate and sort messages
           const messageMap = new Map<string, Message>();
           [...messages, ...data].forEach(msg => {

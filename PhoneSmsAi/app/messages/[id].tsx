@@ -49,6 +49,8 @@ import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { useCompanyStore } from '@/stores/CompanyStore';
 import { refreshMessagesAfterDelay } from '@/stores/MessageStore';
+import { AppState } from 'react-native';
+import { Audio } from 'expo-av';
 
 // Message types
 type MessageStatus = 'sending' | 'sent' | 'delivered' | 'read' | 'failed';
@@ -313,20 +315,30 @@ function ChatDetailScreen() {
     // Create a Map to ensure unique messages by ID
     const messageMap = new Map<string, ChatMessage>();
 
-    const relevantMessages = id.startsWith('+')
+    // Check if we're dealing with a phone number
+    const isPhoneNumber = typeof id === 'string' && id.startsWith('+');
+    
+    // Get relevant messages based on whether we have a client ID or phone number
+    const relevantMessages = isPhoneNumber
       ? messages.filter((m) => {
           if (m.company_id !== companyId) return false;
-          const twilioNumber =
-            m.direction === 'inbound'
-              ? String(m.to_number || m.metadata?.to || '')
-              : String(m.from_number || m.metadata?.from || '');
-          const clientNumber =
-            m.direction === 'inbound'
-              ? String(m.from_number || m.metadata?.from || '')
-              : String(m.to_number || m.metadata?.to || '');
-          return clientNumber === id || twilioNumber === id;
+          
+          // For unknown phone numbers, check the phone numbers in from/to fields
+          const fromNumber = String(m.from_number || m.metadata?.from || '');
+          const toNumber = String(m.to_number || m.metadata?.to || '');
+          
+          // For inbound messages: check if the fromNumber matches the phone number
+          // For outbound messages: check if the toNumber matches the phone number
+          return (m.direction === 'inbound' && fromNumber === id) || 
+                 (m.direction === 'outbound' && toNumber === id);
         })
       : messages.filter((m) => m.client_id === id);
+
+    if (relevantMessages.length === 0 && isPhoneNumber) {
+      console.log(`No messages found for phone number ${id}. This may be a new conversation.`);
+    } else {
+      console.log(`Found ${relevantMessages.length} messages for ${isPhoneNumber ? 'phone number' : 'client'} ${id}`);
+    }
 
     // First, add all non-temporary messages (server-confirmed)
     relevantMessages.forEach((msg) => {
@@ -346,7 +358,10 @@ function ChatDetailScreen() {
           if (
             confirmedMsg.body === msg.body &&
             confirmedMsg.direction === 'outbound' &&
-            confirmedMsg.client_id === msg.client_id
+            // For phone numbers, compare to/from numbers instead of client_id
+            (isPhoneNumber 
+              ? (confirmedMsg.to_number === id)
+              : (confirmedMsg.client_id === msg.client_id))
           ) {
             hasConfirmedVersion = true;
           }
@@ -444,8 +459,11 @@ function ChatDetailScreen() {
 
     // Create subscription only once
     const channelId = `messages_${id}`;
+    
+    // Check if we're dealing with a phone number
+    const isPhoneNumber = typeof id === 'string' && id.startsWith('+');
 
-    console.log('Setting up message subscription for chat');
+    console.log(`Setting up message subscription for ${isPhoneNumber ? 'phone number' : 'client'} ${id}`);
 
     // Immediately load a large batch of messages and try to associate orphaned messages
     (async () => {
@@ -473,63 +491,131 @@ function ChatDetailScreen() {
       }
     })();
 
-    const subscription = supabase
-      .channel(channelId)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'messages',
-          filter: `client_id=eq.${id}`,
-        },
-        async (payload) => {
-          if (processedMessageIds.has(payload.new.id)) return;
+    let subscription;
+    
+    if (isPhoneNumber) {
+      // For phone numbers, we need to create two subscriptions - one for when it's in from_number (inbound)
+      // and one for when it's in to_number (outbound)
+      console.log(`Creating real-time subscription for phone number ${id}`);
+      
+      // Get the company information for this context
+      const currentCompany = useCompanyStore.getState().company;
+      
+      subscription = supabase
+        .channel(channelId)
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'messages',
+            filter: `from_number=eq.${id}`,
+          },
+          async (payload) => handleNewMessage(payload, 'from')
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'messages',
+            filter: `to_number=eq.${id}`,
+          },
+          async (payload) => handleNewMessage(payload, 'to')
+        )
+        .subscribe();
+    } else {
+      // For clients, we can use the client_id filter
+      subscription = supabase
+        .channel(channelId)
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'messages',
+            filter: `client_id=eq.${id}`,
+          },
+          async (payload) => handleNewMessage(payload, 'client')
+        )
+        .subscribe();
+    }
 
-          // For outbound messages, check if we have a matching temp message
-          if (payload.new.direction === 'outbound') {
-            // Find any temp message that matches this content
-            let matchingTempId: string | null = null;
+    // Helper function to handle new messages from real-time subscription
+    const handleNewMessage = async (payload: any, source: 'from' | 'to' | 'client') => {
+      if (processedMessageIds.has(payload.new.id)) return;
+      
+      console.log(`New message from subscription (${source}):`, {
+        id: payload.new.id,
+        direction: payload.new.direction,
+        client_id: payload.new.client_id,
+        from: payload.new.from_number,
+        to: payload.new.to_number
+      });
 
-            pendingMessages.forEach((content, tempId) => {
-              if (content === payload.new.body) {
-                matchingTempId = tempId;
-              }
-            });
+      // For outbound messages, check if we have a matching temp message
+      if (payload.new.direction === 'outbound') {
+        // Find any temp message that matches this content
+        let matchingTempId: string | null = null;
 
-            if (matchingTempId) {
-              // Replace the temp message with the confirmed one
-              useMessageStore.setState((state) => ({
-                messages: state.messages.map((m) =>
-                  m.id === matchingTempId
-                    ? { ...payload.new, status: 'delivered' as MessageStatus }
-                    : m
-                ),
-              }));
-
-              // Remove from pending messages map
-              pendingMessages.delete(matchingTempId);
-              processedMessageIds.add(payload.new.id);
-              return;
-            }
+        pendingMessages.forEach((content, tempId) => {
+          if (content === payload.new.body) {
+            matchingTempId = tempId;
           }
+        });
 
-          // For any other case (inbound or outbound without temp match)
-          processedMessageIds.add(payload.new.id);
+        if (matchingTempId) {
+          console.log('Found matching temp message:', matchingTempId);
+          pendingMessages.delete(matchingTempId);
+
+          // Update temp message with real message
           useMessageStore.setState((state) => ({
-            messages: [
-              { ...payload.new, status: 'delivered' as MessageStatus },
-              ...state.messages,
-            ],
+            messages: state.messages.map((m) =>
+              m.id === matchingTempId
+                ? { ...payload.new, status: 'delivered' }
+                : m
+            ),
           }));
 
-          if (scrollPositionRef.current > 5) {
-            setHasNewMessages(true);
-          }
+          processedMessageIds.add(payload.new.id);
+          return;
         }
-      )
-      .subscribe();
-    
+      }
+
+      // Fetch the latest messages to include this new one
+      await fetchMessages();
+      
+      // If the message was from the other party, show a notification
+      if (payload.new.direction === 'inbound') {
+        // Show a notification if we're in the background
+        if (AppState.currentState !== 'active') {
+          showNotification(client, payload.new.body);
+        }
+
+        // Play a notification sound even if we're in the foreground
+        try {
+          const { sound } = await Audio.Sound.createAsync(
+            require('../../assets/sounds/message.mp3')
+          );
+          await sound.playAsync();
+          setTimeout(() => {
+            sound.unloadAsync().catch(console.error);
+          }, 1000);
+        } catch (err) {
+          console.error('Error playing notification sound:', err);
+        }
+
+        // Mark as read immediately since we're in the message view
+        markMessagesAsRead();
+      }
+
+      // Set new messages flag to show the indicator
+      setHasNewMessages(true);
+      
+      // Add this message ID to processed set
+      processedMessageIds.add(payload.new.id);
+    };
+
     // Also listen for messages with null client_id that may be related to this chat
     const phoneNumberSubscription = supabase
       .channel(`phone_${id}`)
@@ -636,6 +722,12 @@ function ChatDetailScreen() {
     // Create a temporary ID for this message to track it
     const tempId = `temp-${Date.now()}`;
 
+    // Check if id is a phone number (starts with +)
+    const isPhoneNumber = id.startsWith('+');
+    
+    // Get company info from the store
+    const companyInfo = useCompanyStore.getState().company;
+    
     // Create a temporary message with "sending" status
     const tempMessage: ChatMessage = {
       id: tempId,
@@ -643,8 +735,12 @@ function ChatDetailScreen() {
       direction: 'outbound',
       status: 'sending',
       created_at: new Date().toISOString(),
-      client_id: id,
+      // For phone numbers, set client_id to null; otherwise use the client id
+      client_id: isPhoneNumber ? null : id,
       company_id: client?.company_id || '',
+      // Add phone number info explicitly
+      from_number: client?.company_id ? companyInfo?.twilio_phone_number : undefined,
+      to_number: isPhoneNumber ? id : client?.phone
     };
 
     // Add to message store
@@ -668,37 +764,50 @@ function ChatDetailScreen() {
 
     // Send message and handle response
     try {
+      // Use the sendMessage function from MessageStore which handles phone numbers correctly
       const sentMessage = await sendMessage(messageContent, id);
+      
+      console.log('Message sent successfully:', sentMessage);
 
       // Update status to sent - both in local state and database
       useMessageStore.setState((state) => ({
         messages: state.messages.map((m) =>
-          m.id === tempId ? { ...m, id: sentMessage.id, status: 'sent' } : m
+          m.id === tempId 
+            ? { 
+                ...m, 
+                id: (sentMessage && typeof sentMessage === 'object' && 'id' in sentMessage) 
+                  ? sentMessage.id 
+                  : m.id, 
+                status: 'sent'
+              } 
+            : m
         ),
       }));
 
-      // Update status in database
-      await supabase
-        .from('messages')
-        .update({ status: 'sent' })
-        .eq('id', sentMessage.id);
-
-      // After a short delay, update to delivered if we don't have server confirmation yet
-      setTimeout(async () => {
-        useMessageStore.setState((state) => ({
-          messages: state.messages.map((m) =>
-            m.id === tempId || m.id === sentMessage.id
-              ? { ...m, id: sentMessage.id, status: 'delivered' }
-              : m
-          ),
-        }));
-
-        // Also update in database
+      // Update status in database if we have a real message ID
+      if (sentMessage && typeof sentMessage === 'object' && 'id' in sentMessage) {
         await supabase
           .from('messages')
-          .update({ status: 'delivered' })
+          .update({ status: 'sent' })
           .eq('id', sentMessage.id);
-      }, 1000);
+  
+        // After a short delay, update to delivered if we don't have server confirmation yet
+        setTimeout(async () => {
+          useMessageStore.setState((state) => ({
+            messages: state.messages.map((m) =>
+              m.id === tempId || m.id === sentMessage.id
+                ? { ...m, id: sentMessage.id, status: 'delivered' as MessageStatus }
+                : m
+            ),
+          }));
+  
+          // Also update in database
+          await supabase
+            .from('messages')
+            .update({ status: 'delivered' })
+            .eq('id', sentMessage.id);
+        }, 1000);
+      }
       
       // Schedule refresh attempts to catch AI responses
       refreshMessagesAfterDelay(id);
@@ -797,7 +906,7 @@ function ChatDetailScreen() {
       // First update the UI status
       useMessageStore.setState((state) => ({
         messages: state.messages.map((m) =>
-          m.id === failedMessage.id ? { ...m, status: 'sending' } : m
+          m.id === failedMessage.id ? { ...m, status: 'sending' as MessageStatus } : m
         ),
       }));
 
@@ -807,15 +916,21 @@ function ChatDetailScreen() {
       if (isTemp) {
         // For temp messages, just call sendMessage normally
         const sentMessage = await sendMessage(failedMessage.body, id);
-
-        // Replace the temp message with the real one
-        useMessageStore.setState((state) => ({
-          messages: state.messages.map((m) =>
-            m.id === failedMessage.id
-              ? { ...sentMessage, status: 'delivered' as MessageStatus }
-              : m
-          ),
-        }));
+        
+        // Safely update the messages array
+        if (sentMessage && typeof sentMessage === 'object') {
+          useMessageStore.setState((state) => ({
+            messages: state.messages.map((m) =>
+              m.id === failedMessage.id
+                ? { 
+                    ...m, 
+                    id: 'id' in sentMessage ? sentMessage.id : m.id,
+                    status: 'delivered' as MessageStatus 
+                  }
+                : m
+            ),
+          }));
+        }
       } else {
         // For real messages with IDs, update instead of creating new
         // First update the message in the database
@@ -1299,6 +1414,64 @@ function ChatDetailScreen() {
       if (!id) return;
 
       try {
+        // Check if id is a phone number (starts with +)
+        const isPhoneNumber = typeof id === 'string' && id.startsWith('+');
+        
+        // Get company info from the store
+        const companyInfo = useCompanyStore.getState().company;
+        
+        if (isPhoneNumber) {
+          // For phone numbers, we need to check if a client exists with this phone
+          const { data: clientByPhone, error: phoneError } = await supabase
+            .from('clients')
+            .select('*')
+            .eq('phone', id)
+            .eq('company_id', companyInfo?.id || '')
+            .single();
+          
+          if (phoneError && phoneError.code !== 'PGRST116') {
+            // PGRST116 is "No rows returned" - expected for unknown numbers
+            console.error('Error fetching client by phone:', phoneError);
+          }
+          
+          if (clientByPhone) {
+            // Found a client with this phone number, use that
+            console.log('Found client with phone number:', id);
+            updateClient(clientByPhone.id, clientByPhone);
+          } else {
+            // Use the phone number as an unknown client
+            console.log('Creating unknown client for phone number:', id);
+            
+            // CRITICAL FIX: For unknown clients, reset all theme colors to default
+            // to prevent inheriting from previous client conversations
+            MESSAGE_COLORS.outbound.bubble = DEFAULT_THEME.bubbleOutgoing || '#007AFF';
+            MESSAGE_COLORS.outbound.text = DEFAULT_THEME.textOutgoing || '#FFFFFF';
+            MESSAGE_COLORS.inbound.bubble = DEFAULT_THEME.bubbleIncoming || '#E9E9EB';
+            MESSAGE_COLORS.inbound.text = DEFAULT_THEME.textIncoming || '#000000';
+
+            // Create an unknown client object with the phone number
+            const unknownClient: UnknownClient = {
+              id: id, // Use the phone number as the ID
+              name: id, // Use the phone number as the name
+              phone: id,
+              status: 'active',
+              company_id: companyInfo?.id || '',
+              created_at: new Date().toISOString(),
+              chat_theme: DEFAULT_THEME,
+              unread_count: 0,
+              preferences: { muted: false }
+            };
+            
+            // Update the client state with this unknown client
+            if (typeof client === 'undefined') {
+              useClientStore.getState().setClient(unknownClient);
+            }
+          }
+          
+          return;
+        }
+        
+        // Normal client lookup by ID
         const clientResponse = await supabase
           .from('clients')
           .select('*')
@@ -1346,17 +1519,16 @@ function ChatDetailScreen() {
   useEffect(() => {
     if (client?.id && client.id.startsWith('+')) {
       // For unknown clients, reset to default colors
-      MESSAGE_COLORS.outbound.backgroundColor = DEFAULT_THEME.bubbleOutgoing;
-      MESSAGE_COLORS.outbound.textColor = DEFAULT_THEME.textOutgoing;
-      MESSAGE_COLORS.inbound.backgroundColor = DEFAULT_THEME.bubbleIncoming;
-      MESSAGE_COLORS.inbound.textColor = DEFAULT_THEME.textIncoming;
+      MESSAGE_COLORS.outbound.bubble = DEFAULT_THEME.bubbleOutgoing || '#007AFF';
+      MESSAGE_COLORS.outbound.text = DEFAULT_THEME.textOutgoing || '#FFFFFF';
+      MESSAGE_COLORS.inbound.bubble = DEFAULT_THEME.bubbleIncoming || '#E9E9EB';
+      MESSAGE_COLORS.inbound.text = DEFAULT_THEME.textIncoming || '#000000';
     } else if (client?.chat_theme) {
       // For known clients, use their theme
-      MESSAGE_COLORS.outbound.backgroundColor =
-        client.chat_theme.bubbleOutgoing;
-      MESSAGE_COLORS.outbound.textColor = client.chat_theme.textOutgoing;
-      MESSAGE_COLORS.inbound.backgroundColor = client.chat_theme.bubbleIncoming;
-      MESSAGE_COLORS.inbound.textColor = client.chat_theme.textIncoming;
+      MESSAGE_COLORS.outbound.bubble = client.chat_theme.bubbleOutgoing || '#007AFF';
+      MESSAGE_COLORS.outbound.text = client.chat_theme.textOutgoing || '#FFFFFF';
+      MESSAGE_COLORS.inbound.bubble = client.chat_theme.bubbleIncoming || '#E9E9EB';
+      MESSAGE_COLORS.inbound.text = client.chat_theme.textIncoming || '#000000';
     }
   }, [client]);
 
