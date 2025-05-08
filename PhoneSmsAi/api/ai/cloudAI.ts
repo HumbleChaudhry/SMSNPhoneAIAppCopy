@@ -442,7 +442,14 @@ export class CloudAIService {
       }
 
       // Fetch client's upcoming and recent meetings for reference - ONLY if not a generator/reminder
-      let clientMeetings: any = {};
+      let clientMeetings: { 
+        all_meetings?: any[]; 
+        future_meetings?: any[]; 
+        past_meetings?: any[];
+        has_future_meetings?: boolean;
+        has_past_meetings?: boolean;
+        current_time?: string;
+      } = {};
       if (!isGeneratorOrReminder) {
         try {
           // Only attempt to fetch meetings if we have a valid client_id
@@ -643,22 +650,41 @@ Meeting Types:
 ${JSON.stringify(meetingTypes || [], null, 2)}
 
 Client Appointments:
-${JSON.stringify(clientMeetings.map((meeting: any) => ({
-  id: meeting.id,
-  title: meeting.title,
-  date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric' 
-  }),
-  time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
-    minute: '2-digit',
-    hour12: true 
-  }),
-  status: meeting.status,
-  serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
-})), null, 2)}
+${clientMeetings && Array.isArray(clientMeetings.all_meetings) ? 
+  JSON.stringify(clientMeetings.all_meetings.map((meeting: any) => ({
+    id: meeting.id,
+    title: meeting.title,
+    date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric' 
+    }),
+    time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
+      hour: 'numeric', 
+      minute: '2-digit',
+      hour12: true 
+    }),
+    status: meeting.status,
+    serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
+  })), null, 2) 
+  : (clientMeetings && Array.isArray(clientMeetings) ? 
+      JSON.stringify(clientMeetings.map((meeting: any) => ({
+        id: meeting.id,
+        title: meeting.title,
+        date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
+          weekday: 'long',
+          month: 'long',
+          day: 'numeric' 
+        }),
+        time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
+          hour: 'numeric', 
+          minute: '2-digit',
+          hour12: true 
+        }),
+        status: meeting.status,
+        serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
+      })), null, 2)
+      : JSON.stringify([]))}
 
 CONTEXT:
 - Business hours: ${company?.business_hours || JSON.stringify({})}
