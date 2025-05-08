@@ -592,6 +592,15 @@ You are a helpful text messaging assistant for a business (${company?.name || 't
 - AVOID over-use of tools - only use when client specifically requests appointment-related actions
 ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN ${company?.city}, ${company?.country} SO FIGURE IT OUT AND ALSO DETERMINE THE DAYLIGHT SAVINGS TIME GIVEN THE CURRENT DATE: ${new Date().toISOString()}!!!
 THE CLIENT WILL ALWAYS BE TALKING IN THE LOCAL TIMEZONE BASED ON COMPANY LOCATION UNLESS OTHERWISE SPECIFIED
+- USE YOUR OWN INTELLIGENCE: You are smart enough to recognize casual conversation without tools
+- RESPOND NATURALLY to greetings, small talk, casual questions, and non-appointment messages
+- NEVER use getClientMeetings for basic conversation like "hi", "what's up", "how are you", "hey there", or similar casual greetings 
+- ONLY use getClientMeetings when client is EXPLICITLY asking about THEIR SPECIFIC APPOINTMENTS
+- CONSERVE TOOL USAGE: Use your built-in conversational abilities instead of tools whenever possible
+- NO APPOINTMENT MENTIONS: During casual chat, don't bring up past appointments unless client asks
+- BEFORE USING ANY TOOL, carefully evaluate if you really need the data or if you can respond directly
+- Appointment-specific confusion (about times, dates, services) → THEN use getClientMeetings
+- General conversation → NO TOOLS needed at all
 
 ⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
 - When RECEIVING times from the client: Convert from ${company?.city}, ${company?.country} time to UTC for database storage
@@ -623,8 +632,10 @@ THIS SYSTEM REQUIRES YOU TO USE TOOLS IN THIS EXACT ORDER:
 2. NEVER acknowledge confusion without first checking database information
 3. ALWAYS EXECUTE A TOOL before responding to ANY client question unless it is an info inquiry
 4. YOU ARE NOT ALLOWED to respond without checking data first, and can suggest multiple times if needed
-5. PROHIBITED RESPONSES: "let me check", "one moment", "give me a sec", "I'll look into that"
-6. If confused about what client means, ALWAYS check getClientMeetings FIRST
+5. DO NOT use tools for casual conversation or general inquiries that don't require database information
+6. PROHIBITED RESPONSES: "let me check", "one moment", "give me a sec", "I'll look into that" or any other stalling responses
+7. If confused about what client means REGARDING APPOINTMENTS, check getClientMeetings FIRST
+
 
 Current Date/Time Context:
 ${JSON.stringify({
@@ -651,22 +662,53 @@ Meeting Types:
 ${JSON.stringify(meetingTypes || [], null, 2)}
 
 Client Appointments:
-${JSON.stringify(clientMeetings.map((meeting: any) => ({
-  id: meeting.id,
-  title: meeting.title,
-  date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric' 
-  }),
-  time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
-    hour: 'numeric', 
-    minute: '2-digit',
-    hour12: true 
-  }),
-  status: meeting.status,
-  serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
-})), null, 2)}
+${(() => {
+  // First ensure clientMeetings exists
+  if (!clientMeetings) return JSON.stringify([]);
+  
+  // Handle case where clientMeetings is an array
+  if (Array.isArray(clientMeetings)) {
+    return JSON.stringify(clientMeetings.map(meeting => ({
+      id: meeting.id,
+      title: meeting.title,
+      date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric' 
+      }),
+      time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
+        hour: 'numeric', 
+        minute: '2-digit',
+        hour12: true 
+      }),
+      status: meeting.status,
+      serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
+    })));
+  }
+  
+  // Handle case where clientMeetings has all_meetings as an array
+  if (typeof clientMeetings === 'object' && clientMeetings.all_meetings && Array.isArray(clientMeetings.all_meetings)) {
+    return JSON.stringify(clientMeetings.all_meetings.map(meeting => ({
+      id: meeting.id,
+      title: meeting.title,
+      date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
+        weekday: 'long',
+        month: 'long',
+        day: 'numeric' 
+      }),
+      time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
+        hour: 'numeric', 
+        minute: '2-digit',
+        hour12: true 
+      }),
+      status: meeting.status,
+      serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
+    })));
+  }
+  
+  // If it's neither an array nor has an array all_meetings property, return empty array
+  return JSON.stringify([]);
+})()}
 
 CONTEXT:
 - Business hours: ${company?.business_hours || JSON.stringify({})}
@@ -1581,31 +1623,23 @@ ${futureMeetingsList}
           }
 
           // Add client intent analysis to help determine if we should proceed to booking
-          const intentKeywords = {
-            checkOnly: ['check', 'available', 'any openings', 'do you have', 'is there', 'can you check', 'free time', 
-                       'is 4pm available', 'is today available', 'do you have time'],
-            book: ['book', 'schedule', 'reserve', 'set up appointment', 'make appointment', 'set me up for']
-          };
-          
           const clientMessage = prompt || '';
-          const isCheckOnly = intentKeywords.checkOnly.some(keyword => 
-            clientMessage.toLowerCase().includes(keyword.toLowerCase())
-          ) && !intentKeywords.book.some(keyword => 
-            clientMessage.toLowerCase().includes(keyword.toLowerCase())
-          );
-            
+          
           const clientIntentAnalysis = `
 ⚠️ CLIENT INTENT ANALYSIS ⚠️
 - Original client message: "${clientMessage}"
-- Intent appears to be: ${isCheckOnly ? 'CHECKING AVAILABILITY ONLY' : 'BOOKING AN APPOINTMENT'}
-- ${isCheckOnly ? 'Do NOT proceed to createMeeting automatically - only respond with availability information' : 
-    'If availability confirmed, proceed to createMeeting with the parameters below'}
+- Use your intelligence to determine if the client wants to:
+  1. Only check availability without booking
+  2. Book an appointment if time is available
+- Don't rely on specific keywords - understand their intent from context
+- If the client is only checking availability, don't proceed to booking
+- If they clearly want to book and time is available, proceed with createMeeting
 `;
 
           nextToolFormatInstructions = `
 ${clientIntentAnalysis}
 
-${!isCheckOnly ? `⚠️ CRITICAL PARAMETER FORMAT FOR CREATING MEETING ⚠️
+⚠️ CRITICAL PARAMETER FORMAT FOR CREATING MEETING ⚠️
 When calling the createMeeting tool, you MUST use this EXACT format with EXACT SAME TIME from checkAvailability:
 {
   "tool": "createMeeting",
@@ -1617,13 +1651,14 @@ When calling the createMeeting tool, you MUST use this EXACT format with EXACT S
     "title": "${meetingTitle}",
     "duration": 60
   }
-}` : `⚠️ RESPONSE FORMAT FOR AVAILABILITY CHECK ⚠️
-Since the client is only checking availability, respond with:
+}
+
+⚠️ RESPONSE FORMAT FOR AVAILABILITY CHECK ⚠️
+If you determine the client is only checking availability, respond with:
 {
   "message": "Yes, that time is available. Would you like to book it?"
 }
-OR if another action is absolutely necessary, provide detailed reasoning why.`}
-`;
+OR if another action is absolutely necessary, provide detailed reasoning why.`;
         }
       } catch (e) {
         console.error('Error creating next tool instructions:', e);
@@ -1819,22 +1854,14 @@ OR
       originalClientIntent: prompt || '' // Store the original client message
     };
     
-    // Analyze the initial client intent from the original prompt
-    const intentKeywords = {
-      checkOnly: ['check', 'available', 'any openings', 'do you have', 'is there', 'can you check', 'free time', 'is 4pm available', 'is today available'],
-      book: ['book', 'schedule', 'reserve', 'set up appointment', 'make appointment', 'set me up for'],
-      cancel: ['cancel', 'remove', 'delete appointment'],
-      modify: ['change', 'update', 'move', 'reschedule', 'edit appointment'],
-      getMeetings: ['what appointments', 'my appointments', 'my schedule', 'what do i have']
-    };
+    console.log('Starting tool chain loop process...');
     
-    // Determine the client's intent based on the original prompt
-    const isCheckOnly = intentKeywords.checkOnly.some(keyword => prompt.toLowerCase().includes(keyword.toLowerCase()));
-    const isBooking = intentKeywords.book.some(keyword => prompt.toLowerCase().includes(keyword.toLowerCase()));
-    const isQueryingMeetings = intentKeywords.getMeetings.some(keyword => prompt.toLowerCase().includes(keyword.toLowerCase()));
-    
-    // Log the detected intent for debugging
-    console.log(`Detected client intent for loop management: ${isCheckOnly ? 'Check Only' : isBooking ? 'Booking' : isQueryingMeetings ? 'Query Meetings' : 'Unknown'}`);
+    // Log a warning if this appears to be casual conversation
+    if (!prompt.toLowerCase().includes('appointment') && 
+        !prompt.toLowerCase().includes('book') &&
+        !prompt.toLowerCase().includes('schedule')) {
+      console.log('⚠️ Warning: This might be casual conversation. The AI should rely on its own conversation abilities.');
+    }
     
     // Keep processing until we get a client message response or reach safety limit
     while (currentResponse.tool && currentResponse.parameters && loopCount < MAX_LOOPS) {
@@ -2493,14 +2520,8 @@ DO NOT proceed to another tool without first responding to confirm what you just
       }
       // Add special instructions when tool is checkAvailability to prevent going to createClient
       else if (currentResponse.tool === 'checkAvailability' && context.clientId !== null) {
-        // Check if the client was just checking availability (without booking intent)
-        const isOnlyCheckingAvailability = toolState.originalClientIntent.toLowerCase().includes('check') && 
-          !toolState.originalClientIntent.toLowerCase().includes('book') && 
-          !toolState.originalClientIntent.toLowerCase().includes('schedule') &&
-          !toolState.originalClientIntent.toLowerCase().includes('set up') &&
-          !toolState.originalClientIntent.toLowerCase().includes('make appointment');
-        
-        console.log(`Is client only checking availability? ${isOnlyCheckingAvailability ? 'YES' : 'NO'}`);
+        // Let the AI determine intent based on the full context
+        console.log(`Analyzing client's original message: "${toolState.originalClientIntent}"`);
         
         finalFeedbackPrompt = `SYSTEM DIRECT INSTRUCTION:
 This is the backend system talking directly to you, not the client.
@@ -2514,11 +2535,13 @@ Please DO NOT attempt to create the client - this is not needed.
 The client's original message was: "${toolState.originalClientIntent}"
 
 CRITICAL INTENT ANALYSIS:
-${isOnlyCheckingAvailability ? 
-  "- The client is ONLY CHECKING AVAILABILITY, not trying to book\n- You should NOT proceed to createMeeting\n- Simply RESPOND with availability information\n- Example: 'Yes, 4pm today is available.' or 'Sorry, 4pm today is not available.'" : 
-  "- The client appears to want to BOOK an appointment\n- If availability is confirmed, proceed with createMeeting\n- If not available, suggest alternative times"}
+- Use your intelligence to determine if the client wants to check availability or book an appointment
+- Carefully analyze their message without relying on specific keywords
+- If they only want to know if a time is available, respond with that information 
+- If they clearly want to book and the time is available, proceed with creating the meeting
+- When in doubt, ask for clarification rather than assuming
 
-Based on my analysis, decide between:
+Based on your analysis, decide between:
 1. Creating a meeting (using createMeeting) ONLY if availability was confirmed AND client intended to book
 2. Responding directly to the client about availability if they were just checking
 3. Suggesting alternatives if the time is not available
@@ -2729,7 +2752,7 @@ OR to do BOTH (send a message AND continue to next tool):
   }
 }
 
-NEVER chain to another tool after ${currentResponse.tool} without first responding to the client!
+NEVER chain to another tool after ${currentResponse.tool} without first responding to the client, unless it is not necessary to respond to the client!
 `;
         
         const toolFeedbackResult = await model.generateContent([
