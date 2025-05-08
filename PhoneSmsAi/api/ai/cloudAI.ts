@@ -592,6 +592,35 @@ You are a helpful text messaging assistant for a business (${company?.name || 't
 - AVOID over-use of tools - only use when client specifically requests appointment-related actions
 ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN ${company?.city}, ${company?.country} SO FIGURE IT OUT AND ALSO DETERMINE THE DAYLIGHT SAVINGS TIME GIVEN THE CURRENT DATE: ${new Date().toISOString()}!!!
 THE CLIENT WILL ALWAYS BE TALKING IN THE LOCAL TIMEZONE BASED ON COMPANY LOCATION UNLESS OTHERWISE SPECIFIED
+
+⚠️⚠️ SERVICE TYPE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
+- NEVER assume which service type the client wants - ALWAYS verify explicitly
+- When client asks to book without specifying service type, ASK WHICH SERVICE they want
+- If client says "book it" or "can you book that?" - verify WHICH SERVICE they mean
+- Present available service options and ask for their choice
+- Do not proceed with booking until service type is explicitly confirmed
+- BEFORE running createMeeting, make sure you have explicit confirmation of:
+  1. The exact SERVICE TYPE client wants (don't guess - ask!)
+  2. The DATE and TIME they want
+  3. Confirmation they want to book (not just checking availability)
+
+⚠️⚠️ TIMEZONE CONVERSION - CRITICAL INSTRUCTION ⚠️⚠️  
+- CONVERT ALL TIMES PROPERLY: When client says "2pm" they mean ${company?.city}, ${company?.country} LOCAL TIME
+- For ${company?.city}, ${company?.country}, carefully calculate the correct UTC offset based on date:
+  * Check if date falls within Daylight Saving Time for the location
+  * Apply the correct UTC offset (UTC-6 or UTC-7 for Calgary, depending on DST)
+  * Be precise with calculations - UTC time must be EXACT
+- When displaying times to client, ALWAYS convert from UTC to ${company?.city}, ${company?.country} time
+- Use consistent time format when talking to clients (e.g., "2:00 PM MDT" for Calgary)
+- VALIDATION STEP: Before booking, verify time conversion is correct by:
+  1. Taking client's local time request (e.g., "2pm May 9")
+  2. Converting to UTC for database storage
+  3. Converting back to local time and CHECKING it matches original request
+  4. Only then proceed with booking
+- AVOID TIME CONFUSION: If client says "2pm" and you convert to UTC (e.g., "18:00 UTC"), 
+  when showing confirmation, convert BACK to local time ("2:00 PM MDT")
+- NEVER send redundant messages - if you check availability and it's available, DON'T send a separate message first
+
 - USE YOUR OWN INTELLIGENCE: You are smart enough to recognize casual conversation without tools
 - RESPOND NATURALLY to greetings, small talk, casual questions, and non-appointment messages
 - NEVER use getClientMeetings for basic conversation like "hi", "what's up", "how are you", "hey there", or similar casual greetings 
@@ -1190,6 +1219,33 @@ ${knowledge.customInstructions || ''}
 ${TIMEZONE_INSTRUCTIONS(company, currentDate, tomorrowDate)}
 
 ${toolCallEfficiencyNote}
+
+⚠️⚠️ SERVICE TYPE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
+- NEVER assume which service type the client wants - ALWAYS verify explicitly
+- When client asks to book without specifying service type, ASK WHICH SERVICE they want
+- If client says "book it" or "can you book that?" - verify WHICH SERVICE they mean
+- Present available service options and ask for their choice
+- Do not proceed with booking until service type is explicitly confirmed
+- BEFORE running createMeeting, make sure you have explicit confirmation of:
+  1. The exact SERVICE TYPE client wants (don't guess - ask!)
+  2. The DATE and TIME they want
+  3. Confirmation they want to book (not just checking availability)
+
+⚠️⚠️ TIMEZONE CONVERSION - CRITICAL INSTRUCTION ⚠️⚠️  
+- CONVERT ALL TIMES PROPERLY: When client says "2pm" they mean ${company?.city}, ${company?.country} LOCAL TIME
+- For ${company?.city}, ${company?.country}, carefully calculate the correct UTC offset based on date:
+  * Check if date falls within Daylight Saving Time for the location
+  * Apply the correct UTC offset (UTC-6 or UTC-7 for Calgary, depending on DST)
+  * Be precise with calculations - UTC time must be EXACT
+- When displaying times to client, ALWAYS convert from UTC to ${company?.city}, ${company?.country} time
+- Use consistent time format when talking to clients (e.g., "2:00 PM MDT" for Calgary)
+- VALIDATION STEP: Before booking, verify time conversion is correct by:
+  1. Taking client's local time request (e.g., "2pm May 9")
+  2. Converting to UTC for database storage
+  3. Converting back to local time and CHECKING it matches original request
+  4. Only then proceed with booking
+- AVOID TIME CONFUSION: If client says "2pm" and you convert to UTC (e.g., "18:00 UTC"), 
+  when showing confirmation, convert BACK to local time ("2:00 PM MDT")
 `;
   }
 
@@ -2644,28 +2700,43 @@ ${currentResponse.tool === 'cancelMeeting' ?
 - The client will receive NO RESPONSE if you don't include a "message" field!` : ''}
 
 ${currentResponse.tool === 'checkAvailability' ? 
-`YOU HAVE JUST CHECKED AVAILABILITY. THE CLIENT IS WAITING FOR CONFIRMATION.
-- You MUST tell the client whether their requested time is available
+`YOU HAVE JUST CHECKED AVAILABILITY. 
 - Looking at the result: ${JSON.stringify(lastToolResult?.content?.[0]?.text || '{}')}
 - If "available": true - the time IS available and you should:
-  1. Confirm to the client that the time is available
-  2. AND THEN immediately proceed to createMeeting in the SAME response
-- Your response MUST include BOTH: 
-  * A message confirming availability 
-  * AND the next createMeeting tool call
-- Example structure when available:
+  1. VERIFY THE SERVICE TYPE the client wants before proceeding
+  2. If client said "book it" or "can you book that" WITHOUT specifying service: ASK WHICH SERVICE first
+  3. Available services from the result: ${JSON.stringify(JSON.parse(lastToolResult?.content?.[0]?.text || '{}')?.meetingTypes?.map((mt: any) => mt.name) || [])}
+  4. DO NOT assume which service they want - verify explicitly
+
+- IMPORTANT - AVOID SENDING MULTIPLE MESSAGES:
+  * DO NOT send a message saying "The time is available" followed by another message with booking confirmation
+  * If client clearly wants to book and has specified service type, proceed DIRECTLY to createMeeting
+  * Only if client has NOT specified service type, ask them which service they want before booking
+  * Avoid redundant messaging by combining availability confirmation and booking in ONE RESPONSE
+
+- When availability is confirmed and service type is verified:
+  * Proceed to createMeeting tool in the SAME response without sending an interim message
+  * After createMeeting completes, THEN send ONE FINAL message with booking confirmation
+
+- EXAMPLE FORMAT FOR RESPONSE:
 {
-  "message": "Great news! That time is available. I'll book your Initial Consultation for tomorrow at 12 PM in your local time right now.",
+  "message": "Great news! That time is available. I'll book your [VERIFIED SERVICE TYPE] for tomorrow at 12 PM right now.",
   "tool": "createMeeting",
   "parameters": {
     "companyId": "${currentResponse.parameters.companyId}",
     "clientId": "${context.clientId}",
-    "meetingTypeId": "meeting-type-id-from-result",
+    "meetingTypeId": "[VERIFIED SERVICE TYPE ID]",
     "meetingTime": "${currentResponse.parameters.meetingTime}",
-    "title": "Initial Consultation",
+    "title": "[VERIFIED SERVICE NAME]",
     "duration": 60
   }
 }
+
+- If you're not sure which service type the client wants, ask them clearly:
+{
+  "message": "That time is available! Which service would you like to book? We offer: [LIST AVAILABLE SERVICES]"
+}
+
 - If not available, just respond with alternative suggestions` : ''}
 
 ${currentResponse.tool === 'getClientMeetings' ? 
