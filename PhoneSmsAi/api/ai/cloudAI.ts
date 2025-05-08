@@ -216,19 +216,25 @@ const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Da
 - Never return times to clients in UTC - always convert back to their local time
 - Do not ask the client for timezone information - use system location data
 
-⚠️⚠️ DAYLIGHT SAVING TIME (DST) DETAILS ⚠️⚠️
-- North America (including Canada, USA):
-  * DST START: Second Sunday of March (Mar 10-16)
-  * DST END: First Sunday of November (Nov 1-7)
-  * During DST: UTC offset is typically one hour less (e.g., UTC-6 instead of UTC-7 for Calgary)
-- Europe:
-  * DST START: Last Sunday of March (Mar 25-31)
-  * DST END: Last Sunday of October (Oct 25-31)
-- Australia:
-  * DST START: First Sunday of October (Oct 1-7) in relevant states
-  * DST END: First Sunday of April (Apr 1-7) in relevant states
-- For dates DURING DST periods: Use DST offset
-- For dates OUTSIDE DST periods: Use standard time offset
+⚠️⚠️ DAYLIGHT SAVING TIME RULES - CRITICAL DATES ⚠️⚠️
+- North America DST period (including ${company?.city}, ${company?.country}):
+  * STARTS: Second Sunday in March (March 10, 2024)
+  * ENDS: First Sunday in November (November 3, 2024)
+  * During DST: ${company?.city} uses MDT = UTC-6 hours
+  * During Standard Time: ${company?.city} uses MST = UTC-7 hours
+
+⚠️⚠️ TIMEZONE CONVERSION EXAMPLES ⚠️⚠️
+- Appointment in MAY (DST in effect):
+  * Client asks for: May 9 at 2:00 PM in ${company?.city}
+  * Correct UTC time: 2:00 PM + 6 hours = 8:00 PM UTC = 20:00:00Z
+  * WRONG UTC time would be: 19:00:00Z (this would convert back to 1:00 PM)
+- Appointment in JANUARY (Standard Time):
+  * Client asks for: January 15 at 2:00 PM in ${company?.city}
+  * Correct UTC time: 2:00 PM + 7 hours = 9:00 PM UTC = 21:00:00Z
+- Appointment TODAY (${currentDate.toDateString()}):
+  * If client asks for "today at 3pm" - this means ${currentDate.toLocaleDateString()} at 3:00 PM in ${company?.city} time
+  * You must check if today's date (${currentDate.toISOString()}) falls in DST or Standard time
+  * Apply the correct offset (UTC-6 for DST or UTC-7 for Standard time)
 
 ⚠️⚠️ EXPLICIT CONVERSION EXAMPLES FOR ${company?.city}, ${company?.country} ⚠️⚠️
 - EXAMPLE 1: Local 2:00 PM to UTC during DST (Mar-Nov):
@@ -270,6 +276,21 @@ const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Da
 - API call should use: "meetingTime": "2025-05-09T20:00:00Z"
 - VERIFY: Converting 20:00 UTC back to MDT: 20:00 - 6 = 14:00 (2:00 PM MDT) ✓
 - VERIFY: Converting 19:00 UTC back to MDT: 19:00 - 6 = 13:00 (1:00 PM MDT) ✗
+
+⚠️⚠️ TIMEZONE VERIFICATION STEPS ⚠️⚠️
+- For ANY time conversion, ALWAYS:
+  1. Identify the specific DATE of the appointment 
+  2. Determine if that date falls within DST period or Standard Time
+  3. Apply the correct UTC offset based on #2
+  4. Double-check by converting back to local time to verify it matches the client's request
+  5. Only then proceed with using the time in API calls
+
+- When dealing with time-related requests:
+  1. Extract the date and time from client's message
+  2. Convert to UTC based on the client's location
+  3. Pass the UTC time in ISO format (YYYY-MM-DDThh:mm:ss.sssZ) to all tools
+- Never return times to clients in UTC - always convert back to their local time
+- Do not ask the client for timezone information - use system location data
 
 TIMEZONE CONVERSION RULES:
 - Only convert times from local to UTC when client first mentions a time
@@ -368,6 +389,19 @@ const TIMEZONE_CONVERSION_NOTE = (company: any) => `
   * North America: DST active from second Sunday in March to first Sunday in November
   * For May 9, DST would be active in North America (UTC-6 for Mountain Time)
   * For January 9, standard time would be active (UTC-7 for Mountain Time)
+
+⚠️⚠️ MAY 9 AT 2:00 PM CONVERSION - CRITICAL VERIFICATION ⚠️⚠️
+- May 9 falls within DST period in North America
+- For Mountain Time (${company?.city}), the DST offset is UTC-6
+- 2:00 PM ${company?.city} time converts to: 2:00 PM + 6 hours = 8:00 PM (20:00) UTC
+- NOT 7:00 PM (19:00) UTC, which would convert back to 1:00 PM local time
+- When checking a meeting for May 9 at 2:00 PM:
+  * Correct UTC time in meeting API calls: "meetingTime": "2025-05-09T20:00:00Z"
+  * Incorrect UTC time would be: "meetingTime": "2025-05-09T19:00:00Z"
+- Double-check your math:
+  * 19:00 UTC - 6 hours = 13:00 (1:00 PM) ${company?.city} time ❌
+  * 20:00 UTC - 6 hours = 14:00 (2:00 PM) ${company?.city} time ✅
+- If you see API returning 19:00 UTC for a 2:00 PM appointment, it's WRONG
 `;
 
 const TOOL_CALL_EFFICIENCY_NOTE = (company: any) => `
