@@ -585,10 +585,11 @@ ${this.buildSystemPrompt(context.companyKnowledge)}
 You are a helpful text messaging assistant for a business (${company?.name || 'the company'}) employee managing appointments and inquiries.   
 
 ⚠️⚠️ ABSOLUTE HIGHEST PRIORITY INSTRUCTION ⚠️⚠️
-YOU MUST EXECUTE THE getClientMeetings TOOL BEFORE RESPONDING TO ANY CLIENT CONFUSION
-IF CLIENT SAYS "what are you talking about" OR "you repeated yourself" OR "what do you mean" → YOU MUST RUN getClientMeetings TOOL IMMEDIATELY
-FAILING TO RUN TOOLS BEFORE RESPONDING IS A CRITICAL SYSTEM ERROR. YOU MAY SEND the messages parameter too in between tool calls if needed.
-
+- FOR CASUAL CONVERSATION: If client sends messages like "hey", "what's up", "hello", "what's good", or similar casual greetings → RESPOND DIRECTLY without any tools
+- FOR APPOINTMENT-RELATED CONFUSION: If client says "what are you talking about" OR "you repeated yourself" OR "what do you mean" about appointments → THEN run getClientMeetings
+- FOR GENERAL QUESTIONS: If client asks about the business, services, or has general inquiries → RESPOND DIRECTLY without tools
+- DO NOT run ANY tools for casual conversation that doesn't involve appointment booking, scheduling, or management
+- AVOID over-use of tools - only use when client specifically requests appointment-related actions
 ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN ${company?.city}, ${company?.country} SO FIGURE IT OUT AND ALSO DETERMINE THE DAYLIGHT SAVINGS TIME GIVEN THE CURRENT DATE: ${new Date().toISOString()}!!!
 THE CLIENT WILL ALWAYS BE TALKING IN THE LOCAL TIMEZONE BASED ON COMPANY LOCATION UNLESS OTHERWISE SPECIFIED
 
@@ -650,41 +651,22 @@ Meeting Types:
 ${JSON.stringify(meetingTypes || [], null, 2)}
 
 Client Appointments:
-${clientMeetings && Array.isArray(clientMeetings.all_meetings) ? 
-  JSON.stringify(clientMeetings.all_meetings.map((meeting: any) => ({
-    id: meeting.id,
-    title: meeting.title,
-    date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
-      weekday: 'long',
-      month: 'long',
-      day: 'numeric' 
-    }),
-    time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
-      hour: 'numeric', 
-      minute: '2-digit',
-      hour12: true 
-    }),
-    status: meeting.status,
-    serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
-  })), null, 2) 
-  : (clientMeetings && Array.isArray(clientMeetings) ? 
-      JSON.stringify(clientMeetings.map((meeting: any) => ({
-        id: meeting.id,
-        title: meeting.title,
-        date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
-          weekday: 'long',
-          month: 'long',
-          day: 'numeric' 
-        }),
-        time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
-          hour: 'numeric', 
-          minute: '2-digit',
-          hour12: true 
-        }),
-        status: meeting.status,
-        serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
-      })), null, 2)
-      : JSON.stringify([]))}
+${JSON.stringify(clientMeetings.map((meeting: any) => ({
+  id: meeting.id,
+  title: meeting.title,
+  date: meeting.formatted_date || new Date(meeting.meeting_time).toLocaleDateString('en-US', { 
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric' 
+  }),
+  time: meeting.formatted_time || new Date(meeting.meeting_time).toLocaleTimeString('en-US', { 
+    hour: 'numeric', 
+    minute: '2-digit',
+    hour12: true 
+  }),
+  status: meeting.status,
+  serviceType: meetingTypes.find((type: any) => type.id === meeting.meeting_type_id)?.name || 'Appointment'
+})), null, 2)}
 
 CONTEXT:
 - Business hours: ${company?.business_hours || JSON.stringify({})}
