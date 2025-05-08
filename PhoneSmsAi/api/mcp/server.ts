@@ -590,6 +590,9 @@ const toolHandlers = {
       // Format meeting times for easier consumption
       const formattedMeetings = meetings.map(meeting => {
         const meetingDate = new Date(meeting.meeting_time);
+        const isPastMeeting = meetingDate < today;
+        const isFutureMeeting = meetingDate >= today;
+        
         return {
           ...meeting,
           formatted_date: meetingDate.toLocaleDateString('en-US', { 
@@ -601,14 +604,32 @@ const toolHandlers = {
             hour: 'numeric', 
             minute: '2-digit',
             hour12: true 
-          })
+          }),
+          is_past: isPastMeeting,
+          is_future: isFutureMeeting,
+          relative_time: isPastMeeting ? 'past' : 'future',
+          system_current_time: today.toISOString()
         };
       });
+
+      // Separate past and future meetings for clarity
+      const pastMeetings = formattedMeetings.filter(m => m.is_past);
+      const futureMeetings = formattedMeetings.filter(m => m.is_future);
+      
+      // Create a structured response with explicit metadata
+      const meetingData = {
+        all_meetings: formattedMeetings,
+        future_meetings: futureMeetings,
+        past_meetings: pastMeetings,
+        has_future_meetings: futureMeetings.length > 0,
+        has_past_meetings: pastMeetings.length > 0,
+        current_time: today.toISOString()
+      };
 
       return {
         content: [{
           type: "text" as const,
-          text: JSON.stringify(formattedMeetings)
+          text: JSON.stringify(meetingData)
         }]
       };
     } catch (error) {
@@ -616,7 +637,15 @@ const toolHandlers = {
       return {
         content: [{
           type: "text" as const,
-          text: JSON.stringify([])
+          text: JSON.stringify({
+            all_meetings: [],
+            future_meetings: [],
+            past_meetings: [],
+            has_future_meetings: false,
+            has_past_meetings: false,
+            error: true,
+            current_time: new Date().toISOString()
+          })
         }],
         isError: true
       };

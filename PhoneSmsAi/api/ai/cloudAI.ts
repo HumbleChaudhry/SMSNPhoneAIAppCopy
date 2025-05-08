@@ -251,6 +251,18 @@ const PAST_MEETINGS_INSTRUCTION = (company: any, currentDate: Date, tomorrowDate
 - The client is ONLY interested in future appointments, not past ones
 - If the client asks about "my appointment", they mean FUTURE appointments only
 
+⚠️⚠️ ANTI-HALLUCINATION CHECK - VERIFY ALL APPOINTMENTS ⚠️⚠️
+- The meeting data now has explicit "future_meetings" and "past_meetings" arrays 
+- ONLY discuss meetings from the "future_meetings" array
+- CHECK the "has_future_meetings" flag - if FALSE, client has NO future appointments
+- IF "has_future_meetings" is FALSE → you MUST tell client "You don't have any upcoming appointments"
+- NEVER invent or imagine appointments that aren't in the data
+- DO NOT convert dates from past meetings to future dates
+- If client says "you mentioned an appointment" but none exists in future_meetings → acknowledge your mistake
+- CAREFULLY CHECK specific dates client mentions against actual future_meeting dates
+- If client mentions a specific time or date and no matching appointment exists → tell them "You don't have an appointment at that time"
+- EXACT TIME MATCHING: Match the EXACT time client mentions (e.g., 4PM tomorrow) against actual data
+
 ⚠️⚠️ DATE AND TIME ANALYSIS FOR MEETINGS ⚠️⚠️
 - When reading meeting data, pay close attention to the FULL ISO UTC timestamp (e.g., "2025-04-24T17:00:00+00:00")
 - Always convert UTC times in meeting data to the client's local time in ${company?.city}, ${company?.country}
@@ -1338,6 +1350,18 @@ ${toolCallEfficiencyNote}
 - When a client refers to a time like "5 PM", they mean their local time (${company?.city} time)
 - Always do the timezone conversion calculations explicitly - don't just use the formatted_time
 
+⚠️⚠️ ANTI-HALLUCINATION INSTRUCTIONS - EXTREMELY IMPORTANT ⚠️⚠️
+- Meeting data now explicitly flags meetings as "is_past: true/false" and "is_future: true/false"
+- ONLY mention future_meetings (is_future: true) when client asks about their appointments
+- VERIFY the has_future_meetings flag before telling client they have ANY appointments
+- If has_future_meetings is FALSE, tell the client "You don't have any upcoming appointments"
+- NEVER invent, fabricate, or hallucinate appointments that don't exist in the returned data
+- Look ONLY at the future_meetings array for upcoming appointments
+- DO NOT mention ANY meetings from past_meetings array unless the client specifically asks about past meetings
+- CAREFULLY CHECK meeting dates against current_time (which is ${currentDateTime.toISOString()})
+- If you cannot find a meeting on the specific date the client mentions, tell them "I don't see any appointments for that date"
+- NEVER make up a meeting time or date that isn't in the data
+
 ⚠️⚠️ CRITICAL DAYLIGHT SAVING TIME (DST) HANDLING ⚠️⚠️
 - For EACH meeting time in UTC, you MUST determine if the specific DATE is in DST period for ${company?.city}, ${company?.country}
 - North America DST Rules:
@@ -1417,6 +1441,44 @@ FOLLOW-UP MESSAGE HANDLING:
   - Execute previously requested appointments immediately rather than asking for information again
   - Messages like "Did you get that?" are your cue to ACT, not to ask for more details
 `;
+    }
+
+    // Enhance verification for getClientMeetings to prevent hallucination
+    if (toolName === 'getClientMeetings' && toolResult?.content?.[0]?.text) {
+      try {
+        const meetingData = JSON.parse(toolResult.content[0].text);
+        const hasFutureMeetings = meetingData.has_future_meetings || false;
+        
+        if (!hasFutureMeetings) {
+          localTimeInfo += `
+⚠️⚠️ NO FUTURE APPOINTMENTS VERIFICATION ⚠️⚠️
+- SYSTEM HAS VERIFIED: Client has NO upcoming appointments
+- Database current time: ${meetingData.current_time || new Date().toISOString()}
+- NEVER mention ANY future appointments to this client
+- If client asks about appointments, tell them "You don't have any upcoming appointments"
+- If client says "What about my appointment tomorrow?" tell them "You don't have any appointments scheduled"
+- If you previously mentioned an appointment that doesn't exist, ACKNOWLEDGE YOUR MISTAKE
+- Say "I apologize for the confusion. After checking your records, you don't have any upcoming appointments scheduled."
+`;
+        } else {
+          // List the actual future appointments for reference
+          const futureMeetingsList = meetingData.future_meetings?.map((meeting: any, index: number) => {
+            const meetingDate = new Date(meeting.meeting_time);
+            return `Future Appointment #${index + 1}: ${meeting.title} on ${meetingDate.toLocaleDateString()} at ${meetingDate.toLocaleTimeString()} (${meeting.meeting_time})`;
+          }).join('\n') || 'No future meetings found';
+          
+          localTimeInfo += `
+⚠️⚠️ FUTURE APPOINTMENTS VERIFICATION ⚠️⚠️
+- SYSTEM HAS VERIFIED: Client has ${meetingData.future_meetings?.length || 0} upcoming appointment(s)
+- ONLY mention these EXACT appointments:
+${futureMeetingsList}
+- Do NOT mention ANY other appointments not listed above
+- If client asks about a date with no appointment, tell them "You don't have an appointment on that date"
+`;
+        }
+      } catch (e) {
+        console.error('Error enhancing verification for getClientMeetings:', e);
+      }
     }
 
     // Combine all instructions
@@ -2110,8 +2172,7 @@ You should proceed with booking the appointment or responding directly to the cl
               try {
                 const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
                 const toolFeedbackResult = await model.generateContent([
-                  { text: pastMeetingsFeedbackPrompt + '\n\n⚠️ REMEMBER: ALWAYS CONVERT TIMES TO COMPANY LOCAL TIME WHEN RESPONDING\n\n⚠️ CRITICAL: DO NOT MAKE UP APPOINTMENTS THAT DON\'T EXIST! If you previously mentioned appointments that aren\'t in the data, acknowledge your mistake and provide correct information.' }
-                  
+                  { text: pastMeetingsFeedbackPrompt + '\n\n⚠️ CRITICAL ANTI-HALLUCINATION WARNING: DO NOT MAKE UP APPOINTMENTS THAT DON\'T EXIST! The client is asking about appointments you may have incorrectly mentioned. Check the data very carefully and only tell them about ACTUAL APPOINTMENTS in the database. If there are no appointments after the current date, tell them clearly they have NO upcoming appointments.' }
                 ]);
                 
                 const toolFeedbackResponse = await toolFeedbackResult.response;
@@ -2154,6 +2215,122 @@ You should proceed with booking the appointment or responding directly to the cl
         // Save the tool result for future reference
         lastToolResult = toolResult;
         isLastToolError = toolResult.isError || false;
+        
+        // Add special verification for getClientMeetings tool response
+        if (currentResponse.tool === 'getClientMeetings' && toolResult?.content?.[0]?.text) {
+          try {
+            const meetingData = JSON.parse(toolResult.content[0].text);
+            console.log('Verifying meeting data structure:', {
+              hasFutureMeetings: meetingData.has_future_meetings,
+              futureCount: meetingData.future_meetings?.length || 0,
+              pastCount: meetingData.past_meetings?.length || 0,
+              currentTime: meetingData.current_time
+            });
+            
+            // Add explicit verification note to the tool result to prevent hallucination
+            const verificationNote = `
+⚠️⚠️ SYSTEM VERIFICATION OF MEETING DATA ⚠️⚠️
+Current UTC time: ${new Date().toISOString()}
+Client has future meetings: ${meetingData.has_future_meetings ? 'YES' : 'NO'}
+Future meeting count: ${meetingData.future_meetings?.length || 0}
+${meetingData.has_future_meetings ?
+  `Next meeting: ${meetingData.future_meetings[0]?.meeting_time} (${meetingData.future_meetings[0]?.title})` :
+  'NO UPCOMING APPOINTMENTS EXIST IN THE DATABASE'
+}
+
+VERIFICATION RESULT: ${meetingData.has_future_meetings ? 
+  'Client has valid future meetings' : 
+  'Client has NO future meetings - DO NOT mention any appointments'
+}
+
+CRITICAL REQUIREMENT: If client mentions appointments you previously told them about that DO NOT exist in the data, you MUST:
+1. Explicitly acknowledge your mistake
+2. Tell them clearly they have NO upcoming appointments
+3. Apologize for any confusion
+`;
+
+            // Add a verification message before generating tool feedback
+            console.log('Adding verification note for meeting data');
+
+            // Create a modified feedback prompt with the past meetings instruction prominently displayed
+            const pastMeetingsFeedbackPrompt = this.createToolFeedbackPrompt(
+              toolResult,
+              currentResponse.tool || "",
+              currentResponse.parameters,
+              toolResult?.isError || false,
+              prompt, // Use the original prompt here
+              messageHistory,
+              company
+            );
+            
+            // Generate AI content with special emphasis on past meetings instruction and verification
+            try {
+              const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+              const toolFeedbackResult = await model.generateContent([
+                { text: pastMeetingsFeedbackPrompt + '\n\n' + verificationNote + '\n\n⚠️ CRITICAL ANTI-HALLUCINATION WARNING: DO NOT MAKE UP APPOINTMENTS THAT DON\'T EXIST! The client is asking about appointments you may have incorrectly mentioned. Check the data very carefully and only tell them about ACTUAL APPOINTMENTS in the database. If there are no appointments after the current date, tell them clearly they have NO upcoming appointments.' }
+              ]);
+              
+              const toolFeedbackResponse = await toolFeedbackResult.response;
+              const toolFeedbackText = toolFeedbackResponse.text();
+              
+              if (toolFeedbackText) {
+                try {
+                  const parsedResponse = JSON.parse(
+                    toolFeedbackText
+                      .replace(/```json\s*|\s*```/g, '')
+                      .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+                      .trim()
+                  );
+                  
+                  // Check if the response includes a tool to call
+                  if (parsedResponse.tool && parsedResponse.parameters) {
+                    console.log('Proceeding with next tool after getClientMeetings:', parsedResponse.tool);
+                    currentResponse = parsedResponse;
+                    continue;
+                  }
+                  
+                  // If just returning a message, ensure it doesn't hallucinate
+                  if (parsedResponse.message && !meetingData.has_future_meetings) {
+                    // Verify the message doesn't falsely claim there are appointments
+                    const falseClaims = [
+                      "you have an appointment", 
+                      "your appointment", 
+                      "scheduled for",
+                      "booked for",
+                      "your booking",
+                      "car wash",
+                      "cleaning appointment",
+                      "upcoming",
+                      "tomorrow at",
+                      "today at"
+                    ];
+                    
+                    const messageHasFalseClaims = falseClaims.some(claim => 
+                      parsedResponse.message.toLowerCase().includes(claim.toLowerCase())
+                    );
+                    
+                    if (messageHasFalseClaims) {
+                      console.log('Detected potential hallucination in response, correcting...');
+                      parsedResponse.message = "I apologize for any confusion. After checking your records, I don't see any upcoming appointments scheduled for you.";
+                    }
+                    
+                    currentResponse = parsedResponse;
+                    continue;
+                  }
+                } catch (e) {
+                  console.error('Error parsing response with verification:', e);
+                }
+              }
+            } catch (e) {
+              console.error('Error generating response with verification:', e);
+            }
+          } catch (e) {
+            console.error('Error verifying meeting data:', e);
+          }
+          
+          // Add a fallback for if we couldn't parse the meeting data
+          console.log('Continuing with regular tool chain process after getClientMeetings');
+        }
         
         // Update tool state tracking based on tool execution
         if (currentResponse.tool === 'checkAvailability') {
