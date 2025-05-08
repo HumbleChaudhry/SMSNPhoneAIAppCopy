@@ -442,6 +442,7 @@ export class CloudAIService {
       }
 
       // Fetch client's upcoming and recent meetings for reference - ONLY if not a generator/reminder
+      let clientMeetings: any = {};
       if (!isGeneratorOrReminder) {
         try {
           // Only attempt to fetch meetings if we have a valid client_id
