@@ -442,7 +442,6 @@ export class CloudAIService {
       }
 
       // Fetch client's upcoming and recent meetings for reference - ONLY if not a generator/reminder
-      let clientMeetings = [];
       if (!isGeneratorOrReminder) {
         try {
           // Only attempt to fetch meetings if we have a valid client_id
@@ -455,7 +454,10 @@ export class CloudAIService {
                   clientId: context.clientId 
                 }, {});
                 clientMeetings = meetingsResult?.content?.[0]?.text ? JSON.parse(meetingsResult.content[0].text) : [];
-                console.log('Client meetings loaded:', clientMeetings.length);
+                console.log('Client meetings loaded:', clientMeetings ? 
+                  (Array.isArray(clientMeetings.all_meetings) ? clientMeetings.all_meetings.length : 
+                   (typeof clientMeetings === 'object' ? 'object structure' : typeof clientMeetings)) : 
+                  'undefined');
               }
             } else {
               // Fallback to direct database query if resource not available
@@ -478,8 +480,44 @@ export class CloudAIService {
               if (meetingsError) {
                 console.error('Error fetching client meetings:', meetingsError);
               } else {
-                clientMeetings = meetings || [];
-                console.log(`Loaded ${clientMeetings.length} meetings for client using fallback`);
+                // Format the meetings to match the expected object structure returned by MCP
+                const formattedMeetings = (meetings || []).map(meeting => {
+                  const meetingDate = new Date(meeting.meeting_time);
+                  const isPastMeeting = meetingDate < today;
+                  const isFutureMeeting = meetingDate >= today;
+                  
+                  return {
+                    ...meeting,
+                    formatted_date: meetingDate.toLocaleDateString('en-US', { 
+                      weekday: 'long',
+                      month: 'long', 
+                      day: 'numeric' 
+                    }),
+                    formatted_time: meetingDate.toLocaleTimeString('en-US', { 
+                      hour: 'numeric', 
+                      minute: '2-digit',
+                      hour12: true 
+                    }),
+                    is_past: isPastMeeting,
+                    is_future: isFutureMeeting,
+                    relative_time: isPastMeeting ? 'past' : 'future'
+                  };
+                });
+                
+                // Separate past and future meetings for clarity
+                const pastMeetings = formattedMeetings.filter(m => m.is_past);
+                const futureMeetings = formattedMeetings.filter(m => m.is_future);
+                
+                // Structure the clientMeetings to match the format from getClientMeetings MCP handler
+                clientMeetings = {
+                  all_meetings: formattedMeetings,
+                  future_meetings: futureMeetings,
+                  past_meetings: pastMeetings,
+                  has_future_meetings: futureMeetings.length > 0,
+                  has_past_meetings: pastMeetings.length > 0,
+                  current_time: today.toISOString()
+                };
+                console.log(`Loaded ${formattedMeetings.length} meetings for client using fallback (structured as object)`);
               }
             }
           } else {
@@ -1462,10 +1500,14 @@ FOLLOW-UP MESSAGE HANDLING:
 `;
         } else {
           // List the actual future appointments for reference
-          const futureMeetingsList = meetingData.future_meetings?.map((meeting: any, index: number) => {
-            const meetingDate = new Date(meeting.meeting_time);
-            return `Future Appointment #${index + 1}: ${meeting.title} on ${meetingDate.toLocaleDateString()} at ${meetingDate.toLocaleTimeString()} (${meeting.meeting_time})`;
-          }).join('\n') || 'No future meetings found';
+          let futureMeetingsList = 'No future meetings found';
+          
+          if (meetingData.future_meetings && Array.isArray(meetingData.future_meetings) && meetingData.future_meetings.length > 0) {
+            futureMeetingsList = meetingData.future_meetings.map((meeting: any, index: number) => {
+              const meetingDate = new Date(meeting.meeting_time);
+              return `Future Appointment #${index + 1}: ${meeting.title} on ${meetingDate.toLocaleDateString()} at ${meetingDate.toLocaleTimeString()} (${meeting.meeting_time})`;
+            }).join('\n');
+          }
           
           localTimeInfo += `
 ⚠️⚠️ FUTURE APPOINTMENTS VERIFICATION ⚠️⚠️
