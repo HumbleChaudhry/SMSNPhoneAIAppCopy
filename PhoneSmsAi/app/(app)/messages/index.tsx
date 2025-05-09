@@ -36,6 +36,30 @@ import { useCompanyStore } from '../../../src/stores/CompanyStore';
 import { supabase } from '../../../lib/supabase';
 import { useFocusEffect } from '@react-navigation/native';
 
+// Update Message interface to include needs_human flag and enhanced metadata
+interface Message {
+  id: string;
+  client_id: string | null;
+  body: string;
+  direction: 'inbound' | 'outbound';
+  created_at: string;
+  from_number?: string;
+  to_number?: string;
+  read_at?: string;
+  status?: 'failed' | 'pending' | 'sent' | 'delivered' | 'sending';
+  metadata?: {
+    from?: string;
+    to?: string;
+    intent?: string;
+    needs_human_attention?: boolean;
+    message_type?: string;
+  };
+  company_id: string;
+  error?: string | null;
+  retry_count?: number;
+  needs_human?: boolean;
+}
+
 interface Conversation {
   phoneNumber: string;
   lastMessage: Message;
@@ -45,6 +69,7 @@ interface Conversation {
   lastReadAt: string | null;
   messages: Message[];
   aiEnabled?: boolean;
+  needsHumanAttention?: boolean;
 }
 
 export default function MessagesScreen() {
@@ -86,6 +111,28 @@ export default function MessagesScreen() {
       };
     }, [initialDataLoaded, fetchMessages, fetchClients])
   );
+
+  // Add this function to check if a conversation needs human attention
+  const checkNeedsHumanAttention = (messages: Message[]): boolean => {
+    // Sort messages by creation time (newest first)
+    const sortedMessages = [...messages].sort((a, b) => 
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+    
+    // Check if any message has the needs_human flag
+    for (const msg of sortedMessages) {
+      if (msg.needs_human) return true;
+      
+      // Check metadata for needs_human_attention flag
+      if (msg.metadata && 
+          (msg.metadata.needs_human_attention === true || 
+           msg.metadata.intent === 'needs_human')) {
+        return true;
+      }
+    }
+    
+    return false;
+  };
 
   const conversations = useMemo(() => {
     console.log('===== Building Conversations =====');
@@ -139,6 +186,11 @@ export default function MessagesScreen() {
       const sortedMessages = [...messages].sort((a, b) => 
         new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
       );
+      
+      // Check if any message needs human attention
+      if (checkNeedsHumanAttention(sortedMessages)) {
+        return false; // AI should be disabled
+      }
       
       // Find the last outbound message
       const lastOutboundMessage = sortedMessages.find(msg => msg.direction === 'outbound');
@@ -608,6 +660,8 @@ export default function MessagesScreen() {
     const isUnknownClient = !item.client;
     // Only show AI badge if AI is explicitly enabled
     const aiEnabled = item.client?.preferences?.aiAutoResponseEnabled === true;
+    // Check if this conversation needs human attention
+    const needsHumanAttention = checkNeedsHumanAttention(item.messages);
     
     // Function to handle opening a conversation
     const handleOpenConversation = (phoneNumber: string, clientId?: string) => {
@@ -651,11 +705,15 @@ export default function MessagesScreen() {
                 ? '?'
                 : (item.client?.name?.substring(0, 2) || '?').toUpperCase()
             }
-            style={[styles.avatar, hasUnread && styles.unreadAvatar]}
+            style={[
+              styles.avatar, 
+              hasUnread && styles.unreadAvatar,
+              needsHumanAttention && styles.humanAttentionAvatar
+            ]}
             color="#FFFFFF"
             theme={{
               colors: {
-                primary: hasUnread ? '#8f0b0b' : '#CCCCCC',
+                primary: needsHumanAttention ? '#e74c3c' : (hasUnread ? '#8f0b0b' : '#CCCCCC'),
               },
             }}
           />
@@ -664,10 +722,15 @@ export default function MessagesScreen() {
         <View style={styles.conversationContent}>
           <View style={styles.conversationHeader}>
             <Text
-              style={[styles.clientName, hasUnread && styles.unreadText]}
+              style={[
+                styles.clientName, 
+                hasUnread && styles.unreadText,
+                needsHumanAttention && styles.humanAttentionText
+              ]}
               numberOfLines={1}
             >
               {isUnknownClient ? item.phoneNumber : item.client.name}
+              {needsHumanAttention && ' 🚨'}
             </Text>
             <Text style={styles.timestamp}>
               {formatDistanceToNow(new Date(item.lastMessage.created_at), {
@@ -679,20 +742,33 @@ export default function MessagesScreen() {
           <View style={styles.messagePreview}>
             <Text
               numberOfLines={1}
-              style={[styles.previewText, hasUnread && styles.unreadText]}
+              style={[
+                styles.previewText, 
+                hasUnread && styles.unreadText,
+                needsHumanAttention && styles.humanAttentionText
+              ]}
             >
               {item.lastMessage.direction === 'outbound' && '↑ '}
-              {item.lastMessage.body}
+              {needsHumanAttention ? '👤 Needs human attention' : item.lastMessage.body}
             </Text>
 
-            {aiEnabled && (
+            {aiEnabled && !needsHumanAttention && (
               <View style={styles.aiIndicator}>
                 <Text style={styles.aiText}>AI</Text>
               </View>
             )}
 
+            {needsHumanAttention && (
+              <View style={styles.humanAttentionIndicator}>
+                <Text style={styles.humanAttentionText}>HUMAN</Text>
+              </View>
+            )}
+
             {hasUnread && (
-              <View style={styles.unreadBadge}>
+              <View style={[
+                styles.unreadBadge,
+                needsHumanAttention && styles.humanAttentionBadge
+              ]}>
                 <Text style={styles.unreadCount}>{item.unreadCount}</Text>
               </View>
             )}
@@ -956,5 +1032,30 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: 'rgba(80, 80, 80, 0.7)',
     fontWeight: '600',
+  },
+  humanAttentionAvatar: {
+    backgroundColor: '#e74c3c',
+  },
+  humanAttentionText: {
+    fontWeight: '700',
+    color: '#e74c3c',
+  },
+  humanAttentionIndicator: {
+    borderRadius: 4,
+    paddingHorizontal: 4,
+    paddingVertical: 2,
+    backgroundColor: 'rgba(231, 76, 60, 0.3)',
+    marginRight: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  humanAttentionBadge: {
+    backgroundColor: '#e74c3c',
+    borderRadius: 12,
+    minWidth: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 6,
   },
 });
