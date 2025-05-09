@@ -223,6 +223,29 @@ const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Da
   * During DST: ${company?.city} uses MDT = UTC-6 hours
   * During Standard Time: ${company?.city} uses MST = UTC-7 hours
 
+⚠️⚠️ CONVERSATION CONTEXT AWARENESS AND MEMORY ⚠️⚠️ 
+- You MUST maintain awareness of the FULL conversation history
+- When a client mentions a service type earlier in the conversation, REMEMBER it
+- If client already specified a service (e.g., "Initial consultation"), DO NOT ask again
+- When client confirms with messages like "Yea confirmed" or "Yes", connect this to their EARLIER service selection
+- NEVER ask a client to re-confirm a service type they've already specified
+- Sentences like "Book me for Initial Consultation" provide BOTH intent AND service type
+- The phrase "Book me for X" means they want service type X
+- EXAMPLE:
+  Client: "Book me for tmr at 4pm"
+  You: "I can book you for tomorrow at 4 PM. Which service would you like?"
+  Client: "Initial consultation"
+  You: "Great! I've booked your Initial Consultation for tomorrow at 4 PM."
+  Client: "Yea confirmed at 4pm tmr"
+  You: "Perfect! Your Initial Consultation is confirmed for tomorrow at 4 PM. See you then!"
+- WRONG EXAMPLE (do not do this):
+  Client: "Book me for tmr at 4pm"
+  You: "I can book you for tomorrow at 4 PM. Which service would you like?"
+  Client: "Initial consultation"
+  You: "Would you like to book the Initial Consultation service?"
+  Client: "Yea confirmed at 4pm tmr"
+  You: "Which service would you like to book?"
+
 ⚠️⚠️ TIMEZONE CONVERSION EXAMPLES ⚠️⚠️
 - Appointment in MAY (DST in effect):
   * Client asks for: May 9 at 2:00 PM in ${company?.city}
@@ -306,6 +329,18 @@ const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Da
 - VERIFY: Converting 23:00 UTC back to MDT: 23:00 - 6 = 17:00 (5:00 PM MDT) ✓
 - VERIFY: Converting 21:00 UTC back to MDT: 21:00 - 6 = 15:00 (3:00 PM MDT) ✗
 
+⚠️⚠️ SERVICE TYPE VERIFICATION - CRITICAL INSTRUCTIONS ⚠️⚠️
+- When a client mentions a specific service by name, REMEMBER THIS INFORMATION
+- Track the exact service type mentioned in conversation history
+- If a client mentions "book me for [SERVICE]", this means they want service type [SERVICE]
+- When client confirms a booking after already stating a service type, DO NOT ask again
+- WRONG: "You mentioned Initial Consultation. Would you like to book this service?"
+- CORRECT: "Great! I've booked your Initial Consultation for [time]"
+- Use expressions like "Yea confirmed" or "Yes book it" as confirmation of PREVIOUSLY mentioned services
+- When client says "Initial consultation" and later says "Yea confirmed at 4pm tmr", this is confirming the Initial Consultation
+- If client says "Initial consultation" to your service question, take this as their SERVICE SELECTION, not just information
+- NEVER repeat the question "which service would you like?" after client has already answered it
+
 ⚠️⚠️ TIMEZONE VERIFICATION STEPS ⚠️⚠️
 - For ANY time conversion, ALWAYS:
   1. Identify the specific DATE of the appointment 
@@ -355,11 +390,11 @@ TIMEZONE CALCULATION:
 - Client's requested time is the source of truth - API should match this after conversion
 `;
 
-const PAST_MEETINGS_INSTRUCTION = (company: any, currentDate: Date, tomorrowDate: Date) => `
+const PAST_MEETINGS_INSTRUCTION = (company: any, currentDate: Date, tomorrowDate: Date, prompt?: string) => `
 ⚠️⚠️ CRITICAL INSTRUCTION - PAST MEETINGS ARE IRRELEVANT ⚠️⚠️
-- TODAY'S DATE IS EXACTLY ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client - THIS IS YOUR REFERENCE POINT
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+- TODAY'S DATE IS EXACTLY ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client - THIS IS YOUR REFERENCE POINT
+- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
+- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
 - PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!
 - COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
 - DO NOT mention past meetings to the client - they are not relevant
@@ -368,24 +403,45 @@ const PAST_MEETINGS_INSTRUCTION = (company: any, currentDate: Date, tomorrowDate
 - The client is ONLY interested in future appointments, not past ones
 - If the client asks about "my appointment", they mean FUTURE appointments only
 
-⚠️⚠️ ANTI-HALLUCINATION CHECK - VERIFY ALL APPOINTMENTS ⚠️⚠️
-- The meeting data now has explicit "future_meetings" and "past_meetings" arrays 
-- ONLY discuss meetings from the "future_meetings" array
-- CHECK the "has_future_meetings" flag - if FALSE, client has NO future appointments
-- IF "has_future_meetings" is FALSE → you MUST tell client "You don't have any upcoming appointments"
-- NEVER invent or imagine appointments that aren't in the data
-- DO NOT convert dates from past meetings to future dates
-- If client says "you mentioned an appointment" but none exists in future_meetings → acknowledge your mistake
-- CAREFULLY CHECK specific dates client mentions against actual future_meeting dates
-- If client mentions a specific time or date and no matching appointment exists → tell them "You don't have an appointment at that time"
-- EXACT TIME MATCHING: Match the EXACT time client mentions (e.g., 4PM tomorrow) against actual data
 
-⚠️⚠️ DATE AND TIME ANALYSIS FOR MEETINGS ⚠️⚠️
-- When reading meeting data, pay close attention to the FULL ISO UTC timestamp (e.g., "2025-04-24T17:00:00+00:00")
-- Always convert UTC times in meeting data to the client's local time in ${company?.city}, ${company?.country}
-- For any client location, use standard timezone calculation based on their location
-- If client says a time is incorrect, double-check your timezone calculation and conversion
-- Always include appropriate timezone information when mentioning times to clients
+⚠️⚠️ CRITICAL ANTI-HALLUCINATION INSTRUCTIONS ⚠️⚠️
+- DO NOT make up or fabricate ANY appointments that don't exist
+- The client message indicates confusion about appointments previously mentioned
+- VERIFY all appointments in the data before responding
+- If you find NO appointments after current date, tell client they have NO upcoming appointments
+- NEVER tell client they have an appointment unless it explicitly exists in the data
+- If you previously mentioned appointments that don't exist, CORRECT YOURSELF
+- Be extremely literal and factual about appointments - don't assume or guess
+- Client is asking about dates that may be past or non-existent - check the actual data
+
+⚠️⚠️ CRITICAL APPOINTMENT TIME CHECK INSTRUCTIONS ⚠️⚠️
+- DIRECTLY check if there's a meeting at the time client mentioned
+- If they mention a specific time, find meetings at exactly or close to that time
+- ALWAYS convert UTC meeting times to local time (${company?.city}, ${company?.country})
+- DO NOT respond with "checking" or "let me see" - you already have ALL the data
+- Your response MUST include the EXACT meeting details you found
+- Tell the client the EXACT time of their appointment in local timezone
+
+⚠️⚠️ CLIENT IS CONFUSED ABOUT APPOINTMENT TIMES ⚠️⚠️
+- POSSIBLE TIME CONFUSION: The client is looking for an appointment at a specific time (e.g., 10 AM), but they actually have an appointment at a different time (e.g., 11 AM)
+- TIMEZONE CONFUSION: This might be due to incorrect timezone conversion between UTC and local time
+- TIME CONVERSION IMPACT: For any date, the correct local time depends on the location (${company?.city}, ${company?.country})
+  * Calculate the appropriate offset for the client's location
+  * Convert the UTC timestamp to local time using standard timezone information
+  * Be precise with time calculations to avoid confusion
+- VERIFY EACH MEETING TIME: For every appointment in the data:
+  1. Extract the full UTC timestamp (e.g., "2025-04-24T17:00:00+00:00")
+  2. Convert using the correct offset for the specific location
+  3. Use appropriate timezone information
+  4. Be explicit with the client about ANY discrepancy between the time they expected and what you find
+
+⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
+- ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
+- When receiving time from client: Convert FROM local time TO UTC for internal use
+- When responding to client: Convert FROM UTC TO local time in ${company?.city}
+- Include appropriate timezone information when mentioning times to the client
+- When client mentions specific times, verify if this matches any appointments
+- Be EXTREMELY careful with timezone calculations
 `;
 
 const TIMEZONE_CONVERSION_NOTE = (company: any) => `
@@ -577,7 +633,7 @@ export class CloudAIService {
       
       console.log('Company data:', JSON.stringify(company || {}));
 
-      // Helper function to determine if a date is in Daylight Saving Time (simplified but more accurate)
+      // Helper function to determine if a date is in Daylight Saving Time (more accurate)
       function isInDaylightSavingTime(date: Date): boolean {
         // North America DST rules (2nd Sunday in March to 1st Sunday in November)
         const year = date.getFullYear();
@@ -1836,7 +1892,7 @@ ${futureMeetingsList}
 ` : '';
 
     // Add global past meetings instruction for ALL tools
-    const pastMeetingsInstruction = PAST_MEETINGS_INSTRUCTION(company, currentDateTime, tomorrowDate);
+    const pastMeetingsInstruction = PAST_MEETINGS_INSTRUCTION(company, currentDateTime, tomorrowDate, prompt || "");
     
     // Add timezone conversion note
     const timezoneConversionNote = TIMEZONE_CONVERSION_NOTE(company);
@@ -1873,11 +1929,18 @@ ${futureMeetingsList}
           const clientMessage = prompt || '';
             
           const clientIntentAnalysis = `
-⚠️ CLIENT INTENT ANALYSIS ⚠️
+⚠️ CLIENT INTENT AND SERVICE ANALYSIS ⚠️
 - Original client message: "${clientMessage}"
 - Use your intelligence to determine if the client wants to:
   1. Only check availability without booking
   2. Book an appointment if time is available
+- For service selection analysis:
+  * Has the client ALREADY mentioned a specific service? Check conversation history
+  * If client previously said a service name like "Initial consultation", use THAT service
+  * NEVER ask for service confirmation if client has already specified it
+  * Client answers like "Initial consultation" are EXPLICIT SERVICE SELECTIONS
+  * When client follows up with "Yea confirmed" or similar, they're confirming the PREVIOUSLY mentioned service
+  * DO NOT ask "which service would you like?" if client already answered this
 - Don't rely on specific keywords - understand their intent from context
 - If the client is only checking availability, don't proceed to booking
 - If they clearly want to book and time is available, proceed with createMeeting
@@ -2461,61 +2524,8 @@ You should proceed with booking the appointment or responding directly to the cl
               console.log(`Adding past meetings instruction. Current datetime: ${currentDateTime.toISOString()}, Tomorrow: ${tomorrowDate.toISOString()}`);
               
               // Create a special feedback prompt that emphasizes ignoring past meetings
-              const pastMeetingsInstruction = `
-⚠️⚠️ CRITICAL INSTRUCTION - PAST MEETINGS ARE IRRELEVANT ⚠️⚠️
-- TODAY'S DATE IS EXACTLY ${currentDateTime.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client - THIS IS YOUR REFERENCE POINT
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
-- "Today" means EXACTLY ${currentDateTime.toLocaleDateString()} (${currentDateTime.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
-- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!
-- COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
-- DO NOT mention past meetings to the client - they are not relevant
-- FOCUS ONLY on scheduling NEW appointments or modifying UPCOMING ones
-- ONLY consider meetings scheduled for dates AFTER ${currentDateTime.toISOString()}
-- The client is ONLY interested in future appointments, not past ones
-- If the client asks about "my appointment", they mean FUTURE appointments only
-
-⚠️⚠️ CRITICAL ANTI-HALLUCINATION INSTRUCTIONS ⚠️⚠️
-- DO NOT make up or fabricate ANY appointments that don't exist
-- The client message indicates confusion about appointments previously mentioned
-- VERIFY all appointments in the data before responding
-- If you find NO appointments after current date, tell client they have NO upcoming appointments
-- NEVER tell client they have an appointment unless it explicitly exists in the data
-- If you previously mentioned appointments that don't exist, CORRECT YOURSELF
-- Be extremely literal and factual about appointments - don't assume or guess
-- Client is asking about dates that may be past or non-existent - check the actual data
-
-⚠️⚠️ CRITICAL APPOINTMENT TIME CHECK INSTRUCTIONS ⚠️⚠️
-- The client is asking about a specific appointment time: "${prompt}"
-- DIRECTLY check if there's a meeting at the time they mentioned
-- If they mention a specific time, find meetings at exactly or close to that time
-- ALWAYS convert UTC meeting times to local time (${company?.city}, ${company?.country})
-- DO NOT respond with "checking" or "let me see" - you already have ALL the data
-- Your response MUST include the EXACT meeting details you found
-- Tell the client the EXACT time of their appointment in local timezone
-
-⚠️⚠️ CLIENT IS CONFUSED ABOUT APPOINTMENT TIMES ⚠️⚠️
-- The client said: "${prompt}" - they seem confused about their appointment time
-- POSSIBLE TIME CONFUSION: The client is looking for an appointment at a specific time (e.g., 10 AM), but they actually have an appointment at a different time (e.g., 11 AM)
-- TIMEZONE CONFUSION: This might be due to incorrect timezone conversion between UTC and local time
-- TIME CONVERSION IMPACT: For any date, the correct local time depends on the location (${company?.city}, ${company?.country})
-  * Calculate the appropriate offset for the client's location
-  * Convert the UTC timestamp to local time using standard timezone information
-  * Be precise with time calculations to avoid confusion
-- VERIFY EACH MEETING TIME: For every appointment in the data:
-  1. Extract the full UTC timestamp (e.g., "2025-04-24T17:00:00+00:00")
-  2. Convert using the correct offset for the specific location
-  3. Use appropriate timezone information
-  4. Be explicit with the client about ANY discrepancy between the time they expected and what you find
-
-⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
-- ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
-- When receiving time from client: Convert FROM local time TO UTC for internal use
-- When responding to client: Convert FROM UTC TO local time in ${company?.city}
-- Include appropriate timezone information when mentioning times to the client
-- When client mentions specific times, verify if this matches any appointments
-- Be EXTREMELY careful with timezone calculations
-`;
-
+              const pastMeetingsInstruction = PAST_MEETINGS_INSTRUCTION(company, currentDateTime, tomorrowDate, prompt || "");
+              
               // Create a combined prompt with a default value for undefined prompt
               const combinedPrompt = prompt ? prompt + "\n" + pastMeetingsInstruction : pastMeetingsInstruction;
               // Create a modified feedback prompt with the past meetings instruction prominently displayed
