@@ -205,11 +205,11 @@ export default function RootLayout() {
               <CompanySwitchProvider>
                 <CompanySwitchManager />
                 <LoadingOverlay />
-                <PendingInvitations />
                 <GestureHandlerRootView style={styles.container}>
                   <NavigationGuard />
                   <OrientationManager />
                   <CompanyNavigationGuard />
+                  <InnerApp />
                   <Stack
                     screenOptions={{
                       headerShown: false,
@@ -281,3 +281,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 });
+
+// Add InnerApp component to conditionally render PendingInvitations only when authenticated
+function InnerApp() {
+  const { user } = useAuth();
+  
+  // Only render PendingInvitations when user is authenticated
+  if (!user) return null;
+  
+  return <PendingInvitations />;
+}

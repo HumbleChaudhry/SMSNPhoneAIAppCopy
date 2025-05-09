@@ -4,6 +4,7 @@ import { Card, Text, Button, Modal, Portal, ActivityIndicator, Surface } from 'r
 import { supabase } from '../../lib/supabase';
 import { useRouter } from 'expo-router';
 import { appColors } from '../../src/theme';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface Invitation {
   id: string;
@@ -19,6 +20,7 @@ interface Invitation {
 
 export default function PendingInvitations() {
   const router = useRouter();
+  const { user } = useAuth();
   const [pendingInvitations, setPendingInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -26,13 +28,26 @@ export default function PendingInvitations() {
   const [processingInvitation, setProcessingInvitation] = useState<string | null>(null);
   
   useEffect(() => {
-    // Check for invitations when component mounts
-    checkForInvitations();
-  }, []);
+    // Only check for invitations when user is authenticated
+    if (user) {
+      checkForInvitations();
+    }
+  }, [user]);
   
   const checkForInvitations = async () => {
     try {
       setLoading(true);
+      
+      // Add safeguard - check if we're authenticated before proceeding
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError || !sessionData.session) {
+        // Not authenticated, silently exit
+        console.log('Skipping invitation check - user not authenticated');
+        setPendingInvitations([]);
+        setVisible(false);
+        return;
+      }
+      
       const { data, error } = await supabase.rpc('get_my_invitations');
       
       if (error) throw error;
