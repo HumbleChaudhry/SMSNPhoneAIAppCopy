@@ -228,6 +228,10 @@ const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Da
   * Client asks for: May 9 at 2:00 PM in ${company?.city}
   * Correct UTC time: 2:00 PM + 6 hours = 8:00 PM UTC = 20:00:00Z
   * WRONG UTC time would be: 19:00:00Z (this would convert back to 1:00 PM)
+- Appointment in MAY (DST in effect):
+  * Client asks for: May 9 at 5:00 PM in ${company?.city}
+  * Correct UTC time: 5:00 PM + 6 hours = 11:00 PM UTC = 23:00:00Z
+  * WRONG UTC time would be: 21:00:00Z (this would convert back to 3:00 PM)
 - Appointment in JANUARY (Standard Time):
   * Client asks for: January 15 at 2:00 PM in ${company?.city}
   * Correct UTC time: 2:00 PM + 7 hours = 9:00 PM UTC = 21:00:00Z
@@ -244,14 +248,21 @@ const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Da
   * Correct UTC format: "YYYY-MM-DDT20:00:00Z"
   * ⚠️ WARNING: 19:00 UTC is WRONG for 2:00 PM MDT - This would be 1:00 PM MDT!
 
-- EXAMPLE 2: Local 2:00 PM to UTC during Standard Time (Nov-Mar):
+- EXAMPLE 2: Local 5:00 PM to UTC during DST (Mar-Nov):
+  * ${company?.city} local time: 5:00 PM (17:00)
+  * During DST: UTC offset is -6 hours for Mountain Time (MDT)
+  * Math: 17:00 + 6 = 23:00 UTC
+  * Correct UTC format: "YYYY-MM-DDT23:00:00Z"
+  * ⚠️ WARNING: 21:00 UTC is WRONG for 5:00 PM MDT - This would be 3:00 PM MDT!
+
+- EXAMPLE 3: Local 2:00 PM to UTC during Standard Time (Nov-Mar):
   * ${company?.city} local time: 2:00 PM (14:00)
   * During Standard Time: UTC offset is -7 hours for Mountain Time (MST)
   * Math: 14:00 + 7 = 21:00 UTC
   * Correct UTC format: "YYYY-MM-DDT21:00:00Z"
   * ⚠️ WARNING: 20:00 UTC is WRONG for 2:00 PM MST - This would be 1:00 PM MST!
 
-- EXAMPLE 3: UTC to Local time conversion - CRITICAL FOR API RESPONSES:
+- EXAMPLE 4: UTC to Local time conversion - CRITICAL FOR API RESPONSES:
   * API returns "meetingTime": "2025-05-09T19:00:00Z"
   * May 9 is during DST period in North America
   * Math: 19:00 - 6 = 13:00 (1:00 PM MDT)
@@ -259,7 +270,15 @@ const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Da
   * Correct time for 2:00 PM MDT would be 20:00 UTC (not 19:00)
   * ⚠️ CRITICAL: If you see 19:00 UTC but client requested 2:00 PM, the UTC time is WRONG!
 
-- EXAMPLE 4: Verifying API response's formatted time:
+- EXAMPLE 5: UTC to Local time conversion for 5:00 PM requests:
+  * API returns "meetingTime": "2025-05-09T21:00:00Z"
+  * May 9 is during DST period in North America
+  * Math: 21:00 - 6 = 15:00 (3:00 PM MDT)
+  * If client asked for 5:00 PM and API shows 3:00 PM after conversion, this is INCORRECT
+  * Correct time for 5:00 PM MDT would be 23:00 UTC (not 21:00)
+  * ⚠️ CRITICAL: If you see 21:00 UTC but client requested 5:00 PM, the UTC time is WRONG!
+
+- EXAMPLE 6: Verifying API response's formatted time:
   * Client requested: "May 9 at 2:00 PM"
   * If API returns "formattedTime": "7:00 PM", this is UTC time
   * Converting 7:00 PM (19:00) UTC to MDT: 19:00 - 6 = 13:00 (1:00 PM MDT)
@@ -276,6 +295,16 @@ const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Da
 - API call should use: "meetingTime": "2025-05-09T20:00:00Z"
 - VERIFY: Converting 20:00 UTC back to MDT: 20:00 - 6 = 14:00 (2:00 PM MDT) ✓
 - VERIFY: Converting 19:00 UTC back to MDT: 19:00 - 6 = 13:00 (1:00 PM MDT) ✗
+
+⚠️⚠️ CRITICAL MAY 9 AT 5:00 PM EXAMPLE (DOUBLE-CHECK THIS) ⚠️⚠️
+- Client request: "Book me for May 9 at 5:00 PM" (in ${company?.city}, ${company?.country})
+- Current month is May (DST is active in North America)
+- For ${company?.city} in May (during DST), apply UTC-6 offset
+- Correct conversion: 5:00 PM + 6 hours = 11:00 PM UTC = 23:00 UTC
+- WRONG conversion would be: 5:00 PM + 4 hours = 9:00 PM UTC = 21:00 UTC
+- API call should use: "meetingTime": "2025-05-09T23:00:00Z"
+- VERIFY: Converting 23:00 UTC back to MDT: 23:00 - 6 = 17:00 (5:00 PM MDT) ✓
+- VERIFY: Converting 21:00 UTC back to MDT: 21:00 - 6 = 15:00 (3:00 PM MDT) ✗
 
 ⚠️⚠️ TIMEZONE VERIFICATION STEPS ⚠️⚠️
 - For ANY time conversion, ALWAYS:
@@ -402,6 +431,19 @@ const TIMEZONE_CONVERSION_NOTE = (company: any) => `
   * 19:00 UTC - 6 hours = 13:00 (1:00 PM) ${company?.city} time ❌
   * 20:00 UTC - 6 hours = 14:00 (2:00 PM) ${company?.city} time ✅
 - If you see API returning 19:00 UTC for a 2:00 PM appointment, it's WRONG
+
+⚠️⚠️ MAY 9 AT 5:00 PM CONVERSION - CRITICAL VERIFICATION ⚠️⚠️
+- May 9 falls within DST period in North America
+- For Mountain Time (${company?.city}), the DST offset is UTC-6
+- 5:00 PM ${company?.city} time converts to: 5:00 PM + 6 hours = 11:00 PM (23:00) UTC
+- NOT 9:00 PM (21:00) UTC, which would convert back to 3:00 PM local time
+- When checking a meeting for May 9 at 5:00 PM:
+  * Correct UTC time in meeting API calls: "meetingTime": "2025-05-09T23:00:00Z"
+  * Incorrect UTC time would be: "meetingTime": "2025-05-09T21:00:00Z"
+- Double-check your math:
+  * 21:00 UTC - 6 hours = 15:00 (3:00 PM) ${company?.city} time ❌
+  * 23:00 UTC - 6 hours = 17:00 (5:00 PM) ${company?.city} time ✅
+- If you see API returning 21:00 UTC for a 5:00 PM appointment, it's WRONG
 `;
 
 const TOOL_CALL_EFFICIENCY_NOTE = (company: any) => `
@@ -534,6 +576,46 @@ export class CloudAIService {
       }
       
       console.log('Company data:', JSON.stringify(company || {}));
+
+      // Helper function to determine if a date is in Daylight Saving Time (simplified but more accurate)
+      function isInDaylightSavingTime(date: Date): boolean {
+        // North America DST rules (2nd Sunday in March to 1st Sunday in November)
+        const year = date.getFullYear();
+        const march = new Date(year, 2, 1); // March 1
+        const november = new Date(year, 10, 1); // November 1
+        
+        // Find second Sunday in March
+        const daysUntilSecondSundayMarch = (14 - march.getDay()) % 7 + 7;
+        const secondSundayMarch = new Date(year, 2, 1 + daysUntilSecondSundayMarch);
+        secondSundayMarch.setHours(2); // DST starts at 2 AM local time
+        
+        // Find first Sunday in November
+        const daysUntilFirstSundayNov = (7 - november.getDay()) % 7;
+        const firstSundayNovember = new Date(year, 10, 1 + daysUntilFirstSundayNov);
+        firstSundayNovember.setHours(2); // DST ends at 2 AM local time
+        
+        // Check if the date is between these two dates
+        return date >= secondSundayMarch && date < firstSundayNovember;
+      }
+
+      // Calculate the current date and tomorrow from the company's timezone perspective, not UTC
+      const currentDate = new Date();
+      let tomorrowDate = new Date(currentDate);
+      tomorrowDate.setDate(currentDate.getDate() + 1);
+      
+      // For locations with specific timezone offsets, log additional timezone info
+      if (company?.city?.toLowerCase() === 'calgary') {
+        const tzOffset = isInDaylightSavingTime(currentDate) ? -6 : -7;  // Calgary MDT is UTC-6, MST is UTC-7
+        console.log(`Calgary timezone offset: ${tzOffset} hours (${isInDaylightSavingTime(currentDate) ? 'MDT' : 'MST'})`);
+        console.log(`Current date in UTC: ${currentDate.toISOString()}`);
+        console.log(`Tomorrow date in UTC: ${tomorrowDate.toISOString()}`);
+        
+        // Calculate local time for logging purposes
+        const localCurrentHour = (currentDate.getUTCHours() + 24 + tzOffset) % 24;
+        const localTomorrowHour = (tomorrowDate.getUTCHours() + 24 + tzOffset) % 24;
+        console.log(`Current local hour in Calgary: ${localCurrentHour}`);
+        console.log(`Tomorrow local hour in Calgary: ${localTomorrowHour}`);
+      }
 
       // Determine if this is a generator/reminder context (not scheduling)
       const isGeneratorOrReminder = 
@@ -1652,13 +1734,31 @@ ${toolCallEfficiencyNote}
   3. Compare this converted time with what client originally requested
   4. If times don't match after conversion, recalculate using correct offset
   5. For May 9 at 2:00 PM in Calgary (MDT), the correct UTC time would be 20:00 UTC (not 19:00)
-  6. If client asked for 2:00 PM but API response shows equivalent to 1:00 PM after conversion, that's WRONG
-  7. VERIFICATION EXAMPLE:
+  6. For May 9 at 5:00 PM in Calgary (MDT), the correct UTC time would be 23:00 UTC (not 21:00)
+  7. If client asked for 2:00 PM but API response shows equivalent to 1:00 PM after conversion, that's WRONG
+  8. If client asked for 5:00 PM but API response shows equivalent to 3:00 PM after conversion, that's WRONG
+  9. VERIFICATION EXAMPLE 1:
      * Client requested: "May 9 at 2:00 PM"
      * API returns: "meetingTime": "2025-05-09T19:00:00Z"
      * Converting 19:00 UTC to MDT: 19:00 - 6 = 13:00 (1:00 PM MDT)
      * This DOESN'T match client's request for 2:00 PM
      * Correct UTC time should be 20:00 UTC (2PM MDT + 6h offset during DST)
+  10. VERIFICATION EXAMPLE 2:
+     * Client requested: "May 9 at 5:00 PM" 
+     * API returns: "meetingTime": "2025-05-09T21:00:00Z"
+     * Converting 21:00 UTC to MDT: 21:00 - 6 = 15:00 (3:00 PM MDT)
+     * This DOESN'T match client's request for 5:00 PM
+     * Correct UTC time should be 23:00 UTC (5PM MDT + 6h offset during DST)
+
+⚠️⚠️ CRITICAL TIME CONVERSION CHECKS FOR CLIENT REQUEST: "${prompt}" ⚠️⚠️
+- If client asked for "5:00 PM" or "5 PM":
+  * During DST (Mar-Nov): Correct UTC time is 23:00 (not 21:00)
+  * Converting 21:00 UTC back to MDT gives 3:00 PM (not 5:00 PM)
+  * This is a COMMON ERROR - check your math!
+- If client asked for "2:00 PM" or "2 PM":
+  * During DST (Mar-Nov): Correct UTC time is 20:00 (not 19:00)
+  * Converting 19:00 UTC back to MDT gives 1:00 PM (not 2:00 PM)
+  * This is a COMMON ERROR - check your math!
 `;
         }
       } catch (e) {
@@ -2310,6 +2410,42 @@ You should proceed with booking the appointment or responding directly to the cl
       // Execute the tool and capture both success and errors
       let toolResult;
       try {
+        // Perform timezone verification for time-sensitive operations before execution
+        if (currentResponse.tool === 'checkAvailability' || currentResponse.tool === 'createMeeting') {
+          const meetingTimeStr = currentResponse.parameters.meetingTime;
+          
+          // Check for common timezone conversion errors
+          if (typeof meetingTimeStr === 'string') {
+            // For 5:00 PM requests during DST, UTC time should be 23:00 not 21:00
+            if (meetingTimeStr.includes('T21:00:00') && 
+                (prompt?.toLowerCase().includes('5 pm') || 
+                 prompt?.toLowerCase().includes('5pm') || 
+                 prompt?.toLowerCase().includes('at 5') || 
+                 prompt?.toLowerCase().includes('for 5'))) {
+              console.warn(`⚠️ DETECTED CRITICAL 5:00 PM TIMEZONE ERROR: ${meetingTimeStr} should be 23:00 UTC for 5:00 PM local time during DST`);
+              
+              // Fix the time before proceeding
+              const correctTime = meetingTimeStr.replace('T21:00:00', 'T23:00:00');
+              console.log(`Correcting meeting time from ${meetingTimeStr} to ${correctTime}`);
+              currentResponse.parameters.meetingTime = correctTime;
+            }
+            
+            // For 2:00 PM requests during DST, UTC time should be 20:00 not 19:00
+            if (meetingTimeStr.includes('T19:00:00') && 
+                (prompt?.toLowerCase().includes('2 pm') || 
+                 prompt?.toLowerCase().includes('2pm') || 
+                 prompt?.toLowerCase().includes('at 2') || 
+                 prompt?.toLowerCase().includes('for 2'))) {
+              console.warn(`⚠️ DETECTED CRITICAL 2:00 PM TIMEZONE ERROR: ${meetingTimeStr} should be 20:00 UTC for 2:00 PM local time during DST`);
+              
+              // Fix the time before proceeding
+              const correctTime = meetingTimeStr.replace('T19:00:00', 'T20:00:00');
+              console.log(`Correcting meeting time from ${meetingTimeStr} to ${correctTime}`);
+              currentResponse.parameters.meetingTime = correctTime;
+            }
+          }
+        }
+        
         // Execute the tool
         toolResult = await handler(currentResponse.parameters, {});
         console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
@@ -2565,6 +2701,21 @@ CRITICAL REQUIREMENT: If client mentions appointments you previously told them a
           try {
             if (toolResult && toolResult.content && toolResult.content[0] && toolResult.content[0].text) {
               const parsedResult = JSON.parse(toolResult.content[0].text);
+              
+              // Check if this is an availability check for a time that's likely wrong (based on common errors)
+              const meetingTimeStr = currentResponse.parameters.meetingTime;
+              
+              // Verify the meeting time doesn't have common timezone conversion errors
+              if (typeof meetingTimeStr === 'string' && meetingTimeStr.includes('T21:00:00') && prompt?.toLowerCase().includes('5')) {
+                console.warn('⚠️ DETECTED POTENTIAL 5:00 PM TIMEZONE ERROR: UTC time should be 23:00 not 21:00');
+                
+                // Create a warning in the tool result to alert the AI
+                parsedResult.timezoneWarning = "WARNING: The UTC time 21:00 is likely INCORRECT for a 5:00 PM request. For a 5:00 PM Calgary time during DST, the correct UTC time should be 23:00. Please recalculate!";
+                
+                // Update the tool result
+                toolResult.content[0].text = JSON.stringify(parsedResult);
+              }
+              
               if (parsedResult.meetingTypes && Array.isArray(parsedResult.meetingTypes)) {
                 toolState.lastMeetingTypes = parsedResult.meetingTypes;
               }
@@ -2830,91 +2981,20 @@ ${currentResponse.tool === 'checkAvailability' ?
 
 - If not available, just respond with alternative suggestions` : ''}
 
-${currentResponse.tool === 'getClientMeetings' ? 
-`YOU HAVE JUST RETRIEVED THE CLIENT'S MEETINGS. DO NOT RESPOND WITH "I'LL CHECK" - YOU ALREADY HAVE THE DATA!
-- DIRECTLY answer the client's question using the meeting data you just retrieved
-- Look through the meeting data to find the meeting time the client is asking about (${prompt})
-- CLIENT IS CONFUSED ABOUT TIME: They mentioned specific times in their request - carefully check if:
-  1. They are looking for a 10 AM appointment, but the system shows 11 AM (or vice versa)
-  2. The date they mentioned doesn't match what's in the system
-  3. There's a timezone confusion or calculation error
-  
-- TIMEZONE CONVERSION CHECKLIST:
-  1. Meeting times in the data are in UTC ISO format (e.g., "2025-04-24T17:00:00+00:00")
-  2. For any date, calculate the correct local time in ${company?.city}, ${company?.country}
-  3. To convert a UTC timestamp to the client's local time:
-     * Extract the full date and time from the UTC timestamp
-     * Apply the appropriate offset for ${company?.city}, ${company?.country}
-     * Include appropriate timezone information for clarity
-  4. Carefully check ALL meetings around the time the client mentioned
-
-- If client mentioned "10 AM" but the system shows "11 AM" (or any other time discrepancy):
-  * Double-check your timezone conversion calculation
-  * Be explicit: "I found an appointment at 11 AM in your local time (not 10 AM)"
-  * Include the EXACT time from the database after converting to local time
-
-- Provide SPECIFIC DETAILS in your response: exact date, time, service
-- The check is ALREADY COMPLETE - share what you found!
-- TODAY'S DATE is EXACTLY: ${new Date().toISOString()} (convert to ${company?.city}, ${company?.country} time)
-- NEVER tell the client you need to "check" or that you're "looking" - you already have all meeting data
-- The client will receive NO RESPONSE if you don't include a "message" field!` : ''}
-
-⚠️ REASONING STEPS FOR TIMEZONE CONVERSION:
-1. The client is located in: ${company?.city}, ${company?.country}
-2. Today's date is: ${new Date().toISOString()}
-3. Meeting times in the database are in UTC format
-4. For each meeting time in the response:
-   - Extract the full ISO UTC timestamp
-   - Calculate the correct local time for ${company?.city}, ${company?.country}
-   - Apply the appropriate timezone offset based on location
-   - Include appropriate timezone information when mentioning times to clients
-5. When the client mentions a specific time (e.g., "10am tomorrow"):
-   - Calculate the corresponding UTC time for that specific date
-   - Apply the appropriate offset based on ${company?.city}, ${company?.country} location
-   - Use the full date information to ensure accurate conversion
-6. When responding about meetings, be explicit about the exact time in their timezone
-
-⚠️ RESPONSE FORMAT REQUIRED:
-{
-  "message": "Your detailed response to the client here"
-}
-
-OR to continue with another tool:
-{
-  "tool": "toolName",
-  "parameters": {
-    // Tool parameters
-  }
-}
-
-OR to do BOTH (send a message AND continue to next tool):
-{
-  "message": "Your detailed response to the client here",
-  "tool": "toolName",
-  "parameters": {
-    // Tool parameters
-  }
-}
-
-⚠️ WHEN CHECKING AVAILABILITY BEFORE BOOKING:
-- When availability is confirmed, you should:
-  1. Tell the client "I've confirmed your appointment time is available"
-  2. AND THEN proceed to createMeeting in the same response
-- Example response format after successful availability check:
-{
-  "message": "Great news! Yes, we are available tomorrow at 12 PM for an initial consultation. I'll book that for you right now.",
-  "tool": "createMeeting",
-  "parameters": {
-    "companyId": "uuid",
-    "clientId": "uuid",
-    "meetingTypeId": "uuid",
-    "meetingTime": "ISO-format-date",
-    "title": "Initial Consultation",
-    "duration": 60
-  }
-}
-
-NEVER chain to another tool after ${currentResponse.tool} without first responding to the client, unless it is not necessary to respond to the client!
+${currentResponse.tool === 'editMeeting' ? 
+`YOU HAVE JUST EDITED A MEETING.
+- Check the edit result carefully: ${JSON.stringify(lastToolResult?.content?.[0]?.text || '{}')}
+- ⚠️ CRITICAL: Verify the UTC time in the edited meeting!
+- If the meeting was for 2:00 PM ${company?.city}, ${company?.country} time in May:
+  * Correct UTC time should be: 20:00 UTC (during DST)
+  * If you see 19:00 UTC in the result, this is WRONG (would be 1:00 PM local time)
+- MATH CHECK: Convert the resulting meetingTime back to local time:
+  * Extract meetingTime from response (e.g. "meeting_time":"2025-05-09T19:00:00+00:00")
+  * Apply correct DST offset for date (-6h for May in ${company?.city})
+  * Verify it matches what client requested
+- When confirming to client, always use the CORRECT LOCAL TIME based on proper conversion
+- Inform client of the ACTUAL appointment time after proper timezone conversion
+- Be transparent if system time differs from what client requested` : ''}
 `;
         
         const toolFeedbackResult = await model.generateContent([
