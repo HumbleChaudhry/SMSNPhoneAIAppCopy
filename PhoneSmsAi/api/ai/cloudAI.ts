@@ -2525,7 +2525,7 @@ You should proceed with booking the appointment or responding directly to the cl
               
               // Create a special feedback prompt that emphasizes ignoring past meetings
               const pastMeetingsInstruction = PAST_MEETINGS_INSTRUCTION(company, currentDateTime, tomorrowDate, prompt || "");
-              
+
               // Create a combined prompt with a default value for undefined prompt
               const combinedPrompt = prompt ? prompt + "\n" + pastMeetingsInstruction : pastMeetingsInstruction;
               // Create a modified feedback prompt with the past meetings instruction prominently displayed
