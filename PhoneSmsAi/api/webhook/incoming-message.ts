@@ -816,19 +816,53 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // Generate AI response
     console.log('Generating AI response...');
-    const aiResponse = await generateAIResponseForMessage(
-      messageBody,
-      fromNumber,
-      clientData,
-      company,
-      formattedMessageHistory,
-      parsedBody.To
-    );
+    let aiResponse;
+    try {
+      aiResponse = await generateAIResponseForMessage(
+        messageBody,
+        fromNumber,
+        clientData,
+        company,
+        formattedMessageHistory,
+        parsedBody.To
+      );
+      
+      console.log('AI response generated:', { 
+        responseLength: aiResponse?.response?.length,
+        intent: aiResponse?.intent 
+      });
 
-    console.log('AI response generated:', { 
-      responseLength: aiResponse?.response?.length,
-      intent: aiResponse?.intent 
-    });
+      if (!aiResponse || !aiResponse.response) {
+        throw new Error('AI response generation failed - empty response');
+      }
+    } catch (error) {
+      console.error('Error generating AI response:', error);
+      
+      // Flag this conversation for human attention
+      try {
+        // Store flag in database to mark this client as needing human attention
+        await supabase
+          .from('messages')
+          .update({
+            metadata: {
+              needs_human_attention: true,
+              error_reason: String(error).substring(0, 255),
+              flagged_at: new Date().toISOString()
+            },
+            status: 'error'
+          })
+          .eq('id', messageData.id);
+        
+        console.log('⚠️ Conversation flagged for human attention due to AI error');
+      } catch (notifyError) {
+        console.error('Failed to flag conversation for human attention:', notifyError);
+      }
+      
+      // Return early without sending any message
+      console.log('=== INCOMING MESSAGE WEBHOOK END (ERROR) ===');
+      res.setHeader('Content-Type', 'text/xml');
+      return res.status(200).send('<Response></Response>');
+    }
 
     if (aiResponse?.response) {
       // Update company tone if changed (only for known clients)
@@ -843,6 +877,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
           })
           .eq('id', clientData.company_id);
+      }
+
+      // Handle needs_human intent if AI detected it needs human attention
+      if (aiResponse.intent === 'needs_human') {
+        console.log('AI indicated this message needs human attention');
+        
+        try {
+          // Update the message metadata to flag for human attention
+          await supabase
+            .from('messages')
+            .update({
+              metadata: {
+                needs_human_attention: true,
+                flagged_at: new Date().toISOString(),
+                reason: 'AI requested human assistance'
+              }
+            })
+            .eq('id', messageData.id);
+            
+          console.log('⚠️ Message flagged for human attention based on AI intent');
+        } catch (flagError) {
+          console.error('Failed to flag message for human attention:', flagError);
+        }
       }
 
       // Send the AI response
@@ -862,6 +919,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const twilioResponse = await twilioClient.messages.create(messageOptions);
         console.log('✅ Twilio message sent:', twilioResponse.sid);
         
+        // Check if message needs human attention
+        const needsHuman = aiResponse.intent === 'needs_human';
+        
+        if (needsHuman) {
+          console.log('⚠️ Message flagged for human attention based on AI intent');
+          
+          // Update the original message to flag it needs human attention
+          await supabase
+            .from('messages')
+            .update({
+              metadata: { 
+                needs_human_attention: true,
+                flagged_at: new Date().toISOString(),
+                reason: 'AI requested human assistance'
+              }
+            })
+            .eq('id', messageData.id);
+        }
+        
         // Store the outgoing message in database for ALL clients
         console.log('Storing outgoing message in database...');
         
@@ -879,6 +955,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             from_number: parsedBody.To,
             is_ai_response: true,
             needs_human: aiResponse.intent === 'needs_human',
+            metadata: {
+              intent: aiResponse.intent || 'auto',
+              needs_human_attention: aiResponse.intent === 'needs_human',
+              message_type: aiResponse.messageType || 'normal'
+            }
           });
 
         if (outgoingError) {
