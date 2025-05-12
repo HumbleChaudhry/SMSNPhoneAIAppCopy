@@ -1,5 +1,7 @@
 {
   "dependencies": {
+    "expo-device": "^7.1.4",
+    "expo-server-sdk": "^3.15.0",
     "react-native-purchases": "^8.9.5"
   },
   "devDependencies": {
