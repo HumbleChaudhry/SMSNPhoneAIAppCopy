@@ -29,6 +29,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCompanyStore } from '../src/stores/CompanyStore';
 import { ActivityIndicator, Text } from 'react-native-paper';
 import { MessageSquareText } from 'lucide-react-native';
+import { registerForPushNotificationsAsync, setupNotificationHandlers } from '../src/services/notifications';
 
 // Keep splash screen visible while we load resources
 SplashScreen.preventAutoHideAsync();
@@ -53,14 +54,21 @@ const preloadFonts = async () => {
 // Set up background notification handling
 function setupBackgroundNotificationHandlers() {
   // Listen for background/terminated app notifications
-  Notifications.addNotificationResponseReceivedListener((response) => {
+  const notificationListener = Notifications.addNotificationResponseReceivedListener((response) => {
     const data = response.notification.request.content.data;
     console.log('[Background] Notification tapped, data:', data);
     
     // Handle navigation based on notification data
     if (data.clientId) {
       setTimeout(() => {
-        Linking.openURL(`${Linking.createURL('/messages/')}${data.clientId}`);
+        // If this is a human attention notification, navigate to the client's conversation
+        if (data.needsHumanAttention) {
+          console.log('Navigating to conversation needing human attention:', data.clientId);
+          Linking.openURL(`${Linking.createURL('/messages/')}${data.clientId}`);
+        } else {
+          // Regular message notification
+          Linking.openURL(`${Linking.createURL('/messages/')}${data.clientId}`);
+        }
       }, 1000); // Short delay to ensure app is ready
     } else if (data.phoneNumber) {
       setTimeout(() => {
@@ -70,11 +78,17 @@ function setupBackgroundNotificationHandlers() {
   });
 
   // Track app state changes to reinitialize handlers if needed
-  AppState.addEventListener('change', (nextAppState) => {
+  const appStateSubscription = AppState.addEventListener('change', (nextAppState) => {
     if (nextAppState === 'active') {
       console.log('App has come to the foreground');
     }
   });
+  
+  // Return cleanup function
+  return () => {
+    Notifications.removeNotificationSubscription(notificationListener);
+    appStateSubscription.remove();
+  };
 }
 
 // Custom Navigation Guard component to forcibly redirect from company select if needed
@@ -166,6 +180,15 @@ export default function RootLayout() {
             }
           ]);
         }
+
+        // Register for push notifications
+        const token = await registerForPushNotificationsAsync();
+        if (token) {
+          console.log('Push notification token registered:', token);
+        }
+
+        // Set up notification handlers
+        setupNotificationHandlers();
 
         // Set up background notification handlers
         setupBackgroundNotificationHandlers();

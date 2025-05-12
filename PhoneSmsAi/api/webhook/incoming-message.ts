@@ -95,6 +95,38 @@ function normalizePhoneNumber(phone: string): string {
   return `+${digits}`; // Add + prefix if not present
 }
 
+// Add this function after the normalizePhoneNumber function
+async function sendHumanAttentionNotification(clientData: ClientData, companyName: string) {
+  try {
+    console.log('Sending human attention notification for client:', clientData.id);
+    
+    // Get client name
+    const clientName = clientData.name || 'Unknown Client';
+    
+    // Send notification via Expo push notifications
+    await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/notifications/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        title: `${clientName}: Needs Human Attention`,
+        body: 'A conversation has been flagged for human attention',
+        data: {
+          clientId: clientData.id,
+          needsHumanAttention: true,
+          companyId: clientData.company_id
+        }
+      })
+    });
+    
+    console.log('✅ Human attention notification sent successfully');
+  } catch (error) {
+    console.error('Failed to send human attention notification:', error);
+    // Don't throw error, just log it - we don't want to interrupt the main flow
+  }
+}
+
 // Helper function to get active companies bypassing RLS
 async function getActiveCompanies() {
   try {
@@ -854,6 +886,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           .eq('id', messageData.id);
         
         console.log('⚠️ Conversation flagged for human attention due to AI error');
+        
+        // Send notification for human attention
+        await sendHumanAttentionNotification(clientData, company.name);
       } catch (notifyError) {
         console.error('Failed to flag conversation for human attention:', notifyError);
       }
@@ -897,6 +932,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             .eq('id', messageData.id);
             
           console.log('⚠️ Message flagged for human attention based on AI intent');
+          
+          // Send notification for human attention
+          await sendHumanAttentionNotification(clientData, company.name);
         } catch (flagError) {
           console.error('Failed to flag message for human attention:', flagError);
         }
@@ -936,6 +974,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               }
             })
             .eq('id', messageData.id);
+          
+          // We already sent the notification earlier, no need to send it again
         }
         
         // Store the outgoing message in database for ALL clients
