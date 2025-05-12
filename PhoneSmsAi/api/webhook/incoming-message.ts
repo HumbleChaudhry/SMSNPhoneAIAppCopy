@@ -8,6 +8,7 @@ import { MessageContext } from '../../src/services/ai/messageTypes';
 // import { EmbeddingService } from '../../src/services/embeddings';
 import { createClient } from '@supabase/supabase-js';
 import { CloudAIService } from '../../api/ai/cloudAI';
+import { Expo, ExpoPushMessage } from 'expo-server-sdk';
 
 // Removed AISchedulingService import as it uses React Native dependencies
 // We don't use this service in the webhook handler anyway
@@ -95,7 +96,10 @@ function normalizePhoneNumber(phone: string): string {
   return `+${digits}`; // Add + prefix if not present
 }
 
-// Add this function after the normalizePhoneNumber function
+// Create Expo SDK client
+const expo = new Expo();
+
+// Replace the sendHumanAttentionNotification function
 async function sendHumanAttentionNotification(clientData: ClientData, companyName: string) {
   try {
     console.log('Sending human attention notification for client:', clientData.id);
@@ -103,24 +107,69 @@ async function sendHumanAttentionNotification(clientData: ClientData, companyNam
     // Get client name
     const clientName = clientData.name || 'Unknown Client';
     
-    // Send notification via Expo push notifications
-    await fetch(`${process.env.EXPO_PUBLIC_API_URL}/api/notifications/send`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        title: `${clientName}: Needs Human Attention`,
-        body: 'A conversation has been flagged for human attention',
-        data: {
-          clientId: clientData.id,
-          needsHumanAttention: true,
-          companyId: clientData.company_id
-        }
-      })
-    });
+    // Get all push tokens from the database
+    const { data: pushTokens, error } = await supabase
+      .from('push_tokens')
+      .select('token, user_id')
+      .eq('active', true);
+
+    if (error) {
+      console.error('Error fetching push tokens:', error);
+      return;
+    }
+
+    if (!pushTokens || pushTokens.length === 0) {
+      console.log('No active push tokens found');
+      return;
+    }
+
+    // Create the notification title and body
+    const title = `${clientName}: Needs Human Attention`;
+    const body = 'A conversation has been flagged for human attention';
+    const notificationData = {
+      clientId: clientData.id,
+      needsHumanAttention: true,
+      companyId: clientData.company_id
+    };
+
+    // Create the messages to send
+    const messages: ExpoPushMessage[] = [];
     
-    console.log('✅ Human attention notification sent successfully');
+    for (const tokenRecord of pushTokens) {
+      // Check that the token is valid
+      if (!Expo.isExpoPushToken(tokenRecord.token)) {
+        console.error(`Invalid Expo push token: ${tokenRecord.token}`);
+        continue;
+      }
+
+      // Create a message for this token
+      messages.push({
+        to: tokenRecord.token,
+        sound: 'default',
+        title,
+        body,
+        data: {
+          ...notificationData,
+          timestamp: new Date().toISOString(),
+        },
+        priority: 'high',
+      });
+    }
+
+    // Send the messages
+    const chunks = expo.chunkPushNotifications(messages);
+    const tickets = [];
+
+    for (const chunk of chunks) {
+      try {
+        const ticketChunk = await expo.sendPushNotificationsAsync(chunk);
+        tickets.push(...ticketChunk);
+      } catch (error) {
+        console.error('Error sending push notification chunk:', error);
+      }
+    }
+    
+    console.log(`✅ Human attention notification sent to ${tickets.length} devices`);
   } catch (error) {
     console.error('Failed to send human attention notification:', error);
     // Don't throw error, just log it - we don't want to interrupt the main flow
