@@ -87,6 +87,192 @@ const toolHandlers = {
     }
   },
 
+  checkDailyAvailability: async (params: CheckDailyAvailabilityParams, extra: any) => {
+    try {
+      // Get company data for timezone
+      const { data: companyData } = await supabase
+        .from('companies')
+        .select('city, country, business_hours')
+        .eq('id', params.companyId)
+        .single();
+      
+      if (!companyData) {
+        throw new Error('Company not found');
+      }
+      
+      // Get timezone using our utility
+      const timezone = getTimezoneFromLocation(
+        companyData?.city || "", 
+        companyData?.country || ""
+      );
+      
+      // Parse the date parameter
+      let targetDate: DateTime;
+      
+      if (params.date) {
+        // Try to parse the date string
+        targetDate = DateTime.fromISO(params.date, { zone: timezone });
+        if (!targetDate.isValid) {
+          throw new Error('Invalid date format');
+        }
+      } else {
+        // Default to today in company's timezone
+        targetDate = DateTime.now().setZone(timezone);
+      }
+      
+      // Reset the time to midnight to get the start of the day
+      const startOfDay = targetDate.startOf('day');
+      const endOfDay = targetDate.endOf('day');
+      
+      // Convert to UTC for database queries
+      const startOfDayUTC = startOfDay.toUTC().toISO();
+      const endOfDayUTC = endOfDay.toUTC().toISO();
+      
+      // Get business hours for the day of week
+      const dayOfWeek = startOfDay.weekdayLong?.toLowerCase() || 'monday';
+      const businessHours = companyData.business_hours && 
+                            typeof companyData.business_hours === 'object' ? 
+                            companyData.business_hours[dayOfWeek] : null;
+      
+      // Default hours if not specified
+      let openTime = '09:00';
+      let closeTime = '17:00';
+      let isClosed = false;
+      
+      if (businessHours) {
+        openTime = businessHours.open || openTime;
+        closeTime = businessHours.close || closeTime;
+        isClosed = businessHours.closed || businessHours.is_closed || false;
+      }
+      
+      // If the business is closed on this day, return early
+      if (isClosed) {
+        return {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: true,
+              date: targetDate.toISODate(),
+              formattedDate: targetDate.toFormat('EEEE, MMMM d'),
+              isClosed: true,
+              availableSlots: [],
+              message: `We're closed on ${targetDate.toFormat('EEEE')}s.`
+            })
+          }]
+        };
+      }
+      
+      // Create DateTime objects for open and close times
+      const openDateTime = startOfDay.set({
+        hour: parseInt(openTime.split(':')[0], 10),
+        minute: parseInt(openTime.split(':')[1], 10)
+      });
+      
+      const closeDateTime = startOfDay.set({
+        hour: parseInt(closeTime.split(':')[0], 10),
+        minute: parseInt(closeTime.split(':')[1], 10)
+      });
+      
+      // Get all scheduled meetings for this day
+      const { data: existingMeetings } = await supabase
+        .from('meetings')
+        .select('*')
+        .eq('company_id', params.companyId)
+        .eq('status', 'scheduled')
+        .gte('meeting_time', startOfDayUTC)
+        .lt('meeting_time', endOfDayUTC)
+        .order('meeting_time', { ascending: true });
+      
+      // Default appointment duration (in minutes)
+      const defaultDuration = params.duration || 60;
+      
+      // Generate time slots every defaultDuration minutes from open to close
+      const timeSlots: Array<{
+        time: string;
+        formattedTime: string;
+        available: boolean;
+        utcTime: string;
+      }> = [];
+      
+      let currentSlot = openDateTime;
+      
+      while (currentSlot <= closeDateTime.minus({ minutes: defaultDuration })) {
+        // Convert this slot to UTC for comparison with database records
+        const slotStartUTC = currentSlot.toUTC().toISO() || '';
+        const slotEndUTC = currentSlot.plus({ minutes: defaultDuration }).toUTC().toISO() || '';
+        
+        // Check if this slot overlaps with any existing meetings
+        const isConflicting = existingMeetings?.some(meeting => {
+          const meetingStart = meeting.meeting_time;
+          const meetingEnd = new Date(new Date(meetingStart).getTime() + (meeting.duration * 60000)).toISOString();
+          
+          return (
+            (meetingStart >= slotStartUTC && meetingStart < slotEndUTC) ||
+            (meetingEnd > slotStartUTC && meetingEnd <= slotEndUTC) ||
+            (meetingStart <= slotStartUTC && meetingEnd >= slotEndUTC)
+          );
+        });
+        
+        // Add this time slot to our array
+        timeSlots.push({
+          time: currentSlot.toFormat('HH:mm'),
+          formattedTime: currentSlot.toFormat('h:mm a'),
+          available: !isConflicting,
+          utcTime: slotStartUTC
+        });
+        
+        // Move to the next slot
+        currentSlot = currentSlot.plus({ minutes: defaultDuration });
+      }
+      
+      // Filter to only available slots if requested
+      const availableSlots = params.onlyAvailable ? 
+        timeSlots.filter(slot => slot.available) : 
+        timeSlots;
+      
+      // Get meeting types for the company
+      const { data: meetingTypes } = await supabase
+        .from('meeting_types')
+        .select('*')
+        .eq('company_id', params.companyId);
+      
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: true,
+            date: targetDate.toISODate(),
+            formattedDate: targetDate.toFormat('EEEE, MMMM d'),
+            timezone: timezone,
+            businessHours: {
+              open: openTime,
+              close: closeTime,
+              formattedOpen: openDateTime.toFormat('h:mm a'),
+              formattedClose: closeDateTime.toFormat('h:mm a')
+            },
+            isClosed: false,
+            allSlots: timeSlots,
+            availableSlots: availableSlots,
+            meetingTypes: meetingTypes || [],
+            defaultDuration: defaultDuration
+          })
+        }]
+      };
+    } catch (error) {
+      console.error('Error checking daily availability:', error);
+      return {
+        content: [{
+          type: "text" as const,
+          text: JSON.stringify({
+            success: false,
+            message: "Sorry, I couldn't check the availability for that day. Please try again."
+          })
+        }],
+        isError: true
+      };
+    }
+  },
+
   createMeeting: async (params: CreateMeetingParams, extra: any) => {
     try {
       // Ensure meetingTime is provided
@@ -995,6 +1181,18 @@ Available resources:
             },
             toolHandlers[name]
           );
+        } else if (name === 'checkDailyAvailability') {
+          serverInstance.tool(
+            name,
+            'Check daily availability',
+            {
+              companyId: z.string().uuid(),
+              date: z.string().optional(),
+              duration: z.number().optional(),
+              onlyAvailable: z.boolean().optional()
+            },
+            toolHandlers[name]
+          );
         } else if (name === 'createMeeting') {
           serverInstance.tool(
             name,
@@ -1074,6 +1272,7 @@ Available resources:
 
     // Register all tools
     registerTool('checkAvailability', toolHandlers.checkAvailability);
+    registerTool('checkDailyAvailability', toolHandlers.checkDailyAvailability);
     registerTool('createMeeting', toolHandlers.createMeeting);
     registerTool('cancelMeeting', toolHandlers.cancelMeeting);
     registerTool('editMeeting', toolHandlers.editMeeting);
@@ -1187,6 +1386,13 @@ type CheckAvailabilityParams = {
   date?: string;
   time?: string;
   duration?: number;
+};
+
+type CheckDailyAvailabilityParams = {
+  companyId: string;
+  date?: string;
+  duration?: number;
+  onlyAvailable?: boolean;
 };
 
 type CreateMeetingParams = {

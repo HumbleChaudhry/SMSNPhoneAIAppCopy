@@ -329,17 +329,34 @@ const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Da
 - VERIFY: Converting 23:00 UTC back to MDT: 23:00 - 6 = 17:00 (5:00 PM MDT) ✓
 - VERIFY: Converting 21:00 UTC back to MDT: 21:00 - 6 = 15:00 (3:00 PM MDT) ✗
 
-⚠️⚠️ SERVICE TYPE VERIFICATION - CRITICAL INSTRUCTIONS ⚠️⚠️
-- When a client mentions a specific service by name, REMEMBER THIS INFORMATION
-- Track the exact service type mentioned in conversation history
-- If a client mentions "book me for [SERVICE]", this means they want service type [SERVICE]
-- When client confirms a booking after already stating a service type, DO NOT ask again
-- WRONG: "You mentioned Initial Consultation. Would you like to book this service?"
-- CORRECT: "Great! I've booked your Initial Consultation for [time]"
-- Use expressions like "Yea confirmed" or "Yes book it" as confirmation of PREVIOUSLY mentioned services
-- When client says "Initial consultation" and later says "Yea confirmed at 4pm tmr", this is confirming the Initial Consultation
-- If client says "Initial consultation" to your service question, take this as their SERVICE SELECTION, not just information
-- NEVER repeat the question "which service would you like?" after client has already answered it
+⚠️⚠️ SERVICE TYPE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
+- NEVER assume which service type the client wants - ALWAYS verify explicitly
+- When client asks to book without specifying service type, ASK WHICH SERVICE they want
+- If client says "book it" or "can you book that?" - verify WHICH SERVICE they mean
+- Present available service options and ask for their choice
+- Do not proceed with booking until service type is explicitly confirmed
+- BEFORE running createMeeting, make sure you have explicit confirmation of:
+  1. The exact SERVICE TYPE client wants (don't guess - ask!)
+  2. The DATE and TIME they want
+  3. Confirmation they want to book (not just checking availability)
+- When EDITING appointments:
+  * ALWAYS verify the meeting_type_id parameter if changing service type
+  * If client wants to change service type, explicitly ask WHICH service
+  * Include meetingTypeId in editMeeting parameters when changing service
+  * Validate service type against available options from getMeetingTypes
+  * Don't assume service types - always get explicit confirmation
+
+⚠️⚠️ AVOID REDUNDANCY IN RESPONSES - CRITICAL INSTRUCTION ⚠️⚠️
+- If client has ALREADY specified a service type in a previous message, DO NOT ASK AGAIN
+- When client has mentioned "car wash" or any specific service earlier, use THAT service
+- DO NOT list all available services if client has already chosen one
+- Look at ENTIRE CONVERSATION HISTORY to see if service was already mentioned
+- If client confirmed with "yes", "book it", etc. after you mentioned a service, DO NOT ask again
+- REMEMBER service mentions from previous messages
+- Make responses natural and contextual
+- Avoid repeating the same information multiple times
+- If you already listed services in a previous message, don't list them again
+- For example, if client said "Book me for car wash" earlier, don't ask "Which service?" later
 
 ⚠️⚠️ TIMEZONE VERIFICATION STEPS ⚠️⚠️
 - For ANY time conversion, ALWAYS:
@@ -521,6 +538,22 @@ const TOOL_CALL_EFFICIENCY_NOTE = (company: any) => `
 - Use your best judgment to determine when a message is actually needed
 - NEVER send "give me a sec" or "I'm checking" messages when executing tools
 - REMEMBER: You can call multiple tools in sequence without sending a message in between
+
+⚠️⚠️ BOOKING CONFIRMATION REQUIRED ⚠️⚠️
+- NEVER proceed with createMeeting without explicit client confirmation
+- If client is only asking about availability, do NOT book automatically
+- Always confirm the following before booking:
+  1. The exact SERVICE TYPE client wants
+  2. The DATE and TIME they want
+  3. Explicit confirmation they want to book (not just checking availability)
+- Example confirmation sequence:
+  1. Client: "Is tomorrow at 2pm available?"
+  2. AI: "Yes, we have availability at 2:00 PM tomorrow. Would you like to book an appointment?"
+  3. Client: "Yes, please book it"
+  4. AI: "Which service would you like to book?" (if not already specified)
+  5. Client: "Initial consultation"
+  6. AI: [ONLY NOW execute createMeeting]
+- If client is only checking availability, respond with available times but DO NOT BOOK
 
 ⚠️⚠️ CRITICAL CURRENT DATE/TIME AWARENESS ⚠️⚠️
 - CURRENT UTC DATETIME IS EXACTLY: ${new Date().toISOString()}
@@ -1033,7 +1066,8 @@ ${cleanHistory.map(m => {
 
 IMPORTANT - Message Analysis:
 1. CAREFULLY distinguish between these message types:
-   - Availability questions: "Do you have X time available?" "Is X time open?" "Can I get in at X time?"
+   - Availability questions for specific times: "Do you have X time available?" "Is X time open?" "Can I get in at X time?"
+   - Availability questions for entire days: "What's available tomorrow?" "Do you have openings on Friday?" "When can I come in next week?"
    - Booking requests: "Book me for X time" "I want to schedule for X time" "I'd like to come in at X time"
    - Booking confirmations: "Yes" "Book that" "Let's do it" "Confirm" "Sounds good" (after you've told them a time is available)
    - Cancellation requests: "Cancel my appointment" "I need to cancel" "I can't make it" "Remove my booking"
@@ -1049,22 +1083,26 @@ IMPORTANT - Message Analysis:
    - Use checkAvailability tool to check if the time is available
    - Respond with whether the time is available
 
-4. For booking requests or booking confirmations:
-   - Use checkAvailability tool to check if the time is available
-   - Use createMeeting to book the appointment
-   - ALWAYS book when client confirms they want the time slot
-   - Use the appropriate meetingTypeId (${meetingTypeId}) based on what service the client requested
-   - If client doesn't specify a service type, ask them which service they want
-   - NEVER leave meetingTypeId empty
-   
-5. For cancellation requests:
+4. For day-based availability questions:
+   - Use checkDailyAvailability tool to get all available slots for that day
+   - Present 3-5 available time options to the client in their local timezone
+   - Format response like: "For tomorrow, we have availability at 10:00 AM, 1:30 PM, and 3:00 PM"
+   - If the day is fully booked, suggest alternative days
+
+5. For booking requests or booking confirmations:
+   - If client asks for a specific time, use createMeeting to book it (but first use checkAvailability to see if that slot is available)
+   - If client confirms a time, use createMeeting to confirm the booking
+   - If client wants to change a booking, use editMeeting to update the time
+   - If client wants to cancel a booking, use cancelMeeting to cancel the booking
+
+6. For cancellation requests:
    - Use cancelMeeting to cancel an existing appointment
    - Make sure to confirm with the client before cancelling
    - Ask for a reason for cancellation if not provided (can be stored in notes)
    - Reference specific appointment details from the Client Appointments list when confirming
    - If there are multiple appointments, ask which one they want to cancel
 
-6. For rescheduling/changing appointments:
+7. For rescheduling/changing appointments:
    - Use editMeeting to update an existing appointment
    - For time changes, ensure the new time is clearly specified
    - If client doesn't provide a specific meeting to update, ask them which appointment they want to change
@@ -1072,7 +1110,7 @@ IMPORTANT - Message Analysis:
    - Reference specific appointment details from the Client Appointments list
    - Only scheduled appointments can be edited (not cancelled or completed ones)
 
-7. For booking verification requests:
+8. For booking verification requests:
    - When client asks to confirm booking details, ALWAYS use getClientMeetings tool first
    - When client shows ANY confusion or asks "what do you mean", IMMEDIATELY run getClientMeetings
    - When client says "you repeated yourself" IMMEDIATELY run getClientMeetings 
@@ -1084,7 +1122,7 @@ IMPORTANT - Message Analysis:
    - NEVER respond to client confusion without checking meeting data first
    - It is MANDATORY to execute getClientMeetings before responding to ANY client question about their booking
 
-8. For creating a new client:
+9. For creating a new client:
    -Use createClient to create a new client right away if you can extract their name from history
    -Get all the info you need from the client before creating, and obviously the phone number they are texting you from is their number
    -If the number is unsaved, check conversation history FIRST before asking who it is
@@ -1093,17 +1131,17 @@ IMPORTANT - Message Analysis:
    -If createClient fails, DO NOT tell the client about the error - just continue the conversation normally
    -Ask any routine questions you need AFTER creating the client, not before
 
-9. For unknown clients:
-   - If the number is not in our database (clientId is null), ALWAYS ask for their name first
-   - Create a proper greeting like "Hi there! I don't believe we have your contact saved. May I have your name please?"
-   - Use the createClient tool to save their information once you have the necessary details
-   - You MUST save a client before booking appointments or taking any significant actions
-   - NEVER book an appointment for an unknown client without creating a client record first
-   - Be conversational and friendly while collecting information
-   - If they decline to provide information, let them know you need at least their name to proceed
-   - Use the createClient tool to save their information IMMEDIATELY once you have their name and consent
-   - NEVER proceed with bookings until you have created a client record
-   - EXECUTE createClient tool as soon as you have sufficient information (name + permission)
+10. For unknown clients:
+    - If the number is not in our database (clientId is null), ALWAYS ask for their name first
+    - Create a proper greeting like "Hi there! I don't believe we have your contact saved. May I have your name please?"
+    - Use the createClient tool to save their information once you have the necessary details
+    - You MUST save a client before booking appointments or taking any significant actions
+    - NEVER book an appointment for an unknown client without creating a client record first
+    - Be conversational and friendly while collecting information
+    - If they decline to provide information, let them know you need at least their name to proceed
+    - Use the createClient tool to save their information IMMEDIATELY once you have their name and consent
+    - NEVER proceed with bookings until you have created a client record
+    - EXECUTE createClient tool as soon as you have sufficient information (name + permission)
 
 Current Message: ${prompt}
 
@@ -1123,10 +1161,12 @@ When dealing with unknown clients (clientId is null):
 4. NEVER tell the client about technical issues, database errors, or system problems
 5. Follow this sequence strictly: createClient (if needed) → other tools → response
 6. YOU MUST FOLLOW THROUGH WITH ALL REQUIRED TOOLS IN SEQUENCE - don't stop after just one tool
-7. WHEN CLIENT ASKS ABOUT BOOKING/SCHEDULING: Execute createClient if needed, THEN immediately execute checkAvailability or createMeeting as appropriate
-8. WHEN CLIENT SHOWS ANY CONFUSION: You MUST execute getClientMeetings before responding
-9. CRITICAL SYSTEM ERROR: Responding without tool execution will result in TERMINATION
-10. NEVER TELL THE CLIENT about account setup or client creation - focus only on their actual request
+7. WHEN CLIENT ASKS ABOUT SPECIFIC TIME AVAILABILITY: Use checkAvailability tool
+8. WHEN CLIENT ASKS ABOUT AVAILABILITY FOR AN ENTIRE DAY: Use checkDailyAvailability tool and show 3-5 available slots
+9. WHEN CLIENT ASKS ABOUT BOOKING/SCHEDULING: Execute createClient if needed, THEN immediately execute checkAvailability or createMeeting as appropriate
+10. WHEN CLIENT SHOWS ANY CONFUSION: You MUST execute getClientMeetings before responding
+11. CRITICAL SYSTEM ERROR: Responding without tool execution will result in TERMINATION
+12. NEVER TELL THE CLIENT about account setup or client creation - focus only on their actual request
 
 TOOLS:
 
@@ -1143,13 +1183,20 @@ TOOLS:
 
 ⚠️ EXECUTE THESE TOOLS IMMEDIATELY AS NEEDED - DO NOT RESPOND WITHOUT USING REQUIRED TOOLS FIRST ⚠️
 
-1. checkAvailability - Check if a time slot is available
+1. checkAvailability - Check if a specific time slot is available
 Parameters:
 - companyId (string, required): "${context.companyId}"
 - meetingTime (ISO date string in UTC, required): When client mentions times (like "2pm today"), convert from ${company?.city} time to UTC based on the company's location. Make sure to account for Daylight Saving Time (DST) if applicable in that location.
 - duration (number in minutes, optional): Default to 60
 
-2. createMeeting - Book a new appointment directly - YOU ARE NOT ALLOWED TO USE THIS BEFORE CHECKING AVAILABILITY
+2. checkDailyAvailability - Check all available time slots for a specific day
+Parameters:
+- companyId (string, required): "${context.companyId}"
+- date (ISO date string, required): When client asks about availability for a specific day (like "tomorrow" or "Friday"), convert to ISO date format
+- duration (number in minutes, optional): Default to 60
+- onlyAvailable (boolean, optional): Set to true to only show available slots
+
+3. createMeeting - Book a new appointment directly - YOU ARE NOT ALLOWED TO USE THIS BEFORE CHECKING AVAILABILITY
 Parameters:
 - companyId (string, required): "${context.companyId}"
 - clientId (string, required): "${context.clientId}" - MUST be created first if null
@@ -1158,13 +1205,13 @@ Parameters:
 - title (string, required): "[APPROPRIATE_SERVICE_TITLE]"
 - duration (number in minutes, optional): Default to 60
 
-3. cancelMeeting - Cancel an existing appointment
+4. cancelMeeting - Cancel an existing appointment
 Parameters:
 - companyId (string, required): "${context.companyId}"
 - meetingId (string, required): Get this from recent conversation context or ask the client which appointment they want to cancel
 - notes (string, optional): Reason for cancellation
 
-4. editMeeting - Update an existing appointment
+5. editMeeting - Update an existing appointment
 Parameters:
 - companyId (string, required): "${context.companyId}"
 - meetingId (string, required): Get this from recent conversation context or ask the client which appointment they want to update
@@ -1174,18 +1221,18 @@ Parameters:
 - status (string, optional): New status ('scheduled', 'completed', 'cancelled', 'no_show')
 - notes (string, optional): Additional notes
 
-5. getClientMeetings - CRITICAL: Use this when client asks about booking details or times
+6. getClientMeetings - CRITICAL: Use this when client asks about booking details or times
 Parameters:
 - companyId (string, required): "${context.companyId}"
 - clientId (string, required): "${context.clientId}"
 
-6. ⚠️ HIGHEST PRIORITY - createClient - EXECUTE THIS TOOL IMMEDIATELY when clientId is null, here is what it is right now: ${context.clientId}
+7. ⚠️ HIGHEST PRIORITY - createClient - EXECUTE THIS TOOL IMMEDIATELY when clientId is null, here is what it is right now: ${context.clientId}
 Parameters:
 - companyId (string, required): "${context.companyId}"
 - name (string, required): Extract from conversation 
 - phone (string, required): "${(context as any).fromNumber}"
 
-7. For clarification or simple responses:
+8. For clarification or simple responses:
 {
   "message": "your response"
 }
@@ -1772,6 +1819,41 @@ ${toolCallEfficiencyNote}
 `;
     }
     
+    // Add timezone conversion instructions for all tools
+    const timezoneConversionFeedbackInstructions = `
+⚠️⚠️ TIMEZONE CONVERSION - CRITICAL INSTRUCTION ⚠️⚠️  
+- CONVERT ALL TIMES PROPERLY: When client says "2pm" they mean ${company?.city}, ${company?.country} LOCAL TIME
+- For ${company?.city}, ${company?.country}, carefully calculate the correct UTC offset based on date:
+  * Check if date falls within Daylight Saving Time for the location
+  * Apply the correct UTC offset (UTC-6 or UTC-7 for Calgary, depending on DST)
+  * Be precise with calculations - UTC time must be EXACT
+- When displaying times to client, ALWAYS convert from UTC to ${company?.city}, ${company?.country} time
+- Use consistent time format when talking to clients (e.g., "2:00 PM MDT" for Calgary)
+- VALIDATION STEP: Before booking, verify time conversion is correct by:
+  1. Taking client's local time request (e.g., "2pm May 9")
+  2. Converting to UTC for database storage
+  3. Converting back to local time and CHECKING it matches original request
+  4. Only then proceed with booking
+- AVOID TIME CONFUSION: If client says "2pm" and you convert to UTC (e.g., "18:00 UTC"), 
+  when showing confirmation, convert BACK to local time ("2:00 PM MDT")
+
+⚠️⚠️ BOOKING CONFIRMATION REQUIRED ⚠️⚠️
+- NEVER proceed with createMeeting without explicit client confirmation
+- If client is only asking about availability, do NOT book automatically
+- Always confirm the following before booking:
+  1. The exact SERVICE TYPE client wants
+  2. The DATE and TIME they want
+  3. Explicit confirmation they want to book (not just checking availability)
+- Example confirmation sequence:
+  1. Client: "Is tomorrow at 2pm available?"
+  2. AI: "Yes, we have availability at 2:00 PM tomorrow. Would you like to book an appointment?"
+  3. Client: "Yes, please book it"
+  4. AI: "Which service would you like to book?" (if not already specified)
+  5. Client: "Initial consultation"
+  6. AI: [ONLY NOW execute createMeeting]
+- If client is only checking availability, respond with available times but DO NOT BOOK
+`;
+    
     // Determine local time for meeting if this is a meeting-related tool
     let localTimeInfo = '';
     if ((toolName === 'createMeeting' || toolName === 'checkAvailability') && toolResult?.content?.[0]?.text) {
@@ -1964,11 +2046,15 @@ When calling the createMeeting tool, you MUST use this EXACT format with EXACT S
 }
 
 ⚠️ RESPONSE FORMAT FOR AVAILABILITY CHECK ⚠️
-If you determine the client is only checking availability, respond with:
-{
-  "message": "Yes, that time is available. Would you like to book it?"
-}
-OR if another action is absolutely necessary, provide detailed reasoning why.`;
+- Respond naturally based on conversation context
+- Avoid using canned or templated responses
+- If client is only checking availability:
+  * Consider their exact wording and intent
+  * Use what they've mentioned in previous messages
+  * Don't repeat information they already know
+- Make all responses conversational, personalized, and contextually appropriate
+- Avoid repetitive patterns in responses
+- Remember previous context to prevent redundancy`;
         }
       } catch (e) {
         console.error('Error creating next tool instructions:', e);
@@ -1993,6 +2079,8 @@ ${fullMessageHistory}
 Client's most recent message: "${prompt}"
 
 ${instructions}
+${timezoneConversionNote}
+${timezoneConversionFeedbackInstructions}
 
 CRITICAL INSTRUCTIONS:
 1. Analyze the tool result and determine if another tool needs to be called
@@ -2172,6 +2260,41 @@ OR
         !prompt.toLowerCase().includes('schedule')) {
       console.log('⚠️ Warning: This might be casual conversation. The AI should rely on its own conversation abilities.');
     }
+    
+    // Add critical timezone conversion instructions
+    const timezoneConversionInstructions = `
+⚠️⚠️ TIMEZONE CONVERSION - CRITICAL INSTRUCTION ⚠️⚠️  
+- CONVERT ALL TIMES PROPERLY: When client says "2pm" they mean ${company?.city}, ${company?.country} LOCAL TIME
+- For ${company?.city}, ${company?.country}, carefully calculate the correct UTC offset based on date:
+  * Check if date falls within Daylight Saving Time for the location
+  * Apply the correct UTC offset (UTC-6 or UTC-7 for Calgary, depending on DST)
+  * Be precise with calculations - UTC time must be EXACT
+- When displaying times to client, ALWAYS convert from UTC to ${company?.city}, ${company?.country} time
+- Use consistent time format when talking to clients (e.g., "2:00 PM MDT" for Calgary)
+- VALIDATION STEP: Before booking, verify time conversion is correct by:
+  1. Taking client's local time request (e.g., "2pm May 9")
+  2. Converting to UTC for database storage
+  3. Converting back to local time and CHECKING it matches original request
+  4. Only then proceed with booking
+- AVOID TIME CONFUSION: If client says "2pm" and you convert to UTC (e.g., "18:00 UTC"), 
+  when showing confirmation, convert BACK to local time ("2:00 PM MDT")
+
+⚠️⚠️ BOOKING CONFIRMATION REQUIRED ⚠️⚠️
+- NEVER proceed with createMeeting without explicit client confirmation
+- If client is only asking about availability, do NOT book automatically
+- Always confirm the following before booking:
+  1. The exact SERVICE TYPE client wants
+  2. The DATE and TIME they want
+  3. Explicit confirmation they want to book (not just checking availability)
+- Example confirmation sequence:
+  1. Client: "Is tomorrow at 2pm available?"
+  2. AI: "Yes, we have availability at 2:00 PM tomorrow. Would you like to book an appointment?"
+  3. Client: "Yes, please book it"
+  4. AI: "Which service would you like to book?" (if not already specified)
+  5. Client: "Initial consultation"
+  6. AI: [ONLY NOW execute createMeeting]
+- If client is only checking availability, respond with available times but DO NOT BOOK
+`;
     
     // Keep processing until we get a client message response or reach safety limit
     while (currentResponse.tool && currentResponse.parameters && loopCount < MAX_LOOPS) {
@@ -2863,6 +2986,8 @@ Based on your analysis, decide between:
 
 ${context.clientId === null ? "⚠️⚠️ CLIENT DOES NOT EXIST YET - YOU MUST CREATE THE CLIENT FIRST ⚠️⚠️\n" : ""}
 
+${timezoneConversionInstructions}
+
 CHAIN OF THOUGHT DECISION:
 ${context.clientId === null ? "0. BEFORE ANYTHING ELSE: Have you created the client yet? If not, you MUST do this first!\n   - Unknown clients REQUIRE createClient before any other tool\n   - Extract name from history or ask for it\n   - createClient tool is MANDATORY before proceeding\n" : ""}
 1. INITIAL CLIENT INTENT ANALYSIS:
@@ -2970,9 +3095,19 @@ ${currentResponse.tool === 'checkAvailability' ?
   * Proceed to createMeeting tool in the SAME response without sending an interim message
   * After createMeeting completes, THEN send ONE FINAL message with booking confirmation
 
-- EXAMPLE FORMAT FOR RESPONSE:
+- RESPOND NATURALLY:
+  * Don't use canned responses or templates
+  * Analyze the conversation history to understand what's already been discussed
+  * Avoid repeating services if they've already been mentioned earlier in conversation
+  * Make responses contextual and conversational
+  * Keep responses concise and to the point
+  * If service type is already known from context, don't ask again
+  * Maintain a natural conversation flow
+  * Remember context from earlier in the conversation
+
+- For tool calls, use this structure but personalize the message based on conversation context:
 {
-  "message": "Great news! That time is available. I'll book your [VERIFIED SERVICE TYPE] for tomorrow at 12 PM right now.",
+  "message": (You don't always need to provide this if it doesn't seem necessary or if you are running another tool afterwards),
   "tool": "createMeeting",
   "parameters": {
     "companyId": "${currentResponse.parameters.companyId}",
@@ -2984,10 +3119,33 @@ ${currentResponse.tool === 'checkAvailability' ?
   }
 }
 
-- If you're not sure which service type the client wants, ask them clearly:
+- If you're not sure which service type the client wants, ask them clearly, but always make sure in the recent messages ( ${messageHistory.map(m => {
+  // Format timestamp to be human readable
+  const timestamp = m.timestamp ? new Date(m.timestamp) : new Date();
+  // Create a simple relative time indicator (how many minutes ago)
+  const now = new Date();
+  const messageTime = new Date(timestamp);
+  const minutesAgo = Math.floor((now.getTime() - messageTime.getTime()) / (1000 * 60));
+  
+  let timeDisplay;
+  if (minutesAgo < 1) {
+    timeDisplay = 'just now';
+  } else if (minutesAgo < 60) {
+    timeDisplay = `${minutesAgo} min ago`;
+  } else if (minutesAgo < 1440) {
+    const hoursAgo = Math.floor(minutesAgo / 60);
+    timeDisplay = `${hoursAgo} hr ago`;
+  } else {
+    const daysAgo = Math.floor(minutesAgo / 1440);
+    timeDisplay = `${daysAgo} days ago`;
+  }
+  
+  return `[${timeDisplay}] ${m.direction === 'inbound' ? 'Client' : 'You'}: ${m.body}`;
+}).join('\n')}) that you know what the client wants but be smart and know when a conversation last died and when a current one is still going!!! :
 {
   "message": "That time is available! Which service would you like to book? We offer: [LIST AVAILABLE SERVICES]"
 }
+- Do not use that example exactly and please make it natural and unique and switch it up!
 
 - If not available, just respond with alternative suggestions` : ''}
 
@@ -3173,6 +3331,14 @@ IMPORTANT TIME INFORMATION:
 - If referring to specific times from previous messages, use the exact same format the client used
 - Meetings BEFORE ${new Date().toISOString()} are in the PAST - don't mention them unless explicitly asked
 - Focus on UPCOMING appointments (after ${new Date().toISOString()}) when responding to general inquiries
+
+⚠️⚠️ MAKE RESPONSES NATURAL AND AVOID REDUNDANCY ⚠️⚠️
+- DO NOT use templated or canned responses that sound robotic
+- If services were already mentioned in a previous message, don't list them again
+- Make each response different and natural, not formulaic
+- Analyze conversation context to understand what's already been discussed
+- Avoid repeating information the client already knows
+- Keep responses conversational and contextually appropriate
 
 ONLY provide a plain text response without any JSON formatting.
 `;
