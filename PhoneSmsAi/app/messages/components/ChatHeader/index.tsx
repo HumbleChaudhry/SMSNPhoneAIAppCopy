@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { View, TouchableOpacity } from 'react-native';
-import { Text, IconButton } from 'react-native-paper';
+import { Text, IconButton, Badge } from 'react-native-paper';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { styles } from './styles';
@@ -9,6 +9,7 @@ import UnsavedContactModal from './UnsavedContactModal';
 import { ChatTheme, Client } from '../../types';
 import { useCallStore } from '../../../../src/stores/CallStore';
 import CallScreen from '../../../components/call/CallScreen';
+import { supabase } from '../../../../lib/supabase';
 
 interface ChatHeaderProps {
   client: Client | null;
@@ -16,6 +17,8 @@ interface ChatHeaderProps {
   onOpenColorPicker: (colorType: keyof ChatTheme) => void;
   toggleMute: (clientId: string) => void;
   lastMessage?: any;
+  needsHumanAttention?: boolean;
+  onClearHumanAttention?: () => void;
 }
 
 const ChatHeader: React.FC<ChatHeaderProps> = ({
@@ -24,6 +27,8 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
   onOpenColorPicker,
   toggleMute,
   lastMessage,
+  needsHumanAttention = false,
+  onClearHumanAttention,
 }) => {
   const [showProfileModal, setShowProfileModal] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
@@ -94,11 +99,42 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     setCallModalVisible(false);
   };
 
+  // Function to handle clearing human attention status
+  const handleClearHumanAttention = async () => {
+    if (!client || isUnsavedContact) return;
+
+    try {
+      // Update client preferences to re-enable AI
+      const updatedPreferences = {
+        ...(client.preferences || {}),
+        aiAutoResponseEnabled: true
+      };
+
+      // Update client in database
+      await supabase
+        .from('clients')
+        .update({
+          preferences: updatedPreferences
+        })
+        .eq('id', client.id);
+
+      // Call the provided callback to update UI
+      if (onClearHumanAttention) {
+        onClearHumanAttention();
+      }
+    } catch (error) {
+      console.error('Error clearing human attention status:', error);
+    }
+  };
+
+  // For debugging
+  console.log('ChatHeader needsHumanAttention:', needsHumanAttention);
+
   return (
     <SafeAreaView
       style={[
         styles.header,
-        { backgroundColor: headerTheme.headerBackground || '#000000' },
+        { backgroundColor: needsHumanAttention ? '#e74c3c' : (headerTheme.headerBackground || '#000000') },
       ]}
     >
       <View style={styles.headerContent}>
@@ -109,7 +145,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
         />
 
         <TouchableOpacity
-          style={styles.headerTextContainer}
+          style={[styles.headerTextContainer, needsHumanAttention && styles.headerTextContainerNarrower]}
           onPress={() => {
             if (isUnsavedContact) {
               setShowUnsavedModal(true);
@@ -118,12 +154,20 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
             }
           }}
         >
-          <Text style={styles.headerTitle}>{headerTitle}</Text>
+          <View style={styles.headerTitleContainer}>
+            <Text style={styles.headerTitle}>{headerTitle}</Text>
+            {needsHumanAttention && (
+              <View style={styles.humanAttentionIndicator}>
+                <Text style={styles.humanAttentionText}>Human Attention</Text>
+              </View>
+            )}
+          </View>
           {headerSubtitle && (
             <Text style={styles.headerSubtitle}>{headerSubtitle}</Text>
           )}
         </TouchableOpacity>
 
+        {/* Always show phone button */}
         <IconButton
           icon="phone"
           iconColor="white"
@@ -131,6 +175,17 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
           style={styles.phoneButton}
           onPress={handleCallPress}
         />
+        
+        {/* Show resolve button if needs human attention */}
+        {needsHumanAttention && (
+          <IconButton
+            icon="account-check"
+            iconColor="white"
+            size={24}
+            style={[styles.phoneButton, styles.humanAttentionButton]}
+            onPress={handleClearHumanAttention}
+          />
+        )}
       </View>
 
       {/* Only show profile modal for saved clients */}
@@ -142,6 +197,8 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
           chatTheme={headerTheme}
           onOpenColorPicker={onOpenColorPicker}
           onToggleMute={toggleMute}
+          needsHumanAttention={needsHumanAttention}
+          onClearHumanAttention={handleClearHumanAttention}
         />
       )}
 

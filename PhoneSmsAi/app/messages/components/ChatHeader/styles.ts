@@ -18,6 +18,15 @@ export const styles = StyleSheet.create({
     marginHorizontal: 12,
     justifyContent: 'center',
   },
+  headerTextContainerNarrower: {
+    flex: 0.8,
+    marginRight: 0,
+  },
+  headerTitleContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   headerTitle: {
     color: '#fff',
     fontSize: 18,
@@ -86,6 +95,22 @@ export const styles = StyleSheet.create({
   phoneButton: {
     backgroundColor: 'rgba(255,255,255,0.1)',
     borderRadius: 20,
+    marginLeft: 4,
+  },
+  humanAttentionIndicator: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    marginLeft: 8,
+  },
+  humanAttentionText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  humanAttentionButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.3)',
   },
 });
 

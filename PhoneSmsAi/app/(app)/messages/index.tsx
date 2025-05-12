@@ -37,16 +37,8 @@ import { supabase } from '../../../lib/supabase';
 import { useFocusEffect } from '@react-navigation/native';
 
 // Update Message interface to include needs_human flag and enhanced metadata
-interface Message {
-  id: string;
-  client_id: string | null;
-  body: string;
-  direction: 'inbound' | 'outbound';
-  created_at: string;
-  from_number?: string;
-  to_number?: string;
-  read_at?: string;
-  status?: 'failed' | 'pending' | 'sent' | 'delivered' | 'sending';
+interface ExtendedMessage extends Message {
+  needs_human?: boolean;
   metadata?: {
     from?: string;
     to?: string;
@@ -54,20 +46,16 @@ interface Message {
     needs_human_attention?: boolean;
     message_type?: string;
   };
-  company_id: string;
-  error?: string | null;
-  retry_count?: number;
-  needs_human?: boolean;
 }
 
 interface Conversation {
   phoneNumber: string;
-  lastMessage: Message;
+  lastMessage: ExtendedMessage;
   client: Client | null;
   clientId: string | null;
   unreadCount: number;
   lastReadAt: string | null;
-  messages: Message[];
+  messages: ExtendedMessage[];
   aiEnabled?: boolean;
   needsHumanAttention?: boolean;
 }
@@ -113,7 +101,7 @@ export default function MessagesScreen() {
   );
 
   // Add this function to check if a conversation needs human attention
-  const checkNeedsHumanAttention = (messages: Message[]): boolean => {
+  const checkNeedsHumanAttention = (messages: ExtendedMessage[]): boolean => {
     // Sort messages by creation time (newest first)
     const sortedMessages = [...messages].sort((a, b) => 
       new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -121,12 +109,22 @@ export default function MessagesScreen() {
     
     // Check if any message has the needs_human flag
     for (const msg of sortedMessages) {
-      if (msg.needs_human) return true;
+      if (msg.needs_human) {
+        console.log('Found message with needs_human flag:', {
+          id: msg.id.substring(0, 8),
+          body: msg.body.substring(0, 20) + '...'
+        });
+        return true;
+      }
       
       // Check metadata for needs_human_attention flag
       if (msg.metadata && 
           (msg.metadata.needs_human_attention === true || 
            msg.metadata.intent === 'needs_human')) {
+        console.log('Found message with needs_human_attention in metadata:', {
+          id: msg.id.substring(0, 8),
+          metadata: JSON.stringify(msg.metadata).substring(0, 50) + '...'
+        });
         return true;
       }
     }
@@ -181,7 +179,7 @@ export default function MessagesScreen() {
     const conversationMap = new Map<string, Conversation>();
 
     // Process function to check if AI should be disabled for a conversation based on messages
-    const checkAiEnabled = (messages: Message[]): boolean => {
+    const checkAiEnabled = (messages: ExtendedMessage[]): boolean => {
       // Sort messages by creation time (newest first)
       const sortedMessages = [...messages].sort((a, b) => 
         new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -461,6 +459,9 @@ export default function MessagesScreen() {
       // Check for AI enabled status first
       conversation.aiEnabled = checkAiEnabled(conversation.messages);
       
+      // Check if conversation needs human attention
+      conversation.needsHumanAttention = checkNeedsHumanAttention(conversation.messages);
+      
       // Calculate unread counts
       calculateUnreadCounts(conversation);
     });
@@ -476,6 +477,22 @@ export default function MessagesScreen() {
     // DEBUG: Check unread counts in conversations
     console.log('Conversations with unread messages:', 
       result.filter(c => c.unreadCount > 0).length);
+    
+    // DEBUG: Log conversations that need human attention
+    const humanAttentionConversations = result.filter(c => c.needsHumanAttention);
+    console.log('Conversations needing human attention:', humanAttentionConversations.length);
+    
+    if (humanAttentionConversations.length > 0) {
+      console.log('Human attention conversation details:', 
+        humanAttentionConversations.map(c => ({
+          name: c.client?.name || 'Unknown',
+          phone: c.phoneNumber,
+          aiEnabled: c.aiEnabled,
+          hasUnread: c.unreadCount > 0,
+          lastMessage: c.lastMessage.body.substring(0, 15) + '...',
+        }))
+      );
+    }
     
     if (result.filter(c => c.unreadCount > 0).length > 0) {
       console.log('Unread conversation details:', 
@@ -517,7 +534,7 @@ export default function MessagesScreen() {
     const query = searchQuery.toLowerCase();
     return conversations.filter((convo: Conversation) => {
       // Search in all messages of the conversation
-      const hasMatchingMessage = convo.messages.some((msg: Message) =>
+      const hasMatchingMessage = convo.messages.some((msg: ExtendedMessage) =>
         msg.body.toLowerCase().includes(query)
       );
 
@@ -532,7 +549,7 @@ export default function MessagesScreen() {
 
       return hasMatchingMessage || matchesPhoneNumber || matchesClientName;
     });
-  }, [conversations, searchQuery]);
+  }, [conversations, searchQuery]) as Conversation[];
 
   useEffect(() => {
     if (!company) return;
@@ -661,7 +678,17 @@ export default function MessagesScreen() {
     // Only show AI badge if AI is explicitly enabled
     const aiEnabled = item.client?.preferences?.aiAutoResponseEnabled === true;
     // Check if this conversation needs human attention
-    const needsHumanAttention = checkNeedsHumanAttention(item.messages);
+    const needsHumanAttention = item.needsHumanAttention || false;
+    
+    // Debug log for human attention status
+    if (needsHumanAttention) {
+      console.log('Rendering conversation with human attention flag:', {
+        client: isUnknownClient ? 'Unknown' : item.client?.name,
+        phone: item.phoneNumber,
+        aiEnabled,
+        messageCount: item.messages.length
+      });
+    }
     
     // Function to handle opening a conversation
     const handleOpenConversation = (phoneNumber: string, clientId?: string) => {

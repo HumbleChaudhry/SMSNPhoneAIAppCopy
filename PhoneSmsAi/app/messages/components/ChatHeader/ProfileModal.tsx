@@ -14,6 +14,8 @@ interface ProfileModalProps {
   chatTheme: ChatTheme;
   onOpenColorPicker: (colorType: keyof ChatTheme) => void;
   onToggleMute: (clientId: string) => void;
+  needsHumanAttention?: boolean;
+  onClearHumanAttention?: () => void;
 }
 
 const ProfileModal: React.FC<ProfileModalProps> = ({
@@ -23,6 +25,8 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   chatTheme,
   onOpenColorPicker,
   onToggleMute,
+  needsHumanAttention = false,
+  onClearHumanAttention,
 }) => {
   const isMuted = client?.preferences?.muted || false;
   const [showNotifications, setShowNotifications] = useState(false);
@@ -34,8 +38,8 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
     hidePreview: false,
   });
   const [aiAutoResponseEnabled, setAiAutoResponseEnabled] = useState(
-    // Default to true if not set
-    client?.preferences?.aiAutoResponseEnabled !== false
+    // Default to true if not set and not needing human attention
+    client?.preferences?.aiAutoResponseEnabled !== false && !needsHumanAttention
   );
 
   // Dismiss keyboard when modal becomes visible
@@ -44,6 +48,13 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
       Keyboard.dismiss();
     }
   }, [visible]);
+
+  // Update AI status when human attention status changes
+  useEffect(() => {
+    if (needsHumanAttention) {
+      setAiAutoResponseEnabled(false);
+    }
+  }, [needsHumanAttention]);
 
   const handlePreferenceUpdate = async (key: string, value: boolean) => {
     setNotificationPreferences(prev => ({
@@ -92,6 +103,14 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
       
       // Show error to user
       alert('Failed to update AI setting. Please try again.');
+    }
+  };
+
+  // Handle clearing human attention status
+  const handleClearHumanAttention = () => {
+    if (onClearHumanAttention) {
+      onClearHumanAttention();
+      onDismiss(); // Close the modal after clearing
     }
   };
 
@@ -146,7 +165,33 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
           </View>
           <Text style={styles.profileName}>{client?.name || 'Unknown'}</Text>
           <Text style={styles.profilePhone}>{client?.phone}</Text>
+          
+          {/* Human attention indicator badge */}
+          {needsHumanAttention && (
+            <View style={styles.humanAttentionBadge}>
+              <Text style={styles.humanAttentionBadgeText}>
+                Needs Human Attention
+              </Text>
+            </View>
+          )}
         </View>
+
+        {/* Human attention action if needed */}
+        {needsHumanAttention && (
+          <View style={styles.humanAttentionSection}>
+            <Text style={styles.humanAttentionText}>
+              This conversation currently requires human attention. AI responses are disabled.
+            </Text>
+            <Button 
+              mode="contained" 
+              onPress={handleClearHumanAttention}
+              style={styles.clearHumanAttentionButton}
+              buttonColor="#e74c3c"
+            >
+              Resolve & Re-enable AI
+            </Button>
+          </View>
+        )}
 
         {/* Action Buttons */}
         <View style={styles.actionButtons}>
@@ -241,12 +286,15 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
                   <View>
                     <Text style={styles.toggleText}>AI Auto-Response</Text>
                     <Text style={styles.toggleSubtext}>
-                      When enabled, AI will automatically respond to incoming messages
+                      {needsHumanAttention 
+                        ? 'Currently disabled - resolve human attention first' 
+                        : 'When enabled, AI will automatically respond to incoming messages'}
                     </Text>
                   </View>
                   <Switch
                     value={aiAutoResponseEnabled}
                     onValueChange={toggleAiAutoResponse}
+                    disabled={needsHumanAttention}
                     color="#8f0b0b"
                   />
                 </View>
@@ -315,6 +363,34 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#999',
     marginTop: 4,
+  },
+  humanAttentionBadge: {
+    backgroundColor: '#e74c3c',
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderRadius: 16,
+    marginTop: 12,
+  },
+  humanAttentionBadgeText: {
+    color: '#fff',
+    fontWeight: 'bold',
+    fontSize: 14,
+  },
+  humanAttentionSection: {
+    backgroundColor: 'rgba(231, 76, 60, 0.1)',
+    padding: 16,
+    borderRadius: 8,
+    marginHorizontal: 16,
+    marginBottom: 16,
+  },
+  humanAttentionText: {
+    color: '#e74c3c',
+    fontSize: 14,
+    marginBottom: 12,
+    textAlign: 'center',
+  },
+  clearHumanAttentionButton: {
+    marginTop: 8,
   },
   actionButtons: {
     flexDirection: 'row',

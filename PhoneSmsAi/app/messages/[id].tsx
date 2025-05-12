@@ -740,17 +740,12 @@ function ChatDetailScreen() {
       company_id: client?.company_id || '',
       // Add phone number info explicitly
       from_number: client?.company_id ? companyInfo?.twilio_phone_number : undefined,
-      to_number: isPhoneNumber ? id : client?.phone,
-      // Add a flag for AI status if the chat needs human attention
-      metadata: needsHumanAttention ? {
-        intent: 'human_response',
-        ai_disabled: true,
-      } : undefined
+      to_number: isPhoneNumber ? id : client?.phone
     };
 
     // Add to message store
     useMessageStore.setState((state) => ({
-      messages: [tempMessage, ...state.messages] as any,
+      messages: [tempMessage, ...state.messages],
     }));
 
     // Track in pendingMessages map
@@ -786,7 +781,7 @@ function ChatDetailScreen() {
                 status: 'sent'
               } 
             : m
-        ) as any,
+        ),
       }));
 
       // Update status in database if we have a real message ID
@@ -1583,126 +1578,61 @@ function ChatDetailScreen() {
     return '';
   }, [client, id]);
 
-  // Add state for human attention tracking
-  const [needsHumanAttention, setNeedsHumanAttention] = useState(false);
-  const [aiDisabled, setAiDisabled] = useState(false);
+  // Add this right after the client useMemo hook
+  const needsHumanAttention = useMemo(() => {
+    // Check if any message in this conversation needs human attention
+    if (!displayMessages || displayMessages.length === 0) return false;
 
-  // Function to check if conversation needs human attention
-  const checkNeedsHumanAttention = (messages: ChatMessage[]): boolean => {
-    // Sort messages by creation time (newest first)
-    const sortedMessages = [...messages].sort((a, b) => 
-      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    // Sort by newest first
+    const sortedMessages = [...displayMessages].sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
     );
-    
-    // Check if any message has the needs_human flag
+
+    // Check if any message has the needs_human flag or needs_human_attention in metadata
     for (const msg of sortedMessages) {
-      if ('needs_human' in msg && msg.needs_human) return true;
+      if (msg.needs_human) return true;
       
-      // Check metadata for needs_human_attention flag
-      if (msg.metadata && 
-          ((msg.metadata.needs_human_attention === true) || 
-           (msg.metadata.intent === 'needs_human'))) {
-        return true;
+      if (msg.metadata) {
+        if (msg.metadata.needs_human_attention) return true;
+        if (msg.metadata.intent === 'needs_human') return true;
       }
     }
     
     return false;
-  };
+  }, [displayMessages]);
 
-  // Function to clear human attention status
-  const clearHumanAttentionStatus = async () => {
-    // Only for real clients, not phone numbers
-    if (!client || client.id.startsWith('+')) {
-      showToast('Cannot update unknown client', 'error');
-      return;
-    }
-
+  // Add a function to clear human attention status
+  const clearHumanAttention = async () => {
+    if (!client || !id) return;
+    
     try {
-      // Update client preferences to re-enable AI
+      console.log('Clearing human attention status for conversation:', id);
+      
+      // Update client preferences
       const updatedPreferences = {
-        ...client.preferences,
+        ...(client.preferences || {}),
         aiAutoResponseEnabled: true
       };
-
-      // Update client in database
+      
+      // Update in the database
       await supabase
         .from('clients')
         .update({
           preferences: updatedPreferences
         })
         .eq('id', client.id);
-
-      // Update client in store
-      updateClient(client.id, {
-        ...client,
-        preferences: updatedPreferences
-      });
-
-      setAiDisabled(false);
-      setNeedsHumanAttention(false);
-      showToast('AI responses re-enabled', 'success');
+      
+      // Refresh the client in store
+      await useClientStore.getState().fetchClients();
+      
+      // Refresh messages
+      await fetchMessages();
+      
+      console.log('Human attention status cleared successfully');
     } catch (error) {
       console.error('Error clearing human attention status:', error);
-      showToast('Failed to update client preferences', 'error');
     }
   };
-
-  // Human Attention Banner Component
-  const HumanAttentionBanner = () => {
-    if (!needsHumanAttention) return null;
-    
-    return (
-      <View style={[styles.humanAttentionBanner, { backgroundColor: '#e74c3c' }]}>
-        <Text style={styles.humanAttentionText}>
-          👤 Human attention required - AI responses disabled
-        </Text>
-        <TouchableOpacity
-          style={styles.humanAttentionButton}
-          onPress={clearHumanAttentionStatus}
-        >
-          <Text style={styles.humanAttentionButtonText}>Re-enable AI</Text>
-        </TouchableOpacity>
-      </View>
-    );
-  };
-
-  // Update display messages to check for human attention
-  useEffect(() => {
-    if (displayMessages && displayMessages.length > 0) {
-      const needsAttention = checkNeedsHumanAttention(displayMessages);
-      setNeedsHumanAttention(needsAttention);
-      setAiDisabled(needsAttention);
-    }
-  }, [displayMessages]);
-
-  // Update styles for the HumanAttentionBanner
-  const styles = StyleSheet.create({
-    // ...existing styles,
-    humanAttentionBanner: {
-      padding: 10,
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-      width: '100%',
-      zIndex: 100,
-    },
-    humanAttentionText: {
-      color: 'white',
-      fontWeight: 'bold',
-      flex: 1,
-    },
-    humanAttentionButton: {
-      backgroundColor: 'white',
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 5,
-      marginLeft: 8,
-    },
-    humanAttentionButtonText: {
-      color: '#e74c3c',
-      fontWeight: 'bold',
-    },
-  });
 
   // Just render the chat component directly without the loading check
   return (
@@ -1726,20 +1656,9 @@ function ChatDetailScreen() {
         chatTheme={chatTheme}
         onOpenColorPicker={openColorPicker}
         toggleMute={toggleMute}
+        needsHumanAttention={needsHumanAttention}
+        onClearHumanAttention={clearHumanAttention}
       />
-      {needsHumanAttention && (
-        <View style={[styles.humanAttentionBanner, { backgroundColor: '#e74c3c' }]}>
-          <Text style={styles.humanAttentionText}>
-            👤 Human attention required - AI responses disabled
-          </Text>
-          <TouchableOpacity
-            style={styles.humanAttentionButton}
-            onPress={clearHumanAttentionStatus}
-          >
-            <Text style={styles.humanAttentionButtonText}>Re-enable AI</Text>
-          </TouchableOpacity>
-        </View>
-      )}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -2492,30 +2411,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '500',
     fontSize: 12,
-  },
-  humanAttentionBanner: {
-    padding: 10,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    width: '100%',
-    zIndex: 100,
-  },
-  humanAttentionText: {
-    color: 'white',
-    fontWeight: 'bold',
-    flex: 1,
-  },
-  humanAttentionButton: {
-    backgroundColor: 'white',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 5,
-    marginLeft: 8,
-  },
-  humanAttentionButtonText: {
-    color: '#e74c3c',
-    fontWeight: 'bold',
   },
 });
 

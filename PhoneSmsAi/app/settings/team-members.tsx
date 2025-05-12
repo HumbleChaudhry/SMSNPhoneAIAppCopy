@@ -308,10 +308,10 @@ export default function TeamMembersScreen() {
               { text: 'OK' }
             ]
           );
-        }
+      }
       
-        // Refresh invitations list
-        fetchInvitations();
+      // Refresh invitations list
+      fetchInvitations();
       }
     } catch (error: any) {
       console.error('Error sending invitation:', error);
@@ -456,18 +456,18 @@ export default function TeamMembersScreen() {
                 .rpc('cancel_company_invitation', {
                   p_invitation_id: invitationId
                 });
-              
-              if (error) throw error;
-              
-              // Refresh invitations list
-              fetchInvitations();
-              
-              Alert.alert('Success', 'Invitation cancelled');
-            } catch (error) {
-              console.error('Error cancelling invitation:', error);
-              Alert.alert('Error', 'Failed to cancel invitation');
-            } finally {
-              setLoading(false);
+      
+      if (error) throw error;
+      
+      // Refresh invitations list
+      fetchInvitations();
+      
+      Alert.alert('Success', 'Invitation cancelled');
+    } catch (error) {
+      console.error('Error cancelling invitation:', error);
+      Alert.alert('Error', 'Failed to cancel invitation');
+    } finally {
+      setLoading(false);
               setLoadingMessage(null);
             }
           }
@@ -521,17 +521,17 @@ export default function TeamMembersScreen() {
       }
     }
     
-    Alert.alert(
-      'Confirm Removal',
-      'Are you sure you want to remove this team member?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: async () => {
-            setLoading(true);
-            
+      Alert.alert(
+        'Confirm Removal',
+        'Are you sure you want to remove this team member?',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Remove',
+            style: 'destructive',
+            onPress: async () => {
+              setLoading(true);
+              
             try {
               const { error } = await supabase
                 .from('company_members')
@@ -544,12 +544,12 @@ export default function TeamMembersScreen() {
               fetchTeamMembers();
               
               Alert.alert('Success', 'Team member removed');
-            } catch (error) {
-              console.error('Error removing member:', error);
-              Alert.alert('Error', 'Failed to remove team member');
+    } catch (error) {
+      console.error('Error removing member:', error);
+      Alert.alert('Error', 'Failed to remove team member');
             } finally {
-              setLoading(false);
-            }
+      setLoading(false);
+    }
           }
         }
       ]
@@ -702,10 +702,10 @@ export default function TeamMembersScreen() {
     
     return (
       <Surface key={invitation.id} style={styles.inviteCard} elevation={1}>
-        <View style={styles.inviteCardContent}>
-          <View style={styles.inviteInfo}>
-            <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
-            <View style={styles.inviteDetails}>
+      <View style={styles.inviteCardContent}>
+        <View style={styles.inviteInfo}>
+          <Avatar.Icon size={40} icon="email-outline" style={{ backgroundColor: '#E1BEE7' }} />
+          <View style={styles.inviteDetails}>
               <Text 
                 variant="titleMedium" 
                 numberOfLines={1} 
@@ -714,21 +714,21 @@ export default function TeamMembersScreen() {
               >
                 {invitation.email}
               </Text>
-              <View style={styles.inviteStatusRow}>
-                <Chip 
-                  style={{ backgroundColor: '#E1BEE7' }}
-                  textStyle={{ color: '#333' }}
-                >
+            <View style={styles.inviteStatusRow}>
+              <Chip 
+                style={{ backgroundColor: '#E1BEE7' }}
+                textStyle={{ color: '#333' }}
+              >
                   {invitation.role in ROLES ? ROLES[invitation.role as RoleType].label : invitation.role}
-                </Chip>
-                <Text variant="bodySmall" style={{ marginLeft: 8, color: '#757575' }}>
-                  Pending
-                </Text>
-              </View>
+              </Chip>
+              <Text variant="bodySmall" style={{ marginLeft: 8, color: '#757575' }}>
+                Pending
+              </Text>
             </View>
           </View>
-          
-          <View style={styles.inviteActions}>
+        </View>
+        
+        <View style={styles.inviteActions}>
             <IconButton
               icon="send"
               size={20}
@@ -749,100 +749,100 @@ export default function TeamMembersScreen() {
               onPress={handleCopyLink}
               style={styles.compactButton}
             />
-            <IconButton
-              icon="close"
-              size={20}
-              iconColor="#D32F2F"
+          <IconButton
+            icon="close"
+            size={20}
+            iconColor="#D32F2F"
               onPress={() => cancelInvitation(invitation.id)}
               style={styles.compactButton}
-            />
-          </View>
+          />
         </View>
-      </Surface>
-    );
+      </View>
+    </Surface>
+  );
   }, [copyInviteLink, cancelInvitation, resendCooldowns, resendInvitation]);
 
   // The Members section is memoized to prevent re-renders
   const MembersSection = useCallback(() => (
-    <View style={styles.section}>
-      <View style={styles.sectionHeader}>
-        <Text variant="titleLarge">Members</Text>
-        {canInvite && (
-          <Button 
-            mode="contained" 
-            onPress={() => setInviteModalVisible(true)}
-            icon="account-plus"
-            style={{ backgroundColor: appColors.primary }}
-          >
-            Invite
-          </Button>
-        )}
-      </View>
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
+            <Text variant="titleLarge">Members</Text>
+            {canInvite && (
+              <Button 
+                mode="contained" 
+                onPress={() => setInviteModalVisible(true)}
+                icon="account-plus"
+                style={{ backgroundColor: appColors.primary }}
+              >
+                Invite
+              </Button>
+            )}
+          </View>
       <Divider style={{ marginVertical: 10 }} />
       
       {members.length === 0 ? (
-        <Text style={styles.emptyText}>No team members found</Text>
+              <Text style={styles.emptyText}>No team members found</Text>
       ) : (
         members.map(renderMember)
-      )}
-    </View>
+            )}
+        </View>
   ), [members, canInvite, renderMember]);
-
+        
   // The Invitations section is memoized
   const InvitationsSection = useCallback(() => (
     invitations.length > 0 && (
-      <View style={styles.section}>
-        <Text variant="titleLarge">Pending Invitations</Text>
+          <View style={styles.section}>
+            <Text variant="titleLarge">Pending Invitations</Text>
         <Divider style={{ marginVertical: 10 }} />
         {invitations.map(renderInvitation)}
-      </View>
+          </View>
     )
   ), [invitations, renderInvitation]);
-
+        
   // The Roles section is memoized
   const RolesSection = useCallback(() => (
     <View style={styles.section}>
-      <Text variant="titleLarge">Role Permissions</Text>
-      <Divider style={{ marginVertical: 10 }} />
-      
-      {Object.entries(ROLES).map(([role, details]) => (
-        <Surface key={role} style={styles.roleCard} elevation={1}>
-          <View style={styles.roleHeader}>
-            <Text variant="titleMedium">{details.label}</Text>
-          </View>
-          <Divider />
-          <View style={styles.rolePermissions}>
-            <Text variant="bodyMedium">{details.description}</Text>
-            <View style={styles.permissionList}>
-              <View style={styles.permissionItem}>
-                <IconButton
-                  icon={details.canInvite ? "check-circle" : "close-circle"}
-                  size={16}
-                  iconColor={details.canInvite ? "#4CAF50" : "#F44336"}
-                />
-                <Text>Invite team members</Text>
+          <Text variant="titleLarge">Role Permissions</Text>
+          <Divider style={{ marginVertical: 10 }} />
+          
+          {Object.entries(ROLES).map(([role, details]) => (
+            <Surface key={role} style={styles.roleCard} elevation={1}>
+              <View style={styles.roleHeader}>
+                <Text variant="titleMedium">{details.label}</Text>
               </View>
-              <View style={styles.permissionItem}>
-                <IconButton
-                  icon={details.canManageRoles ? "check-circle" : "close-circle"}
-                  size={16}
-                  iconColor={details.canManageRoles ? "#4CAF50" : "#F44336"}
-                />
-                <Text>Manage member roles</Text>
+              <Divider />
+              <View style={styles.rolePermissions}>
+                <Text variant="bodyMedium">{details.description}</Text>
+                <View style={styles.permissionList}>
+                  <View style={styles.permissionItem}>
+                    <IconButton
+                      icon={details.canInvite ? "check-circle" : "close-circle"}
+                      size={16}
+                      iconColor={details.canInvite ? "#4CAF50" : "#F44336"}
+                    />
+                    <Text>Invite team members</Text>
+                  </View>
+                  <View style={styles.permissionItem}>
+                    <IconButton
+                      icon={details.canManageRoles ? "check-circle" : "close-circle"}
+                      size={16}
+                      iconColor={details.canManageRoles ? "#4CAF50" : "#F44336"}
+                    />
+                    <Text>Manage member roles</Text>
+                  </View>
+                  <View style={styles.permissionItem}>
+                    <IconButton
+                      icon={details.canDeleteCompany ? "check-circle" : "close-circle"}
+                      size={16}
+                      iconColor={details.canDeleteCompany ? "#4CAF50" : "#F44336"}
+                    />
+                    <Text>Delete company</Text>
+                  </View>
+                </View>
               </View>
-              <View style={styles.permissionItem}>
-                <IconButton
-                  icon={details.canDeleteCompany ? "check-circle" : "close-circle"}
-                  size={16}
-                  iconColor={details.canDeleteCompany ? "#4CAF50" : "#F44336"}
-                />
-                <Text>Delete company</Text>
-              </View>
-            </View>
-          </View>
-        </Surface>
-      ))}
-    </View>
+            </Surface>
+          ))}
+        </View>
   ), []);
 
   return (
@@ -871,7 +871,7 @@ export default function TeamMembersScreen() {
               <Text style={styles.loadingText}>{loadingMessage}</Text>
             </Surface>
           </View>
-        </Portal>
+      </Portal>
       )}
       
       {/* Use the completely isolated InviteForm component */}
