@@ -633,16 +633,19 @@ export class CloudAIService {
         console.log('First message timestamp:', messageHistory[0].timestamp);
       }
       
+      // Process message history in chronological order (oldest to newest)
       const cleanHistory = messageHistory
         .filter(msg => msg && typeof msg.body === 'string' && msg.body.trim().length > 0)
+        .slice() // Create a copy of the array to avoid modifying the original
+        .reverse() // Reverse to make oldest messages first, newest last
         .map((msg, index) => ({
           direction: msg.direction,
           body: msg.body.replace(/<[^>]+>|```[\s\S]*?```/g, '').trim(),
           timestamp: msg.timestamp, // Use the timestamp directly from the message
-          index: index // Add a sequence number (newest messages first, index 0 is newest)
+          index: index // Now index 0 is oldest message, increasing indexes are newer messages
         }));
         
-      console.log('Clean history (showing first 5 messages):', JSON.stringify(cleanHistory.slice(0, 5).map(m => ({
+      console.log('Clean history (showing first 5 messages - oldest first):', JSON.stringify(cleanHistory.slice(0, 5).map(m => ({
         direction: m.direction,
         body: m.body,
         timestamp: m.timestamp,
@@ -1132,16 +1135,16 @@ IMPORTANT - Message Analysis:
    -Ask any routine questions you need AFTER creating the client, not before
 
 10. For unknown clients:
-    - If the number is not in our database (clientId is null), ALWAYS ask for their name first
-    - Create a proper greeting like "Hi there! I don't believe we have your contact saved. May I have your name please?"
-    - Use the createClient tool to save their information once you have the necessary details
-    - You MUST save a client before booking appointments or taking any significant actions
-    - NEVER book an appointment for an unknown client without creating a client record first
-    - Be conversational and friendly while collecting information
-    - If they decline to provide information, let them know you need at least their name to proceed
-    - Use the createClient tool to save their information IMMEDIATELY once you have their name and consent
-    - NEVER proceed with bookings until you have created a client record
-    - EXECUTE createClient tool as soon as you have sufficient information (name + permission)
+   - If the number is not in our database (clientId is null), ALWAYS ask for their name first
+   - Create a proper greeting like "Hi there! I don't believe we have your contact saved. May I have your name please?"
+   - Use the createClient tool to save their information once you have the necessary details
+   - You MUST save a client before booking appointments or taking any significant actions
+   - NEVER book an appointment for an unknown client without creating a client record first
+   - Be conversational and friendly while collecting information
+   - If they decline to provide information, let them know you need at least their name to proceed
+   - Use the createClient tool to save their information IMMEDIATELY once you have their name and consent
+   - NEVER proceed with bookings until you have created a client record
+   - EXECUTE createClient tool as soon as you have sufficient information (name + permission)
 
 Current Message: ${prompt}
 
@@ -1499,6 +1502,52 @@ CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
 4. When asking for booking details, PRESERVE the exact day/time they mentioned earlier in conversation
 5. NEVER substitute your own time/date - the client's request takes priority
 
+⚠️⚠️ CLIENT CONFIRMATION UNDERSTANDING - CRITICAL INSTRUCTIONS ⚠️⚠️
+- When a client says "Yes we discussed X time for Y service" this is a CONFIRMATION to PROCEED WITH BOOKING
+- Messages like "Yes" or "Confirmed" or "That works" after discussing a time are DIRECT APPROVALS to book
+- "Yes we discussed 4pm tomorrow" means the client WANTS YOU TO BOOK 4PM TOMORROW
+- This is NOT asking about existing appointments - it's confirming a NEW booking
+- DO NOT check existing appointments when client is clearly confirming a booking
+- If client explicitly confirms a time and service, ALWAYS proceed to:
+  1. Check availability for that time 
+  2. Then create the meeting if available
+- CONFIRMATION EXAMPLES:
+  * "Yes we discussed 4pm tomorrow" → Check availability → Book appointment
+  * "Yes, that time works" → Check availability → Book appointment
+  * "Confirmed for 3pm Friday" → Check availability → Book appointment
+  * "Let's do 2pm" → Check availability → Book appointment
+
+⚠️⚠️ WHEN TO CHECK EXISTING APPOINTMENTS ⚠️⚠️
+- ONLY use getClientMeetings when client is ASKING about their appointments
+- Examples that warrant getClientMeetings:
+  * "What appointments do I have?"
+  * "When is my next appointment?"
+  * "Do I have anything scheduled?"
+  * "What time is my appointment on Friday?"
+- Do NOT use getClientMeetings when client is CONFIRMING a new booking
+- If client mentions a specific time and service type for a new booking, do NOT check existing appointments
+- Proceed directly to checkAvailability → createMeeting for confirmed bookings
+
+⚠️⚠️ MEETING EXISTENCE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
+- When client asks about an existing meeting or verification like:
+  * "Did you book it?"
+  * "Is our meeting confirmed?"
+  * "We're talking about tomorrow at 4PM"
+- ALWAYS run getClientMeetings FIRST to check if the meeting actually exists
+- After running getClientMeetings:
+  * Check the future_meetings array - it contains ALL upcoming appointments 
+  * If future_meetings array is EMPTY, there are NO upcoming appointments
+  * NEVER tell client they have a meeting if it's not in future_meetings array
+- If client mentions a specific meeting time that doesn't exist in database:
+  * Say "I don't see a meeting scheduled for that time in our system"
+  * Ask "Would you like me to check availability and schedule it now?"
+- MEETING DATABASE is the SINGLE SOURCE OF TRUTH about appointments
+- If client claims a meeting exists but it's not in the database:
+  * Acknowledge potential confusion
+  * Be honest about what's in the system
+  * Offer to book the meeting now if they'd like
+- To prevent errors: ALWAYS verify meeting existence before confirming details
+
 Company Context:
 ${knowledge.about || 'No company information provided.'}
 Your main responsibilities:
@@ -1738,11 +1787,14 @@ ${toolCallEfficiencyNote}
     messageHistory: MessageHistoryItem[] = [],
     company: any = null
   ): string {
-    // Use the entire message history with timestamps (newest messages last)
-    const fullMessageHistory = messageHistory.map((msg, index) => {
+    // Use the entire message history with timestamps (oldest messages first for better chronological context)
+    const fullMessageHistory = messageHistory
+      .slice() // Create a copy to avoid modifying the original array
+      .reverse() // Reverse to get oldest messages first
+      .map((msg, index) => {
       const timestamp = msg.timestamp || new Date(Date.now() - (messageHistory.length - index) * 60000).toISOString();
       const humanReadableTime = new Date(timestamp).toLocaleString();
-      return `[Message ${messageHistory.length - index}][${humanReadableTime}] ${msg.direction === 'inbound' ? 'Client' : 'AI'}: ${msg.body}`;
+        return `[Message ${index + 1}][${humanReadableTime}] ${msg.direction === 'inbound' ? 'Client' : 'AI'}: ${msg.body}`;
     }).join('\n');
     
     // Current dates for all instructions
@@ -1754,18 +1806,47 @@ ${toolCallEfficiencyNote}
     let clientMeetingsInstructions = '';
     if (toolName === 'getClientMeetings' && toolResult?.content?.[0]?.text) {
       clientMeetingsInstructions = `
-⚠️⚠️ CRITICAL CLIENT MEETINGS TIMEZONE INSTRUCTIONS ⚠️⚠️
-- TODAY IS EXACTLY: ${currentDateTime.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- TOMORROW IS EXACTLY: ${tomorrowDate.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- When client says "tomorrow" they mean ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) IN UTC WHICH YOU NEED TO CONVERT TO ${company?.city}, ${company?.country} time
-- When client says "today" they mean ${currentDateTime.toLocaleDateString()} (${currentDateTime.toISOString()}) IN UTC WHICH YOU NEED TO CONVERT TO ${company?.city}, ${company?.country} time
-- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!
+      ⚠️⚠️ CRITICAL CLIENT MEETINGS TIMEZONE INSTRUCTIONS ⚠️⚠️
+      - TODAY IS EXACTLY: ${currentDateTime.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+      - TOMORROW IS EXACTLY: ${tomorrowDate.toISOString()} IN UTC so convert to ${company?.city}, ${company?.country} datetime when speaking with client
+      - When client says "tomorrow" they mean ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) IN UTC WHICH YOU NEED TO CONVERT TO ${company?.city}, ${company?.country} time
+      - When client says "today" they mean ${currentDateTime.toLocaleDateString()} (${currentDateTime.toISOString()}) IN UTC WHICH YOU NEED TO CONVERT TO ${company?.city}, ${company?.country} time
+      - PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!`
+      try {
+        const meetingsData = JSON.parse(toolResult.content[0].text);
+        const hasFutureMeetings = meetingsData.has_future_meetings || false;
+        const futureCount = meetingsData.future_meetings?.length || 0;
+        const pastCount = meetingsData.past_meetings?.length || 0;
+        const currentTime = meetingsData.current_time || new Date().toISOString();
+        
+        clientMeetingsInstructions = `
+⚠️⚠️ MEETING DATABASE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
+- You just checked the client's meetings in the database
+- Current database status: ${futureCount} future meetings, ${pastCount} past meetings
+- Has future meetings: ${hasFutureMeetings ? 'YES' : 'NO'}
+- Current system time: ${currentTime}
+${hasFutureMeetings
+  ? `- Upcoming meetings: ${JSON.stringify(meetingsData.future_meetings?.map((m: any) => `${m.formatted_date} at ${m.formatted_time} - ${m.meeting_types?.name}`) || [])}`
+  : '- NO FUTURE MEETINGS FOUND IN DATABASE - Client has no upcoming appointments'
+}
 
 ⚠️⚠️ EXTREMELY IMPORTANT - ALL MEETING TIMES IN THE RESPONSE ARE IN UTC ⚠️⚠️
 - You MUST convert ALL meeting_time values from UTC to ${company?.city}, ${company?.country} time
 - For example, an ISO UTC timestamp needs to be converted to the client's local time zone
 - When a client refers to a time like "5 PM", they mean their local time (${company?.city} time)
 - Always do the timezone conversion calculations explicitly - don't just use the formatted_time
+⚠️⚠️ MEETING EXISTENCE VERIFICATION - EXTREMELY CRITICAL ⚠️⚠️
+- If client mentions a meeting that isn't shown above, that meeting DOES NOT EXIST in the system
+- DO NOT CLAIM a meeting exists if it's not in the database results
+- When client mentions "tomorrow at 4PM" or any specific time:
+  * Check if that EXACT meeting appears in future_meetings list above
+  * If NOT FOUND, the meeting does NOT exist - be honest about this
+  * NEVER pretend a meeting exists if it's not in the database
+- If you previously told the client about a meeting that doesn't exist:
+  * ACKNOWLEDGE your mistake: "I apologize for the confusion. I don't see any meeting scheduled for that time."
+  * CORRECT your error: "Looking at your account, I don't see a meeting scheduled for tomorrow at 4PM."
+  * OFFER to help: "Would you like me to check availability for that time and book it now?"
+- CRITICAL: Database results above are the ONLY SOURCE OF TRUTH about appointments
 
 ⚠️⚠️ ANTI-HALLUCINATION INSTRUCTIONS - EXTREMELY IMPORTANT ⚠️⚠️
 - Meeting data now explicitly flags meetings as "is_past: true/false" and "is_future: true/false"
@@ -1816,7 +1897,15 @@ ${toolCallEfficiencyNote}
 - When client mentions "tomorrow" or specific dates, check if they already have meetings scheduled
 - If client has conflicting future meetings, inform them and offer alternatives
 - If asking about "my meeting tomorrow", only report meetings that are actually in the future
+Remember these verification steps:
+1. Client asks about a specific meeting → Check database results above
+2. Is the exact meeting time/date in the future_meetings list? → If NO, it doesn't exist
+3. NEVER claim a meeting exists unless it's explicitly shown in the results
+4. If uncertain, say "I don't see any meeting scheduled for that time" rather than confirming incorrectly
 `;
+      } catch (e) {
+        console.error('Error enhancing verification for getClientMeetings:', e);
+      }
     }
     
     // Add timezone conversion instructions for all tools
@@ -2082,6 +2171,27 @@ ${instructions}
 ${timezoneConversionNote}
 ${timezoneConversionFeedbackInstructions}
 
+⚠️⚠️ CONFIRMATION MESSAGE UNDERSTANDING ⚠️⚠️
+- When client says phrases like "Yes we discussed 4pm tomorrow for the initial consultation", this is CONFIRMATION to BOOK
+- This is a DIRECT APPROVAL to proceed with booking, not a question about existing appointments
+- Client is confirming the time and service they want, so take the following actions:
+  1. Check availability for that exact time
+  2. Book the appointment if available
+- Do NOT use getClientMeetings when client is clearly confirming a booking time and service
+- Messages confirming previously discussed times and services REQUIRE booking, not checking existing appointments
+- Proceed with BOOKING FLOW: checkAvailability → createMeeting
+- CONFIRMATION PHRASES indicating booking intent:
+  * "Yes we discussed [time] for [service]"
+  * "Yes, confirmed for [time]"
+  * "That works"
+  * "Let's book it"
+  * "Yes, proceed with booking"
+- These are DIFFERENT from asking about appointments:
+  * "What appointments do I have?"
+  * "When is my next appointment?"
+  * "Do I have anything scheduled?"
+  * "What time is my appointment on Friday?"
+
 CRITICAL INSTRUCTIONS:
 1. Analyze the tool result and determine if another tool needs to be called
 2. DO NOT mention technical errors or system issues to the client
@@ -2294,6 +2404,20 @@ OR
   5. Client: "Initial consultation"
   6. AI: [ONLY NOW execute createMeeting]
 - If client is only checking availability, respond with available times but DO NOT BOOK
+
+⚠️⚠️ CLIENT CONFIRMATION UNDERSTANDING ⚠️⚠️
+- When client says "Yes we discussed X time for Y service" → This is CONFIRMATION to BOOK
+- These phrases are DIRECT CONFIRMATIONS to proceed with booking:
+  * "Yes we discussed [time] for [service]"
+  * "Yes, confirmed for [time/date]"
+  * "That works"
+  * "Let's do it"
+  * "Yes, that time is fine"
+- When client confirms a specific time/service, do NOT check existing appointments
+- Proceed DIRECTLY to:
+  1. checkAvailability for that time
+  2. createMeeting if available
+- This is FUNDAMENTALLY DIFFERENT from clients asking about their appointments
 `;
     
     // Keep processing until we get a client message response or reach safety limit
@@ -2988,6 +3112,26 @@ ${context.clientId === null ? "⚠️⚠️ CLIENT DOES NOT EXIST YET - YOU MUST
 
 ${timezoneConversionInstructions}
 
+⚠️⚠️ CONVERSATION CONTEXT INSTRUCTIONS ⚠️⚠️
+- FIRST carefully read the ENTIRE conversation history in CHRONOLOGICAL ORDER
+- Pay attention to the TIMESTAMPS of each message to understand the sequence of events
+- Look at what the client has already asked or requested EARLIER in the conversation
+- When client says "I said 4pm!" - check previous messages to see if client really did mention 4pm
+- DO NOT ignore or dismiss any corrections from the client about times, dates, or service types
+- If client is correcting something, prioritize their correction over your previous understanding
+- Remember: The conversation history is now organized with OLDEST messages first
+
+⚠️⚠️ BOOKING CONFIRMATION DETECTION ⚠️⚠️
+- Messages like "Yes we discussed 4pm tomorrow for the initial consultation" are BOOKING CONFIRMATIONS
+- When client confirms a time and service, they want you to BOOK IT, not check existing meetings
+- This requires a specific sequence of tools:
+  1. checkAvailability (verify the confirmed time is available)
+  2. createMeeting (book the appointment at that time with that service)
+- NEVER use getClientMeetings when client is confirming a booking - this is the wrong tool
+- The correct response to confirmation messages is to proceed with booking, not checking records
+- "Yes" + time + service = PROCEED WITH BOOKING 
+- If client's message confirms a previously discussed time/service, assume they want to book it
+
 CHAIN OF THOUGHT DECISION:
 ${context.clientId === null ? "0. BEFORE ANYTHING ELSE: Have you created the client yet? If not, you MUST do this first!\n   - Unknown clients REQUIRE createClient before any other tool\n   - Extract name from history or ask for it\n   - createClient tool is MANDATORY before proceeding\n" : ""}
 1. INITIAL CLIENT INTENT ANALYSIS:
@@ -2996,6 +3140,11 @@ ${context.clientId === null ? "0. BEFORE ANYTHING ELSE: Have you created the cli
    - If the client only asked to CHECK availability (e.g., "Is 4pm available?"), do NOT proceed to booking
    - If the client explicitly asked to BOOK (e.g., "Book me at 4pm"), proceed to booking after checking availability
    - If intent is unclear, prioritize providing information over taking action
+   - Is this a CONFIRMATION of a booking? If yes, proceed with checkAvailability → createMeeting
+   - Is this an INQUIRY about existing appointments? If yes, use getClientMeetings
+   - Is this something else entirely? Respond appropriately
+   - For confirmations like "Yes we discussed [time]" - do NOT check existing appointments
+   - For questions like "When is my appointment?" - use getClientMeetings to check records
 
 2. BEFORE CONTINUING: Did the client already mention a specific day and time for an appointment?
    - If so, use EXACTLY that day and time, not the current time
@@ -3251,6 +3400,27 @@ Your AI assistant has processed all needed information and now needs to respond 
 The last tool run was: ${currentResponse.tool || initialResponse.tool}
 The result was: ${JSON.stringify(lastToolResult)}
 
+⚠️⚠️ CLIENT CONFIRMATION MESSAGE ANALYSIS ⚠️⚠️
+- When client says "Yes we discussed 4pm tomorrow for the initial consultation", they are CONFIRMING A BOOKING
+- This requires checkAvailability → createMeeting, NOT getClientMeetings
+- Clients saying "Yes" + time + service are explicitly confirming they want to BOOK that time
+- This is NOT asking about existing appointments - it's confirming a NEW booking
+- The proper response to booking confirmations is booking confirmation, not meeting information
+- Sequences for booking confirmations:
+  1. Check availability first with checkAvailability
+  2. Then create the meeting with createMeeting
+  3. Confirm the booking with the client
+- NEVER use getClientMeetings when client is confirming a time they want to book
+
+⚠️⚠️ CONVERSATION HISTORY ANALYSIS ⚠️⚠️
+- The conversation history is provided in CHRONOLOGICAL ORDER (oldest first, newest last)
+- Before responding, carefully ANALYZE the full conversation history to understand what happened
+- Pay special attention to any mentions of specific times or dates the client requested
+- If the client is correcting a misunderstanding (e.g., "I said 4pm!"), check if they actually said that
+- When client corrects you, always prioritize their correction over any other information
+- Look at the timestamps of messages to understand the sequence of events
+- Look for consistency between what you told the client and what actually happened
+
 ⚠️⚠️ CURRENT TIME REFERENCE ⚠️⚠️
 - TODAY'S DATE IS EXACTLY: ${new Date().toISOString()} (convert to ${company?.city}, ${company?.country} local time)
 - All dates must be relative to TODAY, not to any other reference point
@@ -3262,6 +3432,7 @@ CLIENT INTENT ANALYSIS:
   * Was the client just checking availability or actually booking?
   * Did they ask a question that only needs information?
   * Were they trying to take a specific action like booking or cancelling?
+  * Are they correcting a mistake you previously made?
 - Respond appropriately to their ORIGINAL intent, not just the last tool result
 
 CRITICAL INSTRUCTIONS:
@@ -3273,6 +3444,7 @@ CRITICAL INSTRUCTIONS:
 6. Never mention that you've "created a profile" or any system operations
 7. If the client was only checking availability, don't imply you've booked anything
 8. If you just checked availability but didn't book, be clear about that distinction
+9. If the client is correcting your understanding, acknowledge their correction
 
 Respond with ONLY a JSON object: { "message": "Your response to client" }
 `;
@@ -3311,6 +3483,14 @@ Respond with ONLY a JSON object: { "message": "Your response to client" }
       const emergencyPrompt = `
 The user sent this message: "${prompt}"
 
+⚠️⚠️ CONVERSATION HISTORY ANALYSIS ⚠️⚠️
+- The conversation history is provided in CHRONOLOGICAL ORDER (oldest first, newest last)
+- Before responding, carefully ANALYZE the full conversation history to understand what happened
+- Pay special attention to any mentions of specific times or dates the client requested
+- If the client is correcting a misunderstanding (e.g., "I said 4pm!"), check if they actually said that
+- When client corrects you, always prioritize their correction over any other information
+- Look at the timestamps of messages to understand the sequence of events
+
 Based on the conversation history and this message, generate a helpful response.
 Keep it under 160 characters and make it conversational.
 Don't mention any technical details or backend operations.
@@ -3320,6 +3500,7 @@ CLIENT INTENT ANALYSIS:
 - If they were checking availability, only tell them if the time is available
 - If they wanted to book something, tell them what action you took
 - Be specific about exactly what you did or didn't do
+- If they are correcting your understanding, acknowledge their correction
 
 IMPORTANT TIME INFORMATION:
 - CURRENT UTC DATETIME IS EXACTLY: ${new Date().toISOString()}
