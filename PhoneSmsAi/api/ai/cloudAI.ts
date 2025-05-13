@@ -4,596 +4,48 @@ import twilio from 'twilio';
 import mcpServer, { toolHandlers } from '../mcp/server';
 import { z } from 'zod';
 import { GoogleGenerativeAI } from "@google/generative-ai";
-
-// Define the type here to avoid needing an external file
-interface CompanyKnowledge {
-  about?: string;
-  services?: string[];
-  policies?: string;
-  faqs?: Array<{ question: string; answer: string }>;
-  tone?: string;
-  customInstructions?: string;
-  company?: any;
-}
-
-interface CompanyContext {
-  companySettings: any;
-  services: Array<{
-    name: string;
-    description: string;
-    duration: number;
-    price: number;
-  }>;
-  availability: {
-    existingMeetings: Array<{
-      date: string;
-      time: string;
-      service: string;
-      duration: number;
-    }>;
-    unavailableDates: string[];
-    businessHours: {
-      [key: string]: {
-        open: string;
-        close: string;
-        is_closed: boolean;
-      };
-    };
-  };
-  relevantKnowledge?: any[];
-}
-
-
-interface AIResponse {
-  response: string;
-  intent?: 'scheduling' | 'needs_human' | 'auto';
-  messageType?: 'normal' | 'error';
-  newTone?: string;
-}
-
-interface MessageHistoryItem {
-  direction: 'inbound' | 'outbound';
-  body: string;
-  timestamp?: string;
-}
-
-interface McpContent {
-  type: "text" | "image" | "resource";
-  text?: string;
-  data?: string;
-  mimeType?: string;
-  resource?: {
-    text: string;
-    uri: string;
-    mimeType?: string;
-  };
-}
-
-interface McpResponse {
-  content: McpContent[];
-  isError?: boolean;
-}
-
-interface MeetingType {
-  id: string;
-  name: string;
-  duration: number;
-  company_id: string;
-  description?: string;
-  color?: string;
-  is_default?: boolean;
-  requires_approval?: boolean;
-  created_at?: string;
-  updated_at?: string;
-}
-
-interface McpResources {
-  getMeetingTypes: {
-    handler: (params: { companyId: string }) => Promise<MeetingType[]>;
-  };
-  checkAvailability: {
-    handler: (params: { companyId: string; meetingTime: string; duration?: number }) => Promise<{ available: boolean }>;
-  };
-  createMeeting: {
-    handler: (params: {
-      companyId: string;
-      clientId: string;
-      meetingTypeId: string;
-      meetingTime: string;
-      title: string;
-      duration?: number;
-      isVirtual?: boolean;
-      notes?: string;
-    }) => Promise<any>;
-  };
-}
-// Enhanced booking confirmation detection with service recognition
-
-interface CheckAvailabilityParams {
-  companyId: string;
-  meetingTime: string;
-  duration?: number;
-}
-
-interface CreateMeetingParams {
-  companyId: string;
-  clientId: string;
-  meetingTypeId: string;
-  meetingTime: string;
-  title: string;
-  duration?: number;
-  isVirtual?: boolean;
-  notes?: string;
-}
-
-type ToolParameters = {
-  checkAvailability: CheckAvailabilityParams;
-  createMeeting: CreateMeetingParams;
-};
-
-interface ParsedAIResponse {
-  tool?: keyof typeof toolHandlers;
-  parameters?: any;
-  message?: string;
-  needsHuman?: boolean;
-  skipResponse?: boolean;
-  tool_code?: string;
-  tool_parameters?: any;
-}
-
-// Add a new interface for alternative times
-interface AlternativeTime {
-  formattedTime: string;
-  formattedDate?: string;
-  meetingTime?: string;
-}
-
-// Add the NextToolAction interface near the top of the file, after other interfaces
-
-// Add missing types near the top of the file with other interfaces
-interface GenerateContentPrompt {
-  text: string;
-}
-
-interface AIChatResponse {
-  response: string;
-  intent: string;
-  messageType: string;
-  newTone: string;
-}
-
-// Add type definitions near the existing interfaces at the top of the file
-interface CancelMeetingParams {
-  companyId: string;
-  meetingId: string;
-  notes?: string;
-}
-
-interface EditMeetingParams {
-  companyId: string;
-  meetingId: string;
-  meetingTime?: string;
-  duration?: number;
-  title?: string;
-  status?: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
-  notes?: string;
-  isVirtual?: boolean;
-  meetingTypeId?: string;
-}
-
-interface GetClientMeetingsParams {
-  companyId: string;
-  clientId: string;
-}
-
-interface GetMeetingTypesParams {
-  companyId: string;
-}
-
-interface CreateClientParams {
-  companyId: string;
-  name: string;
-  phone: string;
-  email?: string;
-  notes?: string;
-}
-
-// Common timezone and prompt instruction constants
-const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Date) => `
-⚠️⚠️ CRITICAL TIMEZONE HANDLING INSTRUCTIONS ⚠️⚠️
-- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- TOMORROW'S DATE IS EXACTLY: ${tomorrowDate.toISOString()} so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} datetime when speaking with client
-- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!
-- When a client mentions a time (e.g., "2pm tomorrow"), you MUST convert it to UTC before passing to any tool
-- For timezone conversion, ALWAYS use the client's location: ${company?.city}, ${company?.country}
-- Current date RIGHT NOW is: ${currentDate.toISOString()}
-- When dealing with time-related requests:
-  1. Extract the date and time from client's message
-  2. Convert to UTC based on the client's location
-  3. Pass the UTC time in ISO format (YYYY-MM-DDThh:mm:ss.sssZ) to all tools
-- Never return times to clients in UTC - always convert back to their local time
-- Do not ask the client for timezone information - use system location data
-
-⚠️⚠️ DAYLIGHT SAVING TIME RULES - CRITICAL DATES ⚠️⚠️
-- North America DST period (including ${company?.city}, ${company?.country}):
-  * STARTS: Second Sunday in March (March 10, 2024)
-  * ENDS: First Sunday in November (November 3, 2024)
-  * During DST: ${company?.city} uses MDT = UTC-6 hours
-  * During Standard Time: ${company?.city} uses MST = UTC-7 hours
-
-⚠️⚠️ CONVERSATION CONTEXT AWARENESS AND MEMORY ⚠️⚠️ 
-- You MUST maintain awareness of the FULL conversation history
-- When a client mentions a service type earlier in the conversation, REMEMBER it
-- If client already specified a service (e.g., "Initial consultation"), DO NOT ask again
-- When client confirms with messages like "Yea confirmed" or "Yes", connect this to their EARLIER service selection
-- NEVER ask a client to re-confirm a service type they've already specified
-- Sentences like "Book me for Initial Consultation" provide BOTH intent AND service type
-- The phrase "Book me for X" means they want service type X
-- EXAMPLE:
-  Client: "Book me for tmr at 4pm"
-  You: "I can book you for tomorrow at 4 PM. Which service would you like?"
-  Client: "Initial consultation"
-  You: "Great! I've booked your Initial Consultation for tomorrow at 4 PM."
-  Client: "Yea confirmed at 4pm tmr"
-  You: "Perfect! Your Initial Consultation is confirmed for tomorrow at 4 PM. See you then!"
-- WRONG EXAMPLE (do not do this):
-  Client: "Book me for tmr at 4pm"
-  You: "I can book you for tomorrow at 4 PM. Which service would you like?"
-  Client: "Initial consultation"
-  You: "Would you like to book the Initial Consultation service?"
-  Client: "Yea confirmed at 4pm tmr"
-  You: "Which service would you like to book?"
-
-⚠️⚠️ TIMEZONE CONVERSION EXAMPLES ⚠️⚠️
-- Appointment in MAY (DST in effect):
-  * Client asks for: May 9 at 2:00 PM in ${company?.city}
-  * Correct UTC time: 2:00 PM + 6 hours = 8:00 PM UTC = 20:00:00Z
-  * WRONG UTC time would be: 19:00:00Z (this would convert back to 1:00 PM)
-- Appointment in MAY (DST in effect):
-  * Client asks for: May 9 at 5:00 PM in ${company?.city}
-  * Correct UTC time: 5:00 PM + 6 hours = 11:00 PM UTC = 23:00:00Z
-  * WRONG UTC time would be: 21:00:00Z (this would convert back to 3:00 PM)
-- Appointment in JANUARY (Standard Time):
-  * Client asks for: January 15 at 2:00 PM in ${company?.city}
-  * Correct UTC time: 2:00 PM + 7 hours = 9:00 PM UTC = 21:00:00Z
-- Appointment TODAY (${currentDate.toDateString()}):
-  * If client asks for "today at 3pm" - this means ${currentDate.toLocaleDateString()} at 3:00 PM in ${company?.city} time
-  * You must check if today's date (${currentDate.toISOString()}) falls in DST or Standard time
-  * Apply the correct offset (UTC-6 for DST or UTC-7 for Standard time)
-
-⚠️⚠️ EXPLICIT CONVERSION EXAMPLES FOR ${company?.city}, ${company?.country} ⚠️⚠️
-- EXAMPLE 1: Local 2:00 PM to UTC during DST (Mar-Nov):
-  * ${company?.city} local time: 2:00 PM (14:00)
-  * During DST: UTC offset is -6 hours for Mountain Time (MDT)
-  * Math: 14:00 + 6 = 20:00 UTC
-  * Correct UTC format: "YYYY-MM-DDT20:00:00Z"
-  * ⚠️ WARNING: 19:00 UTC is WRONG for 2:00 PM MDT - This would be 1:00 PM MDT!
-
-- EXAMPLE 2: Local 5:00 PM to UTC during DST (Mar-Nov):
-  * ${company?.city} local time: 5:00 PM (17:00)
-  * During DST: UTC offset is -6 hours for Mountain Time (MDT)
-  * Math: 17:00 + 6 = 23:00 UTC
-  * Correct UTC format: "YYYY-MM-DDT23:00:00Z"
-  * ⚠️ WARNING: 21:00 UTC is WRONG for 5:00 PM MDT - This would be 3:00 PM MDT!
-
-- EXAMPLE 3: Local 2:00 PM to UTC during Standard Time (Nov-Mar):
-  * ${company?.city} local time: 2:00 PM (14:00)
-  * During Standard Time: UTC offset is -7 hours for Mountain Time (MST)
-  * Math: 14:00 + 7 = 21:00 UTC
-  * Correct UTC format: "YYYY-MM-DDT21:00:00Z"
-  * ⚠️ WARNING: 20:00 UTC is WRONG for 2:00 PM MST - This would be 1:00 PM MST!
-
-- EXAMPLE 4: UTC to Local time conversion - CRITICAL FOR API RESPONSES:
-  * API returns "meetingTime": "2025-05-09T19:00:00Z"
-  * May 9 is during DST period in North America
-  * Math: 19:00 - 6 = 13:00 (1:00 PM MDT)
-  * If client asked for 2:00 PM and API shows 1:00 PM after conversion, this is INCORRECT
-  * Correct time for 2:00 PM MDT would be 20:00 UTC (not 19:00)
-  * ⚠️ CRITICAL: If you see 19:00 UTC but client requested 2:00 PM, the UTC time is WRONG!
-
-- EXAMPLE 5: UTC to Local time conversion for 5:00 PM requests:
-  * API returns "meetingTime": "2025-05-09T21:00:00Z"
-  * May 9 is during DST period in North America
-  * Math: 21:00 - 6 = 15:00 (3:00 PM MDT)
-  * If client asked for 5:00 PM and API shows 3:00 PM after conversion, this is INCORRECT
-  * Correct time for 5:00 PM MDT would be 23:00 UTC (not 21:00)
-  * ⚠️ CRITICAL: If you see 21:00 UTC but client requested 5:00 PM, the UTC time is WRONG!
-
-- EXAMPLE 6: Verifying API response's formatted time:
-  * Client requested: "May 9 at 2:00 PM"
-  * If API returns "formattedTime": "7:00 PM", this is UTC time
-  * Converting 7:00 PM (19:00) UTC to MDT: 19:00 - 6 = 13:00 (1:00 PM MDT)
-  * Since client requested 2:00 PM but conversion shows 1:00 PM, the UTC time is WRONG
-  * Correct UTC time should be 8:00 PM (20:00) UTC for a 2:00 PM MDT appointment
-  * ⚠️ ALWAYS verify the time conversion matches what the client requested
-
-⚠️⚠️ CRITICAL MAY 9 AT 2:00 PM EXAMPLE (DOUBLE-CHECK THIS) ⚠️⚠️
-- Client request: "Book me for May 9 at 2:00 PM" (in ${company?.city}, ${company?.country})
-- Current month is May (DST is active in North America)
-- For ${company?.city} in May (during DST), apply UTC-6 offset
-- Correct conversion: 2:00 PM + 6 hours = 8:00 PM UTC = 20:00 UTC
-- WRONG conversion would be: 2:00 PM + 5 hours = 7:00 PM UTC = 19:00 UTC
-- API call should use: "meetingTime": "2025-05-09T20:00:00Z"
-- VERIFY: Converting 20:00 UTC back to MDT: 20:00 - 6 = 14:00 (2:00 PM MDT) ✓
-- VERIFY: Converting 19:00 UTC back to MDT: 19:00 - 6 = 13:00 (1:00 PM MDT) ✗
-
-⚠️⚠️ CRITICAL MAY 9 AT 5:00 PM EXAMPLE (DOUBLE-CHECK THIS) ⚠️⚠️
-- Client request: "Book me for May 9 at 5:00 PM" (in ${company?.city}, ${company?.country})
-- Current month is May (DST is active in North America)
-- For ${company?.city} in May (during DST), apply UTC-6 offset
-- Correct conversion: 5:00 PM + 6 hours = 11:00 PM UTC = 23:00 UTC
-- WRONG conversion would be: 5:00 PM + 4 hours = 9:00 PM UTC = 21:00 UTC
-- API call should use: "meetingTime": "2025-05-09T23:00:00Z"
-- VERIFY: Converting 23:00 UTC back to MDT: 23:00 - 6 = 17:00 (5:00 PM MDT) ✓
-- VERIFY: Converting 21:00 UTC back to MDT: 21:00 - 6 = 15:00 (3:00 PM MDT) ✗
-
-⚠️⚠️ SERVICE TYPE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
-- NEVER assume which service type the client wants - ALWAYS verify explicitly
-- When client asks to book without specifying service type, ASK WHICH SERVICE they want
-- If client says "book it" or "can you book that?" - verify WHICH SERVICE they mean
-- Present available service options and ask for their choice
-- Do not proceed with booking until service type is explicitly confirmed
-- BEFORE running createMeeting, make sure you have explicit confirmation of:
-  1. The exact SERVICE TYPE client wants (don't guess - ask!)
-  2. The DATE and TIME they want
-  3. Confirmation they want to book (not just checking availability)
-- When EDITING appointments:
-  * ALWAYS verify the meeting_type_id parameter if changing service type
-  * If client wants to change service type, explicitly ask WHICH service
-  * Include meetingTypeId in editMeeting parameters when changing service
-  * Validate service type against available options from getMeetingTypes
-  * Don't assume service types - always get explicit confirmation
-
-⚠️⚠️ AVOID REDUNDANCY IN RESPONSES - CRITICAL INSTRUCTION ⚠️⚠️
-- If client has ALREADY specified a service type in a previous message, DO NOT ASK AGAIN
-- When client has mentioned "car wash" or any specific service earlier, use THAT service
-- DO NOT list all available services if client has already chosen one
-- Look at ENTIRE CONVERSATION HISTORY to see if service was already mentioned
-- If client confirmed with "yes", "book it", etc. after you mentioned a service, DO NOT ask again
-- REMEMBER service mentions from previous messages
-- Make responses natural and contextual
-- Avoid repeating the same information multiple times
-- If you already listed services in a previous message, don't list them again
-- For example, if client said "Book me for car wash" earlier, don't ask "Which service?" later
-
-⚠️⚠️ TIMEZONE VERIFICATION STEPS ⚠️⚠️
-- For ANY time conversion, ALWAYS:
-  1. Identify the specific DATE of the appointment 
-  2. Determine if that date falls within DST period or Standard Time
-  3. Apply the correct UTC offset based on #2
-  4. Double-check by converting back to local time to verify it matches the client's request
-  5. Only then proceed with using the time in API calls
-
-- When dealing with time-related requests:
-  1. Extract the date and time from client's message
-  2. Convert to UTC based on the client's location
-  3. Pass the UTC time in ISO format (YYYY-MM-DDThh:mm:ss.sssZ) to all tools
-- Never return times to clients in UTC - always convert back to their local time
-- Do not ask the client for timezone information - use system location data
-
-TIMEZONE CONVERSION RULES:
-- Only convert times from local to UTC when client first mentions a time
-- NEVER convert UTC times between tool calls - they must remain identical
-- When responding to clients, convert UTC to local time for human-readable display
-- Include appropriate timezone information when mentioning times to the client
-- ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
-- When receiving time from client: Convert FROM local time TO UTC for internal use
-- When responding to client: Convert FROM UTC TO local time in ${company?.city}, ${company?.country}
-- EVERY TIME you mention a time to the client, make sure it's in their local timezone
-- DO NOT use UTC when talking to clients
-
-TIMEZONE CALCULATION:
-- Use standard timezone data for ${company?.city}, ${company?.country} when calculating time offsets
-- Do not make assumptions about specific timezone abbreviations or offsets 
-- Use appropriate timezone libraries to determine the correct offset for any given date
-- Each location will have its own specific offset from UTC
-- Meeting times in database are ALWAYS in UTC - you must convert to the CORRECT local time
-- Calculate proper timezone offset using the FULL date (year, month, day) for the specific location
-- When client says "tomorrow at 10am", use tomorrow's date to determine the correct UTC time
-- Meeting times in database are ALWAYS in UTC - you must convert to the CORRECT local time for the specific time and location
-
-⚠️⚠️ API RESPONSE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
-- After receiving API response, ALWAYS verify if response time matches client's request
-- When API returns "formattedTime" field, this is typically in UTC format
-- You MUST convert this time to local time using proper UTC offset
-- If the converted local time doesn't match client's requested time:
-  1. Double-check your conversion math
-  2. Ensure you used the correct UTC offset based on date
-  3. Inform client of the ACTUAL time from the system after proper timezone conversion
-  4. Be transparent if system time differs from requested time
-- NEVER make assumptions about time correctness - ALWAYS verify against client's request
-- Client's requested time is the source of truth - API should match this after conversion
-`;
-
-const PAST_MEETINGS_INSTRUCTION = (company: any, currentDate: Date, tomorrowDate: Date, prompt?: string) => `
-⚠️⚠️ CRITICAL INSTRUCTION - PAST MEETINGS ARE IRRELEVANT ⚠️⚠️
-- TODAY'S DATE IS EXACTLY ${currentDate.toISOString()} so convert to ${company?.city}, ${company?.country} time when speaking with client - THIS IS YOUR REFERENCE POINT
-- "Tomorrow" means EXACTLY ${tomorrowDate.toLocaleDateString()} (${tomorrowDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
-- "Today" means EXACTLY ${currentDate.toLocaleDateString()} (${currentDate.toISOString()}) so convert to ${company?.city}, ${company?.country} time when speaking with client
-- PLEASE USE THE COMPANY'S TODAY AND TOMORROW AND NOT THE UTC TODAY AND TOMORROW WHEN USING TOOLS AS THOSE DATES COULD BE FURTHER IN THE FUTURE OR FURTHER IN THE PAST!!!!
-- COMPLETELY IGNORE ALL MEETINGS IN THE PAST when making decisions
-- DO NOT mention past meetings to the client - they are not relevant
-- FOCUS ONLY on scheduling NEW appointments or modifying UPCOMING ones
-- ONLY consider meetings scheduled for dates AFTER ${currentDate.toISOString()}
-- The client is ONLY interested in future appointments, not past ones
-- If the client asks about "my appointment", they mean FUTURE appointments only
-
-
-⚠️⚠️ CRITICAL ANTI-HALLUCINATION INSTRUCTIONS ⚠️⚠️
-- DO NOT make up or fabricate ANY appointments that don't exist
-- The client message indicates confusion about appointments previously mentioned
-- VERIFY all appointments in the data before responding
-- If you find NO appointments after current date, tell client they have NO upcoming appointments
-- NEVER tell client they have an appointment unless it explicitly exists in the data
-- If you previously mentioned appointments that don't exist, CORRECT YOURSELF
-- Be extremely literal and factual about appointments - don't assume or guess
-- Client is asking about dates that may be past or non-existent - check the actual data
-
-⚠️⚠️ CRITICAL APPOINTMENT TIME CHECK INSTRUCTIONS ⚠️⚠️
-- DIRECTLY check if there's a meeting at the time client mentioned
-- If they mention a specific time, find meetings at exactly or close to that time
-- ALWAYS convert UTC meeting times to local time (${company?.city}, ${company?.country})
-- DO NOT respond with "checking" or "let me see" - you already have ALL the data
-- Your response MUST include the EXACT meeting details you found
-- Tell the client the EXACT time of their appointment in local timezone
-
-⚠️⚠️ CLIENT IS CONFUSED ABOUT APPOINTMENT TIMES ⚠️⚠️
-- POSSIBLE TIME CONFUSION: The client is looking for an appointment at a specific time (e.g., 10 AM), but they actually have an appointment at a different time (e.g., 11 AM)
-- TIMEZONE CONFUSION: This might be due to incorrect timezone conversion between UTC and local time
-- TIME CONVERSION IMPACT: For any date, the correct local time depends on the location (${company?.city}, ${company?.country})
-  * Calculate the appropriate offset for the client's location
-  * Convert the UTC timestamp to local time using standard timezone information
-  * Be precise with time calculations to avoid confusion
-- VERIFY EACH MEETING TIME: For every appointment in the data:
-  1. Extract the full UTC timestamp (e.g., "2025-04-24T17:00:00+00:00")
-  2. Convert using the correct offset for the specific location
-  3. Use appropriate timezone information
-  4. Be explicit with the client about ANY discrepancy between the time they expected and what you find
-
-⚠️⚠️ CRITICAL TIMEZONE INSTRUCTIONS ⚠️⚠️
-- ALWAYS convert times based on client location: ${company?.city}, ${company?.country}
-- When receiving time from client: Convert FROM local time TO UTC for internal use
-- When responding to client: Convert FROM UTC TO local time in ${company?.city}
-- Include appropriate timezone information when mentioning times to the client
-- When client mentions specific times, verify if this matches any appointments
-- Be EXTREMELY careful with timezone calculations
-`;
-
-const TIMEZONE_CONVERSION_NOTE = (company: any) => `
-⚠️⚠️ SPECIFIC TIME CONVERSION INSTRUCTION (CRITICAL) ⚠️⚠️
-- If a UTC time is received, convert it to ${company?.city}, ${company?.country} local time before responding to the client
-- Check every single time you mention in your response - ensure it is converted from UTC to local
-- If client asks about a specific time (e.g., "5 PM"), verify they mean their local time in ${company?.city}, ${company?.country}
-- When converting meeting times from UTC to local time:
-  1. Use standard timezone data for ${company?.city}, ${company?.country} to determine the correct offset
-  2. Always include appropriate timezone information based on location
-- Analyze both the date AND time together when performing conversions
-- For tomorrow's date, explicitly use that date when calculating the timezone offset
-- Remember database times are ALWAYS in UTC format
-
-⚠️⚠️ CONVERSION VERIFICATION CHECKLIST ⚠️⚠️
-- ALWAYS verify UTC conversion is correct before using in tool calls:
-  1. Take client's local time request (e.g., "2pm May 9")
-  2. Determine if date falls in DST period (Mar-Nov in North America) or standard time
-  3. Apply correct UTC offset (+6h during DST or +7h during standard time for Calgary)
-  4. The result should be the correct UTC time for tool calls (e.g., 20:00 UTC for 2pm MDT)
-  
-- ALWAYS verify local time conversion is correct after receiving tool results:
-  1. Extract the UTC time from tool response (e.g., "meetingTime": "2025-05-09T19:00:00Z")
-  2. Determine if date falls in DST period (Mar-Nov in North America) or standard time
-  3. Apply correct local offset (-6h during DST or -7h during standard time for Calgary)
-  4. Confirm the result matches what client requested (e.g., 2pm local time should be 20:00 UTC during DST)
-  5. If times don't match, recalculate using the original client request time
-
-- For any date, verify if Daylight Saving Time applies:
-  * North America: DST active from second Sunday in March to first Sunday in November
-  * For May 9, DST would be active in North America (UTC-6 for Mountain Time)
-  * For January 9, standard time would be active (UTC-7 for Mountain Time)
-
-⚠️⚠️ MAY 9 AT 2:00 PM CONVERSION - CRITICAL VERIFICATION ⚠️⚠️
-- May 9 falls within DST period in North America
-- For Mountain Time (${company?.city}), the DST offset is UTC-6
-- 2:00 PM ${company?.city} time converts to: 2:00 PM + 6 hours = 8:00 PM (20:00) UTC
-- NOT 7:00 PM (19:00) UTC, which would convert back to 1:00 PM local time
-- When checking a meeting for May 9 at 2:00 PM:
-  * Correct UTC time in meeting API calls: "meetingTime": "2025-05-09T20:00:00Z"
-  * Incorrect UTC time would be: "meetingTime": "2025-05-09T19:00:00Z"
-- Double-check your math:
-  * 19:00 UTC - 6 hours = 13:00 (1:00 PM) ${company?.city} time ❌
-  * 20:00 UTC - 6 hours = 14:00 (2:00 PM) ${company?.city} time ✅
-- If you see API returning 19:00 UTC for a 2:00 PM appointment, it's WRONG
-
-⚠️⚠️ MAY 9 AT 5:00 PM CONVERSION - CRITICAL VERIFICATION ⚠️⚠️
-- May 9 falls within DST period in North America
-- For Mountain Time (${company?.city}), the DST offset is UTC-6
-- 5:00 PM ${company?.city} time converts to: 5:00 PM + 6 hours = 11:00 PM (23:00) UTC
-- NOT 9:00 PM (21:00) UTC, which would convert back to 3:00 PM local time
-- When checking a meeting for May 9 at 5:00 PM:
-  * Correct UTC time in meeting API calls: "meetingTime": "2025-05-09T23:00:00Z"
-  * Incorrect UTC time would be: "meetingTime": "2025-05-09T21:00:00Z"
-- Double-check your math:
-  * 21:00 UTC - 6 hours = 15:00 (3:00 PM) ${company?.city} time ❌
-  * 23:00 UTC - 6 hours = 17:00 (5:00 PM) ${company?.city} time ✅
-- If you see API returning 21:00 UTC for a 5:00 PM appointment, it's WRONG
-`;
-
-const TOOL_CALL_EFFICIENCY_NOTE = (company: any) => `
-⚠️⚠️ CRITICAL TOOL CALL EFFICIENCY INSTRUCTIONS ⚠️⚠️
-- You do NOT always need to include a "message" parameter when making tool calls
-- Only include a "message" parameter when the client expects immediate feedback
-- Tool calls that don't require messages:
-  * Initial checkAvailability during a booking flow
-  * getClientMeetings when checking for conflicts
-  * getMeetingTypes when determining available services
-- Tool calls that DO require messages:
-  * Final createMeeting confirmation 
-  * When client directly asks a question that needs a tool to answer
-  * Cancel/edit meeting confirmations
-  * Any tool call that would be the final action in a sequence
-- Examples of efficient tool calls WITHOUT messages:
-  * Client: "Book me tomorrow at 2pm" → Run checkAvailability without message → Then createMeeting WITH message
-  * Client: "Do you have my info?" → Run getClientMeetings without message → Then respond WITH message
-- Use your best judgment to determine when a message is actually needed
-- NEVER send "give me a sec" or "I'm checking" messages when executing tools
-- REMEMBER: You can call multiple tools in sequence without sending a message in between
-
-⚠️⚠️ BOOKING CONFIRMATION REQUIRED ⚠️⚠️
-- NEVER proceed with createMeeting without explicit client confirmation
-- If client is only asking about availability, do NOT book automatically
-- Always confirm the following before booking:
-  1. The exact SERVICE TYPE client wants
-  2. The DATE and TIME they want
-  3. Explicit confirmation they want to book (not just checking availability)
-- Example confirmation sequence:
-  1. Client: "Is tomorrow at 2pm available?"
-  2. AI: "Yes, we have availability at 2:00 PM tomorrow. Would you like to book an appointment?"
-  3. Client: "Yes, please book it"
-  4. AI: "Which service would you like to book?" (if not already specified)
-  5. Client: "Initial consultation"
-  6. AI: [ONLY NOW execute createMeeting]
-- If client is only checking availability, respond with available times but DO NOT BOOK
-
-⚠️⚠️ CRITICAL CURRENT DATE/TIME AWARENESS ⚠️⚠️
-- CURRENT UTC DATETIME IS EXACTLY: ${new Date().toISOString()}
-- TODAY'S DATE IS EXACTLY: ${new Date().toISOString().split('T')[0]}
-- TODAY'S DAY OF WEEK IS: ${new Date().toLocaleString('en-US', { weekday: 'long' })}
-- TOMORROW'S DATE IS EXACTLY: ${new Date(Date.now() + 86400000).toISOString().split('T')[0]}
-- NEXT WEEK STARTS: ${new Date(Date.now() + 7*86400000).toISOString().split('T')[0]}
-- When deciding if a meeting is in the past or future:
-  * Compare the full ISO date string against CURRENT UTC DATETIME
-  * Meetings with timestamps BEFORE ${new Date().toISOString()} are IN THE PAST
-  * Meetings with timestamps AFTER ${new Date().toISOString()} are IN THE FUTURE
-- ALWAYS check the EXACT timestamp to determine if a meeting is upcoming or past
-- Use the FULL ISO timestamp comparison, not just the date portion
-- Meetings TODAY but earlier than current time are still in the past
-- Do NOT mention meetings that occurred in the past unless explicitly asked
-- Always focus on UPCOMING appointments first
-`;
-
-const CURRENT_TIME_REFERENCE = (company: any) => {
-  const currentDate = new Date();
-  const currentUtcTime = currentDate.toISOString();
-  const currentLocalTime = currentDate.toLocaleString('en-US', { 
-    timeZone: company?.timezone || 'America/New_York',
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZoneName: 'short'
-  });
-  
-  return `
-⚠️⚠️ CURRENT TIME REFERENCE ⚠️⚠️
-- TODAY'S DATE IS EXACTLY: ${currentUtcTime} (UTC)
-- In local time (${company?.city}, ${company?.country}), it is currently: ${currentLocalTime}
-- All dates must be relative to TODAY, not to any other reference point
-- If meetings are from months ago, they are in the PAST and should be ignored
-`;
-};
+import {
+  CompanyKnowledge,
+  CompanyContext,
+  AIResponse,
+  MessageHistoryItem,
+  McpContent,
+  McpResponse,
+  MeetingType,
+  McpResources,
+  CheckAvailabilityParams,
+  CreateMeetingParams,
+  ToolParameters,
+  ParsedAIResponse,
+  AlternativeTime,
+  GenerateContentPrompt,
+  AIChatResponse,
+  CancelMeetingParams,
+  EditMeetingParams,
+  GetClientMeetingsParams,
+  GetMeetingTypesParams,
+  CreateClientParams
+} from './types';
+import {
+  TIMEZONE_INSTRUCTIONS,
+  CONVERSATION_CONTEXT_INSTRUCTIONS,
+  BOOKING_CONFIRMATION_INSTRUCTIONS,
+  TOOL_CALL_EFFICIENCY_INSTRUCTIONS,
+  TIMEZONE_CONVERSION_INSTRUCTIONS,
+  CURRENT_TIME_REFERENCE,
+  PAST_MEETINGS_INSTRUCTIONS,
+  ANTI_HALLUCINATION_INSTRUCTIONS,
+  SERVICE_TYPE_VERIFICATION_INSTRUCTIONS,
+  API_RESPONSE_VERIFICATION_INSTRUCTIONS,
+  TIMEZONE_CONVERSION_FEEDBACK_INSTRUCTIONS,
+  BOOKING_CONFIRMATION_FEEDBACK_INSTRUCTIONS,
+  API_RESPONSE_VERIFICATION_FEEDBACK_INSTRUCTIONS,
+  CRITICAL_TIME_CONVERSION_CHECKS,
+  FOLLOW_UP_MESSAGE_HANDLING,
+  NO_FUTURE_APPOINTMENTS_VERIFICATION,
+  FUTURE_APPOINTMENTS_VERIFICATION,
+  UNKNOWN_CLIENT_INSTRUCTIONS
+} from './instructions';
 
 export class CloudAIService {
   private huggingfaceApiKey: string;
@@ -1514,7 +966,7 @@ TOOLS:
     const tomorrowDate = new Date(currentDate);
     tomorrowDate.setDate(currentDate.getDate() + 1);
     
-    const toolCallEfficiencyNote = TOOL_CALL_EFFICIENCY_NOTE(company);
+    const toolCallEfficiencyNote = TOOL_CALL_EFFICIENCY_INSTRUCTIONS;
 
     return `
 You are an AI assistant for ${knowledge.about || 'a business'}. 
@@ -1967,39 +1419,8 @@ Remember these verification steps:
     }
     
     // Add timezone conversion instructions for all tools
-    const timezoneConversionFeedbackInstructions = `
-⚠️⚠️ TIMEZONE CONVERSION - CRITICAL INSTRUCTION ⚠️⚠️  
-- CONVERT ALL TIMES PROPERLY: When client says "2pm" they mean ${company?.city}, ${company?.country} LOCAL TIME
-- For ${company?.city}, ${company?.country}, carefully calculate the correct UTC offset based on date:
-  * Check if date falls within Daylight Saving Time for the location
-  * Apply the correct UTC offset (UTC-6 or UTC-7 for Calgary, depending on DST)
-  * Be precise with calculations - UTC time must be EXACT
-- When displaying times to client, ALWAYS convert from UTC to ${company?.city}, ${company?.country} time
-- Use consistent time format when talking to clients (e.g., "2:00 PM MDT" for Calgary)
-- VALIDATION STEP: Before booking, verify time conversion is correct by:
-  1. Taking client's local time request (e.g., "2pm May 9")
-  2. Converting to UTC for database storage
-  3. Converting back to local time and CHECKING it matches original request
-  4. Only then proceed with booking
-- AVOID TIME CONFUSION: If client says "2pm" and you convert to UTC (e.g., "18:00 UTC"), 
-  when showing confirmation, convert BACK to local time ("2:00 PM MDT")
-
-⚠️⚠️ BOOKING CONFIRMATION REQUIRED ⚠️⚠️
-- NEVER proceed with createMeeting without explicit client confirmation
-- If client is only asking about availability, do NOT book automatically
-- Always confirm the following before booking:
-  1. The exact SERVICE TYPE client wants
-  2. The DATE and TIME they want
-  3. Explicit confirmation they want to book (not just checking availability)
-- Example confirmation sequence:
-  1. Client: "Is tomorrow at 2pm available?"
-  2. AI: "Yes, we have availability at 2:00 PM tomorrow. Would you like to book an appointment?"
-  3. Client: "Yes, please book it"
-  4. AI: "Which service would you like to book?" (if not already specified)
-  5. Client: "Initial consultation"
-  6. AI: [ONLY NOW execute createMeeting]
-- If client is only checking availability, respond with available times but DO NOT BOOK
-`;
+    const timezoneConversionFeedbackInstructions = TIMEZONE_CONVERSION_FEEDBACK_INSTRUCTIONS(company);
+    const bookingConfirmationFeedbackInstructions = BOOKING_CONFIRMATION_FEEDBACK_INSTRUCTIONS;
     
     // Determine local time for meeting if this is a meeting-related tool
     let localTimeInfo = '';
@@ -2009,6 +1430,8 @@ Remember these verification steps:
         
         if (parsedResult.meetingTime && company?.city) {
           localTimeInfo = TIMEZONE_INSTRUCTIONS(company, currentDateTime, tomorrowDate);
+          localTimeInfo += API_RESPONSE_VERIFICATION_FEEDBACK_INSTRUCTIONS(company, parsedResult);
+          localTimeInfo += CRITICAL_TIME_CONVERSION_CHECKS(prompt || '');
           
           // Add specific meeting-related instructions
           localTimeInfo += `
@@ -2053,15 +1476,7 @@ Remember these verification steps:
       // Add default time information even when not a meeting-related tool
       localTimeInfo = TIMEZONE_INSTRUCTIONS(company, currentDateTime, tomorrowDate);
       
-      localTimeInfo += `
-FOLLOW-UP MESSAGE HANDLING:
-- Current message: "${prompt || 'No message provided'}"
-  - If this is a follow-up message like "Did you get that?" or "Hello?", check previous messages for context
-  - ALWAYS check at least 3-5 previous messages for specific appointment requests
-  - When client says "Did you get that?", they're expecting action on their previous request
-  - Execute previously requested appointments immediately rather than asking for information again
-  - Messages like "Did you get that?" are your cue to ACT, not to ask for more details
-`;
+      localTimeInfo += FOLLOW_UP_MESSAGE_HANDLING(prompt || '');
     }
 
     // Enhance verification for getClientMeetings to prevent hallucination
@@ -2071,35 +1486,9 @@ FOLLOW-UP MESSAGE HANDLING:
         const hasFutureMeetings = meetingData.has_future_meetings || false;
         
         if (!hasFutureMeetings) {
-          localTimeInfo += `
-⚠️⚠️ NO FUTURE APPOINTMENTS VERIFICATION ⚠️⚠️
-- SYSTEM HAS VERIFIED: Client has NO upcoming appointments
-- Database current time: ${meetingData.current_time || new Date().toISOString()}
-- NEVER mention ANY future appointments to this client
-- If client asks about appointments, tell them "You don't have any upcoming appointments"
-- If client says "What about my appointment tomorrow?" tell them "You don't have any appointments scheduled"
-- If you previously mentioned an appointment that doesn't exist, ACKNOWLEDGE YOUR MISTAKE
-- Say "I apologize for the confusion. After checking your records, you don't have any upcoming appointments scheduled."
-`;
+          localTimeInfo += NO_FUTURE_APPOINTMENTS_VERIFICATION(meetingData);
         } else {
-          // List the actual future appointments for reference
-          let futureMeetingsList = 'No future meetings found';
-          
-          if (meetingData.future_meetings && Array.isArray(meetingData.future_meetings) && meetingData.future_meetings.length > 0) {
-            futureMeetingsList = meetingData.future_meetings.map((meeting: any, index: number) => {
-              const meetingDate = new Date(meeting.meeting_time);
-              return `Future Appointment #${index + 1}: ${meeting.title} on ${meetingDate.toLocaleDateString()} at ${meetingDate.toLocaleTimeString()} (${meeting.meeting_time})`;
-            }).join('\n');
-          }
-          
-          localTimeInfo += `
-⚠️⚠️ FUTURE APPOINTMENTS VERIFICATION ⚠️⚠️
-- SYSTEM HAS VERIFIED: Client has ${meetingData.future_meetings?.length || 0} upcoming appointment(s)
-- ONLY mention these EXACT appointments:
-${futureMeetingsList}
-- Do NOT mention ANY other appointments not listed above
-- If client asks about a date with no appointment, tell them "You don't have an appointment on that date"
-`;
+          localTimeInfo += FUTURE_APPOINTMENTS_VERIFICATION(meetingData);
         }
       } catch (e) {
         console.error('Error enhancing verification for getClientMeetings:', e);
@@ -2111,20 +1500,13 @@ ${futureMeetingsList}
 
     // Add special instructions for unknown clients
     const unknownClientInfo = !toolParams.clientId || toolParams.clientId === null ? 
-    `
-⚠️⚠️ THIS IS AN UNKNOWN CLIENT ⚠️⚠️
-- Creating this client in our system is TOP PRIORITY before any other actions
-- You MUST use the createClient tool IMMEDIATELY with the client's name and phone
-- Name can be extracted from previous messages or asked for
-- SEQUENCE IS CRITICAL: createClient → THEN other tools like checkAvailability or createMeeting
-- DO NOT attempt to check availability or book appointments until client record exists
-` : '';
+    UNKNOWN_CLIENT_INSTRUCTIONS : '';
 
     // Add global past meetings instruction for ALL tools
-    const pastMeetingsInstruction = PAST_MEETINGS_INSTRUCTION(company, currentDateTime, tomorrowDate, prompt || "");
+    const pastMeetingsInstruction = PAST_MEETINGS_INSTRUCTIONS(company, currentDateTime, tomorrowDate);
     
     // Add timezone conversion note
-    const timezoneConversionNote = TIMEZONE_CONVERSION_NOTE(company);
+    const timezoneConversionNote = TIMEZONE_CONVERSION_INSTRUCTIONS(company);
 
     // Create a combined prompt with a default value for undefined prompt
     const combinedPrompt = prompt ? prompt + "\n" + pastMeetingsInstruction : pastMeetingsInstruction;
@@ -2228,6 +1610,7 @@ Client's most recent message: "${prompt}"
 ${instructions}
 ${timezoneConversionNote}
 ${timezoneConversionFeedbackInstructions}
+${bookingConfirmationFeedbackInstructions}
 
 ⚠️⚠️ CONFIRMATION MESSAGE UNDERSTANDING ⚠️⚠️
 - When client says phrases like "Yes we discussed 4pm tomorrow for the initial consultation", this is CONFIRMATION to BOOK
@@ -2897,7 +2280,7 @@ YOU MUST FOLLOW UP WITH checkAvailability → createMeeting sequence after this 
               console.log(`Adding past meetings instruction. Current datetime: ${currentDateTime.toISOString()}, Tomorrow: ${tomorrowDate.toISOString()}`);
               
               // Create a special feedback prompt that emphasizes ignoring past meetings
-              const pastMeetingsInstruction = PAST_MEETINGS_INSTRUCTION(company, currentDateTime, tomorrowDate, prompt || "");
+              const pastMeetingsInstruction = PAST_MEETINGS_INSTRUCTIONS(company, currentDateTime, tomorrowDate);
 
               // Create a combined prompt with a default value for undefined prompt
               const combinedPrompt = prompt ? prompt + "\n" + pastMeetingsInstruction : pastMeetingsInstruction;
