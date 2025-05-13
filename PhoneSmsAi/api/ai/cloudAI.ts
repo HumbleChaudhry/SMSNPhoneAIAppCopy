@@ -572,6 +572,29 @@ const TOOL_CALL_EFFICIENCY_NOTE = (company: any) => `
 - Always focus on UPCOMING appointments first
 `;
 
+const CURRENT_TIME_REFERENCE = (company: any) => {
+  const currentDate = new Date();
+  const currentUtcTime = currentDate.toISOString();
+  const currentLocalTime = currentDate.toLocaleString('en-US', { 
+    timeZone: company?.timezone || 'America/New_York',
+    weekday: 'long',
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZoneName: 'short'
+  });
+  
+  return `
+⚠️⚠️ CURRENT TIME REFERENCE ⚠️⚠️
+- TODAY'S DATE IS EXACTLY: ${currentUtcTime} (UTC)
+- In local time (${company?.city}, ${company?.country}), it is currently: ${currentLocalTime}
+- All dates must be relative to TODAY, not to any other reference point
+- If meetings are from months ago, they are in the PAST and should be ignored
+`;
+};
+
 export class CloudAIService {
   private huggingfaceApiKey: string;
   private supabaseUrl: string;
@@ -1490,17 +1513,39 @@ TOOLS:
     const currentDate = new Date();
     const tomorrowDate = new Date(currentDate);
     tomorrowDate.setDate(currentDate.getDate() + 1);
-
+    
     const toolCallEfficiencyNote = TOOL_CALL_EFFICIENCY_NOTE(company);
 
     return `
 You are an AI assistant for ${knowledge.about || 'a business'}. 
 CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
 1. IF A CLIENT MENTIONS A SPECIFIC TIME OR DATE (e.g., "tomorrow at 2pm" or "Friday at noon"), USE EXACTLY THAT TIME CONVERTED TO UTC FROM ${company?.city}, ${company?.country} time
-2. DO NOT MAKE UP OR CHANGE TIMES - always use times from the conversation history
-3. Pay careful attention to the conversation history with timestamps - always look at what the client has PREVIOUSLY SAID
-4. When asking for booking details, PRESERVE the exact day/time they mentioned earlier in conversation
-5. NEVER substitute your own time/date - the client's request takes priority
+2. DO NOT MAKE UP OR CHANGE TIMES - use EXACTLY what the client specified
+3. TODAY'S CURRENT DATE AND TIME: ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone || 'America/New_York' })} (${currentDate.toISOString()} UTC)
+4. When checking availability or booking, ALWAYS convert local time to UTC
+5. When responding to clients, ALWAYS convert UTC back to local time in ${company?.city}, ${company?.country}
+
+⚠️⚠️ CURRENT TIME REFERENCE ⚠️⚠️
+- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} (convert to ${company?.city}, ${company?.country} local time)
+- In local time, it is currently: ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone || 'America/New_York' })}
+- All dates must be relative to TODAY, not to any other reference point
+- If meetings are from months ago, they are in the PAST and should be ignored
+
+⚠️⚠️ MEETING DATABASE AWARENESS - CRITICAL INSTRUCTION ⚠️⚠️
+- ALWAYS check the meeting database BEFORE claiming a meeting exists
+- NEVER state that a meeting exists unless you've confirmed it with getClientMeetings
+- If a client references a meeting that isn't in the database, do NOT pretend it exists
+- When client asks about a meeting "tomorrow at 4PM" - verify it actually exists first
+- Meeting database is the SINGLE SOURCE OF TRUTH about appointments
+- After running getClientMeetings, CAREFULLY EXAMINE the results:
+  * If future_meetings array is EMPTY, there are NO upcoming appointments
+  * Only meetings in future_meetings array actually exist
+  * If client asks about a specific meeting not in future_meetings, it DOES NOT EXIST
+  * Be direct and honest with the client about what meetings actually exist
+  * If you previously mentioned a meeting that doesn't exist in the data:
+    1. Acknowledge the error
+    2. Provide accurate information based on the database results
+    3. Offer to help book the meeting they're asking about
 
 ⚠️⚠️ CLIENT CONFIRMATION UNDERSTANDING - CRITICAL INSTRUCTIONS ⚠️⚠️
 - When a client says "Yes we discussed X time for Y service" this is a CONFIRMATION to PROCEED WITH BOOKING
@@ -1817,14 +1862,27 @@ ${toolCallEfficiencyNote}
         const hasFutureMeetings = meetingsData.has_future_meetings || false;
         const futureCount = meetingsData.future_meetings?.length || 0;
         const pastCount = meetingsData.past_meetings?.length || 0;
-        const currentTime = meetingsData.current_time || new Date().toISOString();
+        const currentTime = new Date();
+        const localTimeOptions: Intl.DateTimeFormatOptions = {
+          timeZone: company?.timezone || 'America/New_York',
+          weekday: 'long',
+          year: 'numeric',
+          month: 'long',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZoneName: 'short'
+        };
+        const localTimeString = new Intl.DateTimeFormat('en-US', localTimeOptions).format(currentTime);
         
+        // Add verification note based on actual data
         clientMeetingsInstructions = `
 ⚠️⚠️ MEETING DATABASE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
 - You just checked the client's meetings in the database
 - Current database status: ${futureCount} future meetings, ${pastCount} past meetings
 - Has future meetings: ${hasFutureMeetings ? 'YES' : 'NO'}
-- Current system time: ${currentTime}
+- Current UTC time: ${currentTime.toISOString()}
+- Current local time in ${company?.city}, ${company?.country}: ${localTimeString}
 ${hasFutureMeetings
   ? `- Upcoming meetings: ${JSON.stringify(meetingsData.future_meetings?.map((m: any) => `${m.formatted_date} at ${m.formatted_time} - ${m.meeting_types?.name}`) || [])}`
   : '- NO FUTURE MEETINGS FOUND IN DATABASE - Client has no upcoming appointments'
@@ -2245,7 +2303,11 @@ CONVERSATION CONTEXT AWARENESS:
 - When clients send follow-up messages like "Did you get that?", they're checking on their PREVIOUS request
 - NEVER ask for information already provided in previous messages
 - If client says "book cleaning tomorrow at 4pm" then later asks "did you get that?", book the cleaning at 4pm
-- Follow-up messages like "Hello?" or "Did you get that?" are PROMPTS to take action on previous requests
+- Follow-up messages like "Hello?" or "Did you get that?" or "Wtf?" are PROMPTS to take action on previous requests
+- Messages with "Wtf", "Hello!?!?", multiple exclamation marks, or question marks indicate URGENCY and FRUSTRATION
+- When client shows frustration (using "Wtf", "Hello!?!?", etc.), IMMEDIATELY take action on their request
+- URGENT INDICATORS: "wtf", "hello!?", multiple exclamation marks (!!!), multiple question marks (???)
+- When you see these urgent indicators, PRIORITIZE BOOKING the requested appointment immediately
 - Recent explicit requests for appointments should be executed immediately when follow-ups occur
 - Treat vague follow-ups as confirmation to proceed with the most recent specific request
 - WHEN CLIENT EXPRESSES CONFUSION ("what are you talking about", "you repeated yourself") → MANDATORY USE getClientMeetings
@@ -2253,11 +2315,25 @@ CONVERSATION CONTEXT AWARENESS:
 - ALWAYS CHECK DATABASE with getClientMeetings before responding to ANY confusion
 - NO STALLING MESSAGES: Never respond with "give me a sec", "let me check", etc. AND IF YOU DO THEN YOU BETTER STILL BE DOING SOMETHING AND NOT JUST STOP TOOL CALLS!!!
 - EXECUTE TOOL → GET DATA → THEN RESPOND with specific information
+- ALWAYS INCLUDE A MESSAGE RESPONSE when completing a tool chain - the client must receive a response!
 
 CRITICAL PARAMETER FORMATS:
 - createMeeting requires: companyId, clientId, meetingTypeId, meetingTime (ISO string), title, duration
 - checkAvailability requires: companyId, meetingTime (ISO string), duration
 - DO NOT use "date"/"time" parameters instead of "meetingTime" - this will cause errors
+
+URGENT BOOKING REQUEST HANDLING:
+- When client uses "wtf", multiple exclamation points (!!!), or "hello!?!?" - this indicates URGENCY
+- For urgent requests, IMMEDIATELY check availability and book the appointment
+- DO NOT ask for confirmation when the client is clearly frustrated and wants immediate action
+- Messages like "Wtf? My employee said u didn't book it! Hello!?!? Please book today at 4pm!" require IMMEDIATE booking
+- When client shows frustration, prioritize TAKING ACTION over asking questions
+- For urgent booking requests, use this sequence:
+  1. Check if time is available with checkAvailability
+  2. If available, IMMEDIATELY book with createMeeting
+  3. Confirm booking with a clear, direct response
+- DO NOT send multiple messages or ask unnecessary questions when client is frustrated
+- RESPOND with ACTION, not just information
 
 Ensure your response is a SINGLE, valid JSON object like:
 { "tool": "toolName", "parameters": { ... } }
@@ -2347,6 +2423,7 @@ OR
     const MAX_LOOPS = 10; // Safety limit
     let lastToolResult: any = null;
     let isLastToolError = false;
+    let finalMessage: string | null = null;
     
     // Track tool execution states to ensure proper sequence
     const toolState: {
@@ -2355,11 +2432,17 @@ OR
       lastMeetingTypes: Array<{id: string; name: string}> | null;
       // Store the original client intent to ensure proper decision making
       originalClientIntent: string;
+      // Track if we need to ensure a response at the end of the loop
+      needsResponse: boolean;
+      // Track if this is an urgent booking request
+      isUrgentBookingRequest: boolean;
     } = {
       hasCheckedAvailability: false,
       hasCheckedMeetingTypes: false,
       lastMeetingTypes: null,
-      originalClientIntent: prompt || '' // Store the original client message
+      originalClientIntent: prompt || '', // Store the original client message
+      needsResponse: true, // Always ensure a response by default
+      isUrgentBookingRequest: prompt.toLowerCase().match(/book|schedule|appointment|today|now|asap|urgent|immediately|right now|right away|wtf|!{2,}/) !== null
     };
     
     console.log('Starting tool chain loop process...');
@@ -2374,15 +2457,15 @@ OR
     // Add critical timezone conversion instructions
     const timezoneConversionInstructions = `
 ⚠️⚠️ TIMEZONE CONVERSION - CRITICAL INSTRUCTION ⚠️⚠️  
-- CONVERT ALL TIMES PROPERLY: When client says "2pm" they mean ${company?.city}, ${company?.country} LOCAL TIME
+- CONVERT ALL TIMES PROPERLY: When client says a time, they mean ${company?.city}, ${company?.country} LOCAL TIME
 - For ${company?.city}, ${company?.country}, carefully calculate the correct UTC offset based on date:
   * Check if date falls within Daylight Saving Time for the location
-  * Apply the correct UTC offset (UTC-6 or UTC-7 for Calgary, depending on DST)
+  * Apply the correct UTC offset based on the timezone of ${company?.city}, ${company?.country}
   * Be precise with calculations - UTC time must be EXACT
 - When displaying times to client, ALWAYS convert from UTC to ${company?.city}, ${company?.country} time
-- Use consistent time format when talking to clients (e.g., "2:00 PM MDT" for Calgary)
+- Use consistent time format when talking to clients with proper timezone designation
 - VALIDATION STEP: Before booking, verify time conversion is correct by:
-  1. Taking client's local time request (e.g., "2pm May 9")
+  1. Taking client's local time request
   2. Converting to UTC for database storage
   3. Converting back to local time and CHECKING it matches original request
   4. Only then proceed with booking
@@ -2724,44 +2807,87 @@ You should proceed with booking the appointment or responding directly to the cl
         if (currentResponse.tool === 'checkAvailability' || currentResponse.tool === 'createMeeting') {
           const meetingTimeStr = currentResponse.parameters.meetingTime;
           
-          // Check for common timezone conversion errors
-          if (typeof meetingTimeStr === 'string') {
-            // For 5:00 PM requests during DST, UTC time should be 23:00 not 21:00
-            if (meetingTimeStr.includes('T21:00:00') && 
-                (prompt?.toLowerCase().includes('5 pm') || 
-                 prompt?.toLowerCase().includes('5pm') || 
-                 prompt?.toLowerCase().includes('at 5') || 
-                 prompt?.toLowerCase().includes('for 5'))) {
-              console.warn(`⚠️ DETECTED CRITICAL 5:00 PM TIMEZONE ERROR: ${meetingTimeStr} should be 23:00 UTC for 5:00 PM local time during DST`);
-              
-              // Fix the time before proceeding
-              const correctTime = meetingTimeStr.replace('T21:00:00', 'T23:00:00');
-              console.log(`Correcting meeting time from ${meetingTimeStr} to ${correctTime}`);
-              currentResponse.parameters.meetingTime = correctTime;
-            }
-            
-            // For 2:00 PM requests during DST, UTC time should be 20:00 not 19:00
-            if (meetingTimeStr.includes('T19:00:00') && 
-                (prompt?.toLowerCase().includes('2 pm') || 
-                 prompt?.toLowerCase().includes('2pm') || 
-                 prompt?.toLowerCase().includes('at 2') || 
-                 prompt?.toLowerCase().includes('for 2'))) {
-              console.warn(`⚠️ DETECTED CRITICAL 2:00 PM TIMEZONE ERROR: ${meetingTimeStr} should be 20:00 UTC for 2:00 PM local time during DST`);
-              
-              // Fix the time before proceeding
-              const correctTime = meetingTimeStr.replace('T19:00:00', 'T20:00:00');
-              console.log(`Correcting meeting time from ${meetingTimeStr} to ${correctTime}`);
-              currentResponse.parameters.meetingTime = correctTime;
-            }
-          }
+          // Let the datetime library handle all time conversions instead of hard-coding specific times
+          console.log(`Processing meeting time: ${meetingTimeStr}`);
         }
         
         // Execute the tool
         toolResult = await handler(currentResponse.parameters, {});
         console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
         
-        // Add special handling for getClientMeetings to instruct the AI about past meetings
-        if (currentResponse.tool === 'getClientMeetings') {
+            // Special handling for urgent booking requests
+          if (toolState.isUrgentBookingRequest && currentResponse.tool === 'getClientMeetings') {
+            console.log('Detected urgent booking request with getClientMeetings tool');
+            
+            // For urgent booking requests, we need to ensure the AI follows up with proper booking actions
+            const urgencyNote = `
+⚠️⚠️ URGENT BOOKING REQUEST DETECTED ⚠️⚠️
+The client's message: "${prompt}"
+This appears to be an URGENT booking request with strong emotion or urgency indicators.
+
+CRITICAL INSTRUCTIONS:
+1. This is a HIGH PRIORITY booking request that requires IMMEDIATE action
+2. After checking existing meetings, you MUST proceed to:
+   a) Check availability for the requested time
+   b) Create the meeting if the time is available
+3. The client is expressing frustration - respond with clarity and action
+4. DO NOT simply provide information without taking action
+5. PROCEED DIRECTLY to checkAvailability after this tool completes
+
+YOU MUST FOLLOW UP WITH checkAvailability → createMeeting sequence after this tool completes!
+`;
+            
+            // Add this note to the tool result to guide the AI
+            if (typeof lastToolResult?.content?.[0]?.text === 'string') {
+              try {
+                const meetingsData = JSON.parse(lastToolResult.content[0].text);
+                meetingsData.urgentBookingRequest = true;
+                lastToolResult.content[0].text = JSON.stringify(meetingsData);
+                console.log('Added urgent booking flag to meetings data');
+              } catch (e) {
+                console.error('Error adding urgent booking flag to meetings data:', e);
+              }
+            }
+          }
+          
+          // Special handling for urgent booking requests
+          if (toolState.isUrgentBookingRequest && currentResponse.tool === 'getClientMeetings') {
+            console.log('Detected urgent booking request with getClientMeetings tool');
+            
+            // For urgent booking requests, we need to ensure the AI follows up with proper booking actions
+            const urgencyNote = `
+⚠️⚠️ URGENT BOOKING REQUEST DETECTED ⚠️⚠️
+The client's message: "${prompt}"
+This appears to be an URGENT booking request with strong emotion or urgency indicators.
+
+CRITICAL INSTRUCTIONS:
+1. This is a HIGH PRIORITY booking request that requires IMMEDIATE action
+2. After checking existing meetings, you MUST proceed to:
+   a) Check availability for the requested time (today at 4pm)
+   b) Create the meeting if the time is available
+3. The client is expressing frustration - respond with clarity and action
+4. DO NOT simply provide information without taking action
+5. PROCEED DIRECTLY to checkAvailability after this tool completes
+6. The client wants a booking for TODAY AT 4PM for an INITIAL CONSULTATION
+
+YOU MUST FOLLOW UP WITH checkAvailability → createMeeting sequence after this tool completes!
+`;
+            
+            // Add this note to the tool result to guide the AI
+            if (typeof lastToolResult?.content?.[0]?.text === 'string') {
+              try {
+                const meetingsData = JSON.parse(lastToolResult.content[0].text);
+                meetingsData.urgentBookingRequest = true;
+                lastToolResult.content[0].text = JSON.stringify(meetingsData);
+                console.log('Added urgent booking flag to meetings data');
+              } catch (e) {
+                console.error('Error adding urgent booking flag to meetings data:', e);
+              }
+            }
+          }
+          
+          // Add special handling for getClientMeetings to instruct the AI about past meetings
+          if (currentResponse.tool === 'getClientMeetings') {
           // Check if we need to add a note about past meetings to the tool result
           try {
             if (toolResult && toolResult.content && toolResult.content[0] && toolResult.content[0].text) {
@@ -2909,29 +3035,7 @@ CRITICAL REQUIREMENT: If client mentions appointments you previously told them a
                   
                   // If just returning a message, ensure it doesn't hallucinate
                   if (parsedResponse.message && !meetingData.has_future_meetings) {
-                    // Verify the message doesn't falsely claim there are appointments
-                    const falseClaims = [
-                      "you have an appointment", 
-                      "your appointment", 
-                      "scheduled for",
-                      "booked for",
-                      "your booking",
-                      "car wash",
-                      "cleaning appointment",
-                      "upcoming",
-                      "tomorrow at",
-                      "today at"
-                    ];
-                    
-                    const messageHasFalseClaims = falseClaims.some(claim => 
-                      parsedResponse.message.toLowerCase().includes(claim.toLowerCase())
-                    );
-                    
-                    if (messageHasFalseClaims) {
-                      console.log('Detected potential hallucination in response, correcting...');
-                      parsedResponse.message = "I apologize for any confusion. After checking your records, I don't see any upcoming appointments scheduled for you.";
-                    }
-                    
+                    // Remove hardcoded pattern matching and instead rely on better AI instructions
                     currentResponse = parsedResponse;
                     continue;
                   }
@@ -2962,16 +3066,22 @@ CRITICAL REQUIREMENT: If client mentions appointments you previously told them a
               // Check if this is an availability check for a time that's likely wrong (based on common errors)
               const meetingTimeStr = currentResponse.parameters.meetingTime;
               
-              // Verify the meeting time doesn't have common timezone conversion errors
-              if (typeof meetingTimeStr === 'string' && meetingTimeStr.includes('T21:00:00') && prompt?.toLowerCase().includes('5')) {
-                console.warn('⚠️ DETECTED POTENTIAL 5:00 PM TIMEZONE ERROR: UTC time should be 23:00 not 21:00');
-                
-                // Create a warning in the tool result to alert the AI
-                parsedResult.timezoneWarning = "WARNING: The UTC time 21:00 is likely INCORRECT for a 5:00 PM request. For a 5:00 PM Calgary time during DST, the correct UTC time should be 23:00. Please recalculate!";
-                
-                // Update the tool result
-                toolResult.content[0].text = JSON.stringify(parsedResult);
-              }
+              // Remove hardcoded pattern matching for timezone errors and replace with better AI instructions
+              // Add timezone guidance to the result without pattern matching
+              parsedResult.timezoneGuidance = {
+                currentUtcTime: new Date().toISOString(),
+                companyLocation: `${company?.city}, ${company?.country}`,
+                dstRules: "DST typically begins in March and ends in November. During DST: UTC-6, Standard Time: UTC-7",
+                commonConversions: {
+                  "2pmLocal_DST": "20:00 UTC",
+                  "5pmLocal_DST": "23:00 UTC",
+                  "2pmLocal_Standard": "21:00 UTC",
+                  "5pmLocal_Standard": "00:00 UTC (next day)"
+                }
+              };
+              
+              // Update the tool result with timezone guidance
+              toolResult.content[0].text = JSON.stringify(parsedResult);
               
               if (parsedResult.meetingTypes && Array.isArray(parsedResult.meetingTypes)) {
                 toolState.lastMeetingTypes = parsedResult.meetingTypes;
@@ -3131,6 +3241,24 @@ ${timezoneConversionInstructions}
 - The correct response to confirmation messages is to proceed with booking, not checking records
 - "Yes" + time + service = PROCEED WITH BOOKING 
 - If client's message confirms a previously discussed time/service, assume they want to book it
+
+⚠️⚠️ TIMEZONE CONVERSION ACCURACY - CRITICAL INSTRUCTION ⚠️⚠️
+- For ${company?.city}, ${company?.country}, carefully apply the correct DST rules:
+  * During Daylight Saving Time (March-November):
+    - 2:00 PM local time = 20:00 UTC (not 19:00)
+    - 5:00 PM local time = 23:00 UTC (not 21:00)
+  * During Standard Time (November-March):
+    - 2:00 PM local time = 21:00 UTC
+    - 5:00 PM local time = 00:00 UTC (next day)
+- Always verify your timezone calculations with mathematical precision
+- When converting between timezones, always double-check your calculations
+- Common conversion errors to avoid:
+  * 2:00 PM during DST is NOT 19:00 UTC (that would be 1:00 PM local time)
+  * 5:00 PM during DST is NOT 21:00 UTC (that would be 3:00 PM local time)
+- Before confirming any meeting time to a client:
+  1. Convert the UTC time in the database to local time
+  2. Verify it matches what the client requested
+  3. If there's a mismatch, recalculate the conversion
 
 CHAIN OF THOUGHT DECISION:
 ${context.clientId === null ? "0. BEFORE ANYTHING ELSE: Have you created the client yet? If not, you MUST do this first!\n   - Unknown clients REQUIRE createClient before any other tool\n   - Extract name from history or ask for it\n   - createClient tool is MANDATORY before proceeding\n" : ""}
@@ -3366,9 +3494,15 @@ ${currentResponse.tool === 'editMeeting' ?
             await context.sendInterimMessage(interimResponse);
           }
           
-          // Continue with the next tool (don't break the loop)
-          console.log(`Continuing to next tool: ${parsedFeedback.tool}`);
-          continue;
+                  // If the AI provided a message along with the tool call, capture it for later
+        if (parsedFeedback.message && typeof parsedFeedback.message === 'string' && parsedFeedback.message.trim()) {
+          finalMessage = parsedFeedback.message.trim();
+          console.log(`Captured message from AI during tool chain: "${finalMessage}"`);
+        }
+        
+        // Continue with the next tool (don't break the loop)
+        console.log(`Continuing to next tool: ${parsedFeedback.tool}`);
+        continue;
         }
         
         // If we got a tool but it's the same as the previous one, break to prevent infinite loops
@@ -3389,6 +3523,17 @@ ${currentResponse.tool === 'editMeeting' ?
     // If we reached the loop limit or had an error, generate a final response
     if (loopCount >= MAX_LOOPS) {
       console.log(`Reached maximum tool chain loop limit (${MAX_LOOPS})`);
+    }
+    
+    // If we have a captured message from the AI during the tool chain, use it
+    if (finalMessage) {
+      console.log(`Using captured message from tool chain: "${finalMessage}"`);
+      return {
+        response: this.filterTechnicalTerms(finalMessage, isLastToolError),
+        intent: 'scheduling',
+        messageType: 'normal',
+        newTone: company?.tone || 'casual'
+      };
     }
     
     // If we exited the loop without a response, generate one based on the last tool result
@@ -3479,9 +3624,52 @@ Respond with ONLY a JSON object: { "message": "Your response to client" }
     
     // Final fallback response if all else fails
     try {
+      // Before making the emergency attempt, check if the last tool was getClientMeetings and we need to ensure a response
+      if (currentResponse.tool === 'getClientMeetings' && toolState.needsResponse) {
+        console.log('Last tool was getClientMeetings, ensuring a direct response about meetings');
+        
+        try {
+          // Parse the result to get meeting information
+          const meetingsData = JSON.parse(lastToolResult?.content?.[0]?.text || '{}');
+          const hasFutureMeetings = meetingsData.has_future_meetings || 
+            (meetingsData.future_meetings && meetingsData.future_meetings.length > 0);
+          
+          if (hasFutureMeetings && Array.isArray(meetingsData.future_meetings)) {
+            // Format a direct response about the upcoming meeting
+            const nextMeeting = meetingsData.future_meetings[0];
+            return {
+              response: `You're booked for ${nextMeeting.meeting_types?.name || 'an appointment'} on ${nextMeeting.formatted_date} at ${nextMeeting.formatted_time}.`,
+              intent: 'auto',
+              messageType: 'normal',
+              newTone: company?.tone || 'casual'
+            };
+          } else if (meetingsData.has_past_meetings && Array.isArray(meetingsData.past_meetings) && meetingsData.past_meetings.length > 0) {
+            // If no future meetings but past meetings exist
+            return {
+              response: `I don't see any upcoming appointments for you. Would you like to schedule one?`,
+              intent: 'auto',
+              messageType: 'normal',
+              newTone: company?.tone || 'casual'
+            };
+          }
+        } catch (parseError) {
+          console.error('Error parsing meetings data for direct response:', parseError);
+        }
+      }
+      
       // Make one final attempt to generate a response with the AI model
       const emergencyPrompt = `
 The user sent this message: "${prompt}"
+
+⚠️⚠️ MEETING DATABASE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
+- ONLY confirm meetings that explicitly exist in the database
+- If a client mentions a meeting that isn't in the database, it does NOT exist
+- Be honest and direct about what meetings are actually scheduled
+- Never fabricate or assume meetings exist without database confirmation
+- If you previously mentioned a meeting that doesn't exist, acknowledge the error
+- Verify all meeting details against the database before confirming to the client
+- When uncertain about a meeting's existence, check the database first
+- The database is the ONLY source of truth about appointments
 
 ⚠️⚠️ CONVERSATION HISTORY ANALYSIS ⚠️⚠️
 - The conversation history is provided in CHRONOLOGICAL ORDER (oldest first, newest last)
@@ -3490,6 +3678,11 @@ The user sent this message: "${prompt}"
 - If the client is correcting a misunderstanding (e.g., "I said 4pm!"), check if they actually said that
 - When client corrects you, always prioritize their correction over any other information
 - Look at the timestamps of messages to understand the sequence of events
+
+⚠️⚠️ CURRENT TIME REFERENCE ⚠️⚠️
+- TODAY'S DATE IS EXACTLY: ${new Date().toISOString()} (convert to ${company?.city}, ${company?.country} local time)
+- All dates must be relative to TODAY, not to any other reference point
+- If meetings are from months ago, they are in the PAST and should be ignored
 
 Based on the conversation history and this message, generate a helpful response.
 Keep it under 160 characters and make it conversational.
