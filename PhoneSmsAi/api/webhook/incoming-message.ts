@@ -730,22 +730,53 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Get client preferences
     console.log('Fetching client preferences...');
     let aiAutoResponseEnabled = true; // Default to enabled for unknown clients
+    let aiEnabled = true; // Whether AI is enabled for this client
     
     if (!clientData.id.startsWith('unknown-')) {
       const { data: clientPreferences } = await supabase
       .from('clients')
-      .select('preferences')
+      .select('preferences, ai_enabled')
       .eq('id', clientData.id)
       .single();
 
       aiAutoResponseEnabled = 
-      clientPreferences?.preferences?.aiAutoResponseEnabled !== false;
+        clientPreferences?.preferences?.aiAutoResponseEnabled !== false;
+      
+      // Check if AI has been disabled for this client
+      aiEnabled = clientPreferences?.ai_enabled !== false;
     }
 
     console.log('AI auto-response enabled:', aiAutoResponseEnabled);
+    console.log('AI enabled for client:', aiEnabled);
 
-    if (!aiAutoResponseEnabled) {
-      console.log(`AI auto-response disabled for client ${clientData.id}`);
+    if (!aiAutoResponseEnabled || !aiEnabled) {
+      console.log(`AI disabled for client ${clientData.id} - flagging for human attention`);
+      
+      // Flag for human attention since AI is disabled
+      await supabase
+        .from('messages')
+        .update({
+          metadata: {
+            needs_human_attention: true,
+            flagged_at: new Date().toISOString(),
+            ai_disabled: true,
+            reason: 'AI disabled for this client'
+          },
+          status: 'received',
+          needs_human: true
+        })
+        .eq('id', messageData.id);
+      
+      // Fetch company name for notification
+      const { data: companyBasicData } = await supabase
+        .from('companies')
+        .select('name')
+        .eq('id', clientData.company_id)
+        .single();
+      
+      // Send notification for human attention
+      await sendHumanAttentionNotification(clientData, companyBasicData?.name || 'Your Company');
+      
       return res.status(200).send('<Response></Response>');
     }
 
@@ -913,14 +944,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         intent: aiResponse?.intent 
       });
 
-      if (!aiResponse || !aiResponse.response) {
-        throw new Error('AI response generation failed - empty response');
+      if (!aiResponse || !aiResponse.response || aiResponse.response.trim().length === 0) {
+        throw new Error('AI response generation failed - empty or missing response');
       }
     } catch (error) {
       console.error('Error generating AI response:', error);
       
-      // Flag this conversation for human attention
+      // Flag this conversation for human attention (without sending fallback message)
       try {
+        // Update the client record to indicate AI is disabled
+        if (clientData && clientData.id && !clientData.id.startsWith('unknown-')) {
+          await supabase
+            .from('clients')
+            .update({
+              ai_enabled: false,
+              updated_at: new Date().toISOString()
+            })
+            .eq('id', clientData.id);
+          
+          console.log('🚫 AI disabled for client due to error');
+        }
+        
         // Store flag in database to mark this client as needing human attention
         await supabase
           .from('messages')
@@ -928,9 +972,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             metadata: {
               needs_human_attention: true,
               error_reason: String(error).substring(0, 255),
-              flagged_at: new Date().toISOString()
+              flagged_at: new Date().toISOString(),
+              ai_disabled: true
             },
-            status: 'error'
+            status: 'error',
+            needs_human: true
           })
           .eq('id', messageData.id);
         
