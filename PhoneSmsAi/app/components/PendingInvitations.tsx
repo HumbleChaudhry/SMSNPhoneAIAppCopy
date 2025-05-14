@@ -4,6 +4,7 @@ import { Card, Text, Button, Modal, Portal, ActivityIndicator, Surface } from 'r
 import { supabase } from '../../lib/supabase';
 import { useRouter } from 'expo-router';
 import { appColors } from '../../src/theme';
+import { useAuth } from '../../contexts/AuthContext';
 
 interface Invitation {
   id: string;
@@ -19,6 +20,7 @@ interface Invitation {
 
 export default function PendingInvitations() {
   const router = useRouter();
+  const { user } = useAuth();
   const [pendingInvitations, setPendingInvitations] = useState<Invitation[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -26,11 +28,16 @@ export default function PendingInvitations() {
   const [processingInvitation, setProcessingInvitation] = useState<string | null>(null);
   
   useEffect(() => {
-    // Check for invitations when component mounts
-    checkForInvitations();
-  }, []);
+    // Only check for invitations when component mounts and user is logged in
+    if (user) {
+      checkForInvitations();
+    }
+  }, [user]);
   
   const checkForInvitations = async () => {
+    // Skip if not authenticated
+    if (!user) return;
+    
     try {
       setLoading(true);
       const { data, error } = await supabase.rpc('get_my_invitations');
@@ -52,6 +59,9 @@ export default function PendingInvitations() {
   };
   
   const handleAcceptInvitation = async (invitation: Invitation) => {
+    // Skip if not authenticated
+    if (!user) return;
+    
     try {
       setProcessingInvitation(invitation.id);
       
@@ -83,6 +93,9 @@ export default function PendingInvitations() {
   };
   
   const handleRejectInvitation = async (invitation: Invitation) => {
+    // Skip if not authenticated
+    if (!user) return;
+    
     try {
       setProcessingInvitation(invitation.id);
       
