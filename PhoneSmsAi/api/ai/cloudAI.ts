@@ -230,7 +230,10 @@ import {
   FUTURE_APPOINTMENTS_VERIFICATION,
   UNKNOWN_CLIENT_INSTRUCTIONS,
   REASONING_CHAIN_INSTRUCTIONS,
-  RESCHEDULING_VERIFICATION_INSTRUCTIONS
+  RESCHEDULING_VERIFICATION_INSTRUCTIONS,
+  API_TIMEOUT_HANDLING_INSTRUCTIONS,
+  TOOL_CHAIN_ERROR_HANDLING_INSTRUCTIONS,
+  AVAILABILITY_CHECK_INSTRUCTIONS
 } from './instructions';
 
 export class CloudAIService {
@@ -923,6 +926,7 @@ Requirements:
 - For any tool errors, continue the conversation naturally without mentioning errors or technical issues
 - NEVER say "technical issue", "error", "failed", "couldn't", or similar terms that expose system problems
 - ALWAYS maintain a casual, conversational tone regardless of system errors
+${TOOL_CHAIN_ERROR_HANDLING_INSTRUCTIONS}
 
 CRITICAL REQUIREMENTS:
 ${context.clientId === null ? "- THIS IS AN UNKNOWN CLIENT (client_id is null). You MUST ask for their name and use the createClient tool BEFORE performing any actions like scheduling appointments or bookings. DO NOT try to book appointments until you have created a client record." : ""}
@@ -1005,7 +1009,7 @@ TOOLS:
           };
           
           result = await model.generateContent([
-            { text: quickPrompt }
+          { text: quickPrompt }
           ], requestOptions);
           
           // Clear the timeout since the request completed
@@ -2546,9 +2550,52 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
           console.log(`Processing meeting time: ${meetingTimeStr}`);
         }
         
-        // Execute the tool
-        toolResult = await handler(currentResponse.parameters, {});
-        console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
+        // Execute the tool with timeout
+        try {
+          // Create a promise for the tool execution
+          const toolPromise = handler(currentResponse.parameters, {});
+          
+          // Create a timeout promise
+          const timeoutPromise = new Promise((_, reject) => {
+            setTimeout(() => {
+              reject(new Error(`Tool execution timeout: ${currentResponse.tool} took too long to respond (30s)`));
+            }, 30000); // 30 second timeout
+          });
+          
+          // Race between the tool execution and the timeout
+          toolResult = await Promise.race([toolPromise, timeoutPromise]);
+          console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
+        } catch (toolError: any) {
+          console.error(`Tool ${currentResponse.tool} execution error:`, toolError);
+          isLastToolError = true;
+          toolResult = {
+            content: [{
+              type: "text" as const,
+              text: JSON.stringify({
+                success: false,
+                error: toolError.message || `Error executing ${currentResponse.tool}`,
+                message: `Unable to complete the ${currentResponse.tool} operation. Let me help you another way.`
+              })
+            }],
+            isError: true
+          };
+          
+          // Handle specific cases like timeouts
+          if (toolError.message && toolError.message.includes("timeout")) {
+            console.log("Tool execution timed out, generating fallback response");
+            
+            // For availability check timeouts, give a helpful response
+            if (currentResponse.tool === "checkAvailability") {
+              const responseMessage = "I'm having trouble checking the schedule right now. When would you like to book your appointment?";
+              return {
+                response: responseMessage,
+                intent: 'scheduling',
+                messageType: 'normal',
+                newTone: 'casual'
+              };
+            }
+          }
+        }
         
             // Special handling for urgent booking requests
           if (toolState.isUrgentBookingRequest && currentResponse.tool === 'getClientMeetings') {
@@ -2651,7 +2698,7 @@ YOU MUST FOLLOW UP WITH checkAvailability → createMeeting sequence after this 
               try {
                 const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
                 const toolFeedbackResult = await model.generateContent([
-                  { text: pastMeetingsFeedbackPrompt + '\n\n⚠️ CRITICAL ANTI-HALLUCINATION WARNING: DO NOT MAKE UP APPOINTMENTS THAT DON\'T EXIST! The client is asking about appointments you may have incorrectly mentioned. Check the data very carefully and only tell them about ACTUAL APPOINTMENTS in the database. If there are no appointments after the current date, tell them clearly they have NO upcoming appointments.' }
+                  { text: pastMeetingsFeedbackPrompt + '\n\n⚠️ CRITICAL ANTI-HALLUCINATION WARNING: DO NOT MAKE UP APPOINTMENTS THAT DON\'T EXIST! The client is asking about appointments you may have incorrectly mentioned. Check the data very carefully and only tell them about ACTUAL APPOINTMENTS in the database. If there are no appointments after the current date, tell them clearly they have NO upcoming appointments.\n\n⚠️ CONTEXT INTERPRETATION INSTRUCTION: When a client says "coworker doesn\'t see booking" or similar, they are reporting what someone else told them, NOT requesting a specific booking time. Do NOT assume any specific time like 4 PM unless it\'s explicitly mentioned in the recent messages. DO NOT make up appointment times that weren\'t explicitly requested.' }
                 ]);
                 
                 const toolFeedbackResponse = await toolFeedbackResult.response;
@@ -2956,6 +3003,9 @@ Based on your analysis, decide between:
 ${context.clientId === null ? "⚠️⚠️ CLIENT DOES NOT EXIST YET - YOU MUST CREATE THE CLIENT FIRST ⚠️⚠️\n" : ""}
 
 ${timezoneConversionInstructions}
+${API_TIMEOUT_HANDLING_INSTRUCTIONS}
+${TOOL_CHAIN_ERROR_HANDLING_INSTRUCTIONS}
+${AVAILABILITY_CHECK_INSTRUCTIONS}
 
 ⚠️⚠️ CONVERSATION CONTEXT INSTRUCTIONS ⚠️⚠️
 - FIRST carefully read the ENTIRE conversation history in CHRONOLOGICAL ORDER

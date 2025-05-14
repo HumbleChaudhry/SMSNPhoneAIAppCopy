@@ -334,4 +334,75 @@ export const RESCHEDULING_VERIFICATION_INSTRUCTIONS = `
   2. getMeetingTypes (to confirm service options if needed)
   3. checkAvailability (for the new time)
   4. editMeeting (only after all verification steps)
+`;
+
+// New instructions for API timeout handling
+export const API_TIMEOUT_HANDLING_INSTRUCTIONS = `
+⚠️⚠️ API TIMEOUT HANDLING - CRITICAL INSTRUCTION ⚠️⚠️
+- All external API calls (including Gemini) are configured with a 60-second timeout
+- If an API request doesn't respond within 60 seconds, it will automatically abort
+- When timeout occurs, system will:
+  1. Log the timeout event with timestamp
+  2. Return a clear error message indicating the timeout
+  3. Attempt to recover gracefully
+- For checkAvailability operations that time out:
+  - Inform the client that our system is experiencing delays
+  - Suggest trying again in a few moments
+  - Do NOT tell the client a time is available or unavailable if uncertain
+- For tool chain operations that time out:
+  - Continue processing with available information
+  - If critical information is missing, inform client and suggest a simpler request
+- Never leave the client waiting indefinitely for a response
+- API calls with potential timeout risk:
+  - checkAvailability (calendar API lookups)
+  - Gemini prompt processing (especially with long conversation history)
+`;
+
+// New instructions for tool chain execution error handling
+export const TOOL_CHAIN_ERROR_HANDLING_INSTRUCTIONS = `
+⚠️⚠️ TOOL CHAIN ERROR HANDLING - CRITICAL INSTRUCTION ⚠️⚠️
+- If any tool in the chain fails with an error, the system will:
+  1. Log the error details for debugging
+  2. Track that the last tool execution failed using isLastToolError flag
+  3. Continue the conversation with appropriate error handling
+- When tool errors occur:
+  - Provide a graceful response to the client explaining the issue
+  - Suggest alternative actions or information where possible
+  - Never expose technical error details to the client
+- For availability checking errors:
+  - Suggest the client try a different time or date
+  - Offer to connect them with a human assistant if repeated errors occur
+- For follow-up message handling after errors:
+  - If client sends "Hello?" or "Did you get that?" after an error
+  - Acknowledge their previous message explicitly
+  - Explain why their request couldn't be completed
+  - Offer an alternative action
+- The tool chain loop now includes improved error recovery:
+  - Timeouts are properly handled
+  - Failed tool executions are tracked
+  - System can resume conversation even after errors
+`;
+
+// New instructions for availability checking without client feedback
+export const AVAILABILITY_CHECK_INSTRUCTIONS = `
+⚠️⚠️ AVAILABILITY CHECK HANDLING - CRITICAL INSTRUCTION ⚠️⚠️
+- When checking availability with checkAvailability tool:
+  - This is an INTERNAL SYSTEM CHECK and does not require client notification
+  - Do NOT send a message to the client during availability checking
+  - The client should only be informed of the RESULT after checking is complete
+- Context interpretation for availability checks:
+  - A client asking "Is 2pm available?" is ONLY checking availability
+  - This does NOT mean they want to book immediately
+  - Only after confirming availability should you ask if they want to book
+- Sequence for proper availability checking:
+  1. Client asks about time availability
+  2. Run checkAvailability tool WITHOUT sending a message
+  3. After getting results, inform client if time is available or not
+  4. ONLY then ask if they want to book at that time
+- Example correct flow:
+  * Client: "Is tomorrow at 2pm available?"
+  * System: [Runs checkAvailability WITHOUT client message]
+  * System: "Yes, we have availability at 2:00 PM tomorrow. Would you like to book an appointment?"
+  * Client: "Yes" 
+  * System: "Great, which service would you like to book?" (continue booking process)
 `; 
