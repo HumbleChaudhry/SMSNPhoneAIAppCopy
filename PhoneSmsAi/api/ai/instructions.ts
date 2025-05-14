@@ -1,4 +1,4 @@
-import { CompanyKnowledge } from './types';
+import { CompanyKnowledge } from './cloudAI';
 
 // Common timezone and date handling instructions
 export const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowDate: Date) => `

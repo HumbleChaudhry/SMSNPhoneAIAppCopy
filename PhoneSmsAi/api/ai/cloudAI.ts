@@ -4,28 +4,212 @@ import twilio from 'twilio';
 import mcpServer, { toolHandlers } from '../mcp/server';
 import { z } from 'zod';
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import {
-  CompanyKnowledge,
-  CompanyContext,
-  AIResponse,
-  MessageHistoryItem,
-  McpContent,
-  McpResponse,
-  MeetingType,
-  McpResources,
-  CheckAvailabilityParams,
-  CreateMeetingParams,
-  ToolParameters,
-  ParsedAIResponse,
-  AlternativeTime,
-  GenerateContentPrompt,
-  AIChatResponse,
-  CancelMeetingParams,
-  EditMeetingParams,
-  GetClientMeetingsParams,
-  GetMeetingTypesParams,
-  CreateClientParams
-} from './types';
+
+// Define interfaces inline to reduce serverless function count
+// CompanyKnowledge interface
+export interface CompanyKnowledge {
+  about?: string;
+  services?: string[];
+  policies?: string;
+  faqs?: Array<{ question: string; answer: string }>;
+  tone?: string;
+  customInstructions?: string;
+  company?: any;
+}
+
+// CompanyContext interface
+export interface CompanyContext {
+  companySettings: any;
+  services: Array<{
+    name: string;
+    description: string;
+    duration: number;
+    price: number;
+  }>;
+  availability: {
+    existingMeetings: Array<{
+      date: string;
+      time: string;
+      service: string;
+      duration: number;
+    }>;
+    unavailableDates: string[];
+    businessHours: {
+      [key: string]: {
+        open: string;
+        close: string;
+        is_closed: boolean;
+      };
+    };
+  };
+  relevantKnowledge?: any[];
+}
+
+// AIResponse interface
+export interface AIResponse {
+  response: string;
+  intent?: 'scheduling' | 'needs_human' | 'auto';
+  messageType?: 'normal' | 'error';
+  newTone?: string;
+}
+
+// MessageHistoryItem interface
+export interface MessageHistoryItem {
+  direction: 'inbound' | 'outbound';
+  body: string;
+  timestamp?: string;
+}
+
+// McpContent interface
+export interface McpContent {
+  type: "text" | "image" | "resource";
+  text?: string;
+  data?: string;
+  mimeType?: string;
+  resource?: {
+    text: string;
+    uri: string;
+    mimeType?: string;
+  };
+}
+
+// McpResponse interface
+export interface McpResponse {
+  content: McpContent[];
+  isError?: boolean;
+}
+
+// MeetingType interface
+export interface MeetingType {
+  id: string;
+  name: string;
+  duration: number;
+  company_id: string;
+  description?: string;
+  color?: string;
+  is_default?: boolean;
+  requires_approval?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+// McpResources interface
+export interface McpResources {
+  getMeetingTypes: {
+    handler: (params: { companyId: string }) => Promise<MeetingType[]>;
+  };
+  checkAvailability: {
+    handler: (params: { companyId: string; meetingTime: string; duration?: number }) => Promise<{ available: boolean }>;
+  };
+  createMeeting: {
+    handler: (params: {
+      companyId: string;
+      clientId: string;
+      meetingTypeId: string;
+      meetingTime: string;
+      title: string;
+      duration?: number;
+      isVirtual?: boolean;
+      notes?: string;
+    }) => Promise<any>;
+  };
+}
+
+// CheckAvailabilityParams interface
+export interface CheckAvailabilityParams {
+  companyId: string;
+  meetingTime: string;
+  duration?: number;
+}
+
+// CreateMeetingParams interface
+export interface CreateMeetingParams {
+  companyId: string;
+  clientId: string;
+  meetingTypeId: string;
+  meetingTime: string;
+  title: string;
+  duration?: number;
+  isVirtual?: boolean;
+  notes?: string;
+}
+
+// ToolParameters type
+export type ToolParameters = {
+  checkAvailability: CheckAvailabilityParams;
+  createMeeting: CreateMeetingParams;
+};
+
+// ParsedAIResponse interface
+export interface ParsedAIResponse {
+  tool?: keyof typeof toolHandlers;
+  parameters?: any;
+  message?: string;
+  needsHuman?: boolean;
+  skipResponse?: boolean;
+  tool_code?: string;
+  tool_parameters?: any;
+}
+
+// AlternativeTime interface
+export interface AlternativeTime {
+  formattedTime: string;
+  formattedDate?: string;
+  meetingTime?: string;
+}
+
+// GenerateContentPrompt interface
+export interface GenerateContentPrompt {
+  text: string;
+}
+
+// AIChatResponse interface
+export interface AIChatResponse {
+  response: string;
+  intent: string;
+  messageType: string;
+  newTone: string;
+}
+
+// CancelMeetingParams interface
+export interface CancelMeetingParams {
+  companyId: string;
+  meetingId: string;
+  notes?: string;
+}
+
+// EditMeetingParams interface
+export interface EditMeetingParams {
+  companyId: string;
+  meetingId: string;
+  meetingTime?: string;
+  duration?: number;
+  title?: string;
+  status?: 'scheduled' | 'completed' | 'cancelled' | 'no_show';
+  notes?: string;
+  isVirtual?: boolean;
+  meetingTypeId?: string;
+}
+
+// GetClientMeetingsParams interface
+export interface GetClientMeetingsParams {
+  companyId: string;
+  clientId: string;
+}
+
+// GetMeetingTypesParams interface
+export interface GetMeetingTypesParams {
+  companyId: string;
+}
+
+// CreateClientParams interface
+export interface CreateClientParams {
+  companyId: string;
+  name: string;
+  phone: string;
+  email?: string;
+  notes?: string;
+}
 import {
   TIMEZONE_INSTRUCTIONS,
   CONVERSATION_CONTEXT_INSTRUCTIONS,
