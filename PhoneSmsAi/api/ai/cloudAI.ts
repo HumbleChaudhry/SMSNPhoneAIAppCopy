@@ -44,7 +44,9 @@ import {
   FOLLOW_UP_MESSAGE_HANDLING,
   NO_FUTURE_APPOINTMENTS_VERIFICATION,
   FUTURE_APPOINTMENTS_VERIFICATION,
-  UNKNOWN_CLIENT_INSTRUCTIONS
+  UNKNOWN_CLIENT_INSTRUCTIONS,
+  REASONING_CHAIN_INSTRUCTIONS,
+  RESCHEDULING_VERIFICATION_INSTRUCTIONS
 } from './instructions';
 
 export class CloudAIService {
@@ -970,6 +972,11 @@ TOOLS:
 
     return `
 You are an AI assistant for ${knowledge.about || 'a business'}. 
+
+${REASONING_CHAIN_INSTRUCTIONS}
+
+${RESCHEDULING_VERIFICATION_INSTRUCTIONS}
+
 CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
 1. IF A CLIENT MENTIONS A SPECIFIC TIME OR DATE (e.g., "tomorrow at 2pm" or "Friday at noon"), USE EXACTLY THAT TIME CONVERTED TO UTC FROM ${company?.city}, ${company?.country} time
 2. DO NOT MAKE UP OR CHANGE TIMES - use EXACTLY what the client specified
@@ -1284,6 +1291,18 @@ ${toolCallEfficiencyNote}
     messageHistory: MessageHistoryItem[] = [],
     company: any = null
   ): string {
+    // Include the reasoning chain instructions in every tool feedback
+    const reasoningInstructions = `
+${REASONING_CHAIN_INSTRUCTIONS}
+
+REQUIRED RESPONSE FORMAT:
+{
+  "reasoning": "Your step-by-step reasoning process analyzing the client request and tool result",
+  "tool": "nextToolToUse",  // Only include if you need to use another tool
+  "parameters": {...},      // Only include if you need to use another tool
+  "message": "Your response to the client"  // Always include a message
+}
+`;
     // Use the entire message history with timestamps (oldest messages first for better chronological context)
     const fullMessageHistory = messageHistory
       .slice() // Create a copy to avoid modifying the original array
@@ -1819,23 +1838,35 @@ OR
       needsResponse: boolean;
       // Track if this is an urgent booking request
       isUrgentBookingRequest: boolean;
+      // Track if the AI has gone through proper reasoning steps
+      hasProperReasoning: boolean;
+      // Track if we've verified appointments for rescheduling
+      hasVerifiedAppointments: boolean;
     } = {
       hasCheckedAvailability: false,
       hasCheckedMeetingTypes: false,
       lastMeetingTypes: null,
       originalClientIntent: prompt || '', // Store the original client message
       needsResponse: true, // Always ensure a response by default
-      isUrgentBookingRequest: prompt.toLowerCase().match(/book|schedule|appointment|today|now|asap|urgent|immediately|right now|right away|wtf|!{2,}/) !== null
+      isUrgentBookingRequest: false, // Let the AI determine urgency without pattern matching
+      hasProperReasoning: false,
+      hasVerifiedAppointments: false
     };
     
     console.log('Starting tool chain loop process...');
     
-    // Log a warning if this appears to be casual conversation
-    if (!prompt.toLowerCase().includes('appointment') && 
-        !prompt.toLowerCase().includes('book') &&
-        !prompt.toLowerCase().includes('schedule')) {
-      console.log('⚠️ Warning: This might be casual conversation. The AI should rely on its own conversation abilities.');
-    }
+    // Add reasoning chain instructions for AI to explain its thought process
+    const reasoningInstructions = `
+${REASONING_CHAIN_INSTRUCTIONS}
+
+REQUIRED RESPONSE FORMAT:
+{
+  "reasoning": "Your step-by-step reasoning process explaining how you analyzed the client request and tool result",
+  "tool": "nextToolToUse",  // Only include if you need to use another tool
+  "parameters": {...},      // Only include if you need to use another tool
+  "message": "Your response to the client"  // Always include a message
+}
+`;
     
     // Add critical timezone conversion instructions
     const timezoneConversionInstructions = `
@@ -2031,6 +2062,110 @@ You should proceed with booking the appointment or responding directly to the cl
         } catch (e) {
           console.error('Error generating correction for client creation:', e);
         }
+      }
+      
+      // If this is the first loop and the AI is trying to use editMeeting,
+      // enforce verification of existing appointments first
+      if (loopCount === 1 && currentResponse.tool === 'editMeeting') {
+        console.warn('Attempt to use editMeeting without verifying appointments first');
+        const errResult = {
+          content: [{
+            type: "text" as const,
+            text: JSON.stringify({
+              success: false,
+              message: "CRITICAL ERROR: Must verify appointments with getClientMeetings before using editMeeting.",
+              properSequence: "getClientMeetings → getMeetingTypes → checkAvailability → editMeeting"
+            })
+          }],
+          isError: true
+        };
+        lastToolResult = errResult;
+        isLastToolError = true;
+        
+        // Create feedback prompt emphasizing the need for verification
+        const toolFeedbackPrompt = this.createToolFeedbackPrompt(
+          errResult,
+          currentResponse.tool,
+          currentResponse.parameters,
+          true,
+          prompt,
+          messageHistory,
+          company
+        );
+        
+        try {
+          // Generate corrected action
+          const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+          const correctionResult = await model.generateContent([
+            { text: toolFeedbackPrompt + `
+CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment exists:
+1. ALWAYS start with getClientMeetings to check what appointments the client has
+2. Use the client's request: "${prompt}" to determine if they want to reschedule an existing appointment
+3. Run getClientMeetings to see if any appointments exist before attempting to edit
+4. Never assume an appointment exists - always verify
+5. If no appointments exist, inform the client and suggest creating a new one instead` }
+          ]);
+          
+          const correctionResponse = await correctionResult.response;
+          const correctionText = correctionResponse.text();
+          
+          if (correctionText) {
+            try {
+              const parsedCorrection = JSON.parse(
+                correctionText
+                  .replace(/```json\s*|\s*```/g, '')
+                  .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+                  .trim()
+              );
+              
+              if (parsedCorrection.tool === 'getClientMeetings') {
+                // AI correctly chose to check client meetings first
+                currentResponse = parsedCorrection;
+                continue;
+              } else {
+                // Force getClientMeetings if AI chose wrong
+                currentResponse = {
+                  tool: 'getClientMeetings',
+                  parameters: {
+                    companyId: context.companyId,
+                    clientId: context.clientId
+                  },
+                  message: "I'll need to check your appointments before I can reschedule one. Let me look that up for you."
+                };
+                continue;
+              }
+            } catch (e) {
+              console.error('Error parsing correction JSON for verification:', e);
+              // Force getClientMeetings if parsing failed
+              currentResponse = {
+                tool: 'getClientMeetings',
+                parameters: {
+                  companyId: context.companyId,
+                  clientId: context.clientId
+                },
+                message: "I'll need to check your current appointments before we proceed. Let me look that up for you."
+              };
+              continue;
+            }
+          }
+        } catch (e) {
+          console.error('Error generating correction for improper tool sequence:', e);
+          // Force getClientMeetings if AI generation failed
+          currentResponse = {
+            tool: 'getClientMeetings',
+            parameters: {
+              companyId: context.companyId,
+              clientId: context.clientId
+            },
+            message: "I'll check your current appointments to help with rescheduling."
+          };
+          continue;
+        }
+      }
+      
+      // Mark that we've verified appointments if the tool is getClientMeetings
+      if (currentResponse.tool === 'getClientMeetings') {
+        toolState.hasVerifiedAppointments = true;
       }
       
       // 2. Validation - enforce check availability before creating meeting
@@ -2268,9 +2403,9 @@ YOU MUST FOLLOW UP WITH checkAvailability → createMeeting sequence after this 
               }
             }
           }
-          
-          // Add special handling for getClientMeetings to instruct the AI about past meetings
-          if (currentResponse.tool === 'getClientMeetings') {
+        
+        // Add special handling for getClientMeetings to instruct the AI about past meetings
+        if (currentResponse.tool === 'getClientMeetings') {
           // Check if we need to add a note about past meetings to the tool result
           try {
             if (toolResult && toolResult.content && toolResult.content[0] && toolResult.content[0].text) {
@@ -2826,7 +2961,12 @@ ${currentResponse.tool === 'editMeeting' ?
 `;
         
         const toolFeedbackResult = await model.generateContent([
-          { text: enhancedFeedbackPrompt }
+          { text: enhancedFeedbackPrompt + `
+
+${reasoningInstructions}
+
+IMPORTANT FOR RESCHEDULING REQUESTS:
+${RESCHEDULING_VERIFICATION_INSTRUCTIONS}`}
         ]);
         
         const toolFeedbackResponse = await toolFeedbackResult.response;
@@ -2845,6 +2985,14 @@ ${currentResponse.tool === 'editMeeting' ?
             .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
             .trim()
         );
+        
+        // Check if reasoning was provided and log it
+        if (parsedFeedback.reasoning) {
+          console.log(`AI reasoning: ${parsedFeedback.reasoning}`);
+          toolState.hasProperReasoning = true;
+        } else {
+          console.log('Warning: AI did not provide explicit reasoning');
+        }
         
         // Update the current response for next loop
         currentResponse = parsedFeedback;
@@ -2881,11 +3029,11 @@ ${currentResponse.tool === 'editMeeting' ?
         if (parsedFeedback.message && typeof parsedFeedback.message === 'string' && parsedFeedback.message.trim()) {
           finalMessage = parsedFeedback.message.trim();
           console.log(`Captured message from AI during tool chain: "${finalMessage}"`);
-        }
-        
-        // Continue with the next tool (don't break the loop)
-        console.log(`Continuing to next tool: ${parsedFeedback.tool}`);
-        continue;
+          }
+          
+          // Continue with the next tool (don't break the loop)
+          console.log(`Continuing to next tool: ${parsedFeedback.tool}`);
+          continue;
         }
         
         // If we got a tool but it's the same as the previous one, break to prevent infinite loops

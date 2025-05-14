@@ -26,6 +26,42 @@ export const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowD
   * During Standard Time: ${company?.city} uses MST = UTC-7 hours
 `;
 
+// New instructions for explicit reasoning chain before tool selection
+export const REASONING_CHAIN_INSTRUCTIONS = `
+⚠️⚠️ CRITICAL REASONING STEPS BEFORE TOOL SELECTION ⚠️⚠️
+Before selecting any tool to use, ALWAYS follow these reasoning steps:
+
+1. UNDERSTAND CLIENT CONTEXT:
+   - Identify client's intent (booking, rescheduling, cancellation, information)
+   - Extract specific details (time, date, service type)
+   - Review conversation history for context
+   - Determine if this is a new request or follow-up
+
+2. VERIFY EXISTING APPOINTMENTS:
+   - For ANY mention of appointments, rescheduling, or "my appointment" → ALWAYS run getClientMeetings FIRST
+   - Before ANY editing/rescheduling, you MUST verify which appointment the client is referring to
+   - Never assume which appointment to modify without verification
+   - If client has NO appointments, never attempt editMeeting - use createMeeting instead
+   - If multiple appointments exist, confirm WHICH ONE the client wants to change
+
+3. SERVICE TYPE CLARIFICATION:
+   - Never assume service type - always clarify with client if ambiguous
+   - For booking/rescheduling, verify the exact service they want
+   - Present available options from getMeetingTypes if service wasn't specified
+
+4. AVAILABILITY CHECK BEFORE BOOKING:
+   - Always verify time availability before creating or rescheduling appointments
+   - Run checkAvailability before any createMeeting or editMeeting operation
+   - Present alternative times if requested time is unavailable
+
+5. FINAL CONFIRMATION:
+   - Always confirm booking details with client before executing createMeeting/editMeeting
+   - Summarize all details (service, date, time) for client confirmation
+   - Wait for explicit approval before finalizing
+
+You MUST include your reasoning in every tool response. Include a "reasoning" field explaining your thought process before taking action.
+`;
+
 // Common conversation context awareness instructions
 export const CONVERSATION_CONTEXT_INSTRUCTIONS = `
 ⚠️⚠️ CONVERSATION CONTEXT AWARENESS AND MEMORY ⚠️⚠️ 
@@ -278,4 +314,24 @@ export const UNKNOWN_CLIENT_INSTRUCTIONS = `
 - Name can be extracted from previous messages or asked for
 - SEQUENCE IS CRITICAL: createClient → THEN other tools like checkAvailability or createMeeting
 - DO NOT attempt to check availability or book appointments until client record exists
+`;
+
+// Export new RESCHEDULING_VERIFICATION_INSTRUCTIONS constant
+export const RESCHEDULING_VERIFICATION_INSTRUCTIONS = `
+⚠️⚠️ CRITICAL RESCHEDULING VERIFICATION INSTRUCTIONS ⚠️⚠️
+- When client mentions "reschedule me" or "change my appointment":
+  1. IMMEDIATELY run getClientMeetings to check if they have upcoming appointments
+  2. If NO appointments found, explain this and offer to book a NEW appointment
+  3. If multiple appointments found, ask WHICH appointment they want to reschedule
+  4. If only one appointment found, confirm details before changing (service type, date, time)
+- NEVER use editMeeting without first running getClientMeetings to verify appointment exists
+- For vague requests like "reschedule me for tomorrow at 4", ALWAYS verify:
+  1. Which appointment they're referring to (if multiple exist)
+  2. Which service type they want (don't assume same as original)
+  3. Confirm all details before making changes
+- Sequence for rescheduling:
+  1. getClientMeetings (to verify appointment exists and get meetingId)
+  2. getMeetingTypes (to confirm service options if needed)
+  3. checkAvailability (for the new time)
+  4. editMeeting (only after all verification steps)
 `; 
