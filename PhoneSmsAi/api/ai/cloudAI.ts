@@ -988,9 +988,42 @@ TOOLS:
       try {
         console.log('Sending prompt to Gemini...');
         const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
-        const result = await model.generateContent([
-          { text: quickPrompt }
-        ]);
+        
+        // Create an AbortController with a timeout
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => {
+          controller.abort();
+          console.log('Gemini API request timed out after 60 seconds');
+        }, 60000); // 60 second timeout
+        
+        let result;
+        try {
+          // Configure request options based on available API
+          const requestOptions = {
+            // Add the signal from AbortController
+            signal: controller.signal
+          };
+          
+          result = await model.generateContent([
+            { text: quickPrompt }
+          ], requestOptions);
+          
+          // Clear the timeout since the request completed
+          clearTimeout(timeoutId);
+        } catch (error: any) {
+          // Clear the timeout in case of error too
+          clearTimeout(timeoutId);
+          
+          // Check if this was an abort error
+          if (error.name === 'AbortError') {
+            console.error('API request timed out');
+            throw new Error('API request timed out after 60 seconds');
+          }
+          
+          // Re-throw other errors
+          throw error;
+        }
+        
         const response = await result.response;
 
         const responseText = response.text();
@@ -1131,7 +1164,7 @@ TOOLS:
         // Handle timeout and other errors
         if (error.name === 'AbortError') {
           console.error('API request timed out');
-          throw new Error('API request timed out after 10 seconds');
+          throw new Error('API request timed out after 60 seconds');
         }
         console.error('Error generating response:', error);
         throw error;
