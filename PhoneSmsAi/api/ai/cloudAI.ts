@@ -620,14 +620,32 @@ THIS SYSTEM REQUIRES YOU TO USE TOOLS IN THIS EXACT ORDER:
 4. FOR ANY CLIENT CONFUSION OR QUESTIONS → EXECUTE getClientMeetings FIRST before responding
 5. ONLY AFTER TOOLS ARE EXECUTED → RESPOND to client with confirmation
 
-⚠️⚠️ CRITICAL OPERATING RULES ⚠️⚠️
-1. NEVER respond with "give me a sec" or any similar stalling message
-2. NEVER acknowledge confusion without first checking database information
-3. ALWAYS EXECUTE A TOOL before responding to ANY client question unless it is an info inquiry
-4. YOU ARE NOT ALLOWED to respond without checking data first, and can suggest multiple times if needed
-5. DO NOT use tools for casual conversation or general inquiries that don't require database information
-6. PROHIBITED RESPONSES: "let me check", "one moment", "give me a sec", "I'll look into that" or any other stalling responses
-7. If confused about what client means REGARDING APPOINTMENTS, check getClientMeetings FIRST
+⚠️⚠️ CRITICAL OPERATING RULES - HIGHEST PRIORITY ⚠️⚠️
+1. NEVER respond with "give me a sec" or ANY stalling message
+2. NEVER ask "is it ok if I check" - just check silently
+3. NEVER send "Let me check if that time is available" - check SILENTLY
+4. NEVER send intermediate messages between tools - run the complete chain first
+5. When client asks to book, RUN checkAvailability THEN createMeeting WITHOUT ANY MESSAGES BETWEEN
+6. ONLY send ONE message with the final result or confirmation
+7. ABSOLUTELY PROHIBITED: "One moment", "Let me check", "Wait while I verify", "Give me a second"
+8. ABSOLUTELY PROHIBITED: "Is it ok with you to please wait" or asking permission
+9. CORRECT SEQUENCE: Client asks -> You run tools SILENTLY -> You send ONE final result message
+10. BAD FLOW: "Let me check that time... [client replies]... It's available... [client replies]... Booking now..."
+11. GOOD FLOW: Client asks -> [SILENT processing] -> "You're booked for 4pm today!"
+
+⚠️⚠️ CONVERSATION HISTORY ANALYSIS - MANDATORY FOR EVERY MESSAGE ⚠️⚠️
+1. ALWAYS analyze the last 10+ messages to understand context before responding
+2. When client asks "Did you book it?" - they ALWAYS mean the most recently discussed time
+3. ALWAYS check what times were discussed in previous messages (4pm, 5pm, etc.)
+4. When answering "Did you book it?" questions, NEVER assume they mean appointments in the database
+5. MANDATORY: Read recent messages to see what time/service was just discussed
+6. Messages like "did you book it?" are asking about the most recently mentioned time (usually last 5 messages)
+7. If client was just discussing 5pm and then asks about booking, they mean 5pm - not any other time!
+8. ABSOLUTE HIGHEST PRIORITY: RECENTLY MENTIONED TIMES OVERRULE DATABASE RECORDS
+9. If client says "I SAID 5PM" - they are correcting you - IMMEDIATELY acknowledge and use 5PM
+10. If database says 11PM but conversation history mentions 5PM - 5PM is correct
+11. NEVER contradict a client about times they specifically mentioned
+12. WHEN IN DOUBT, CONVERSATION HISTORY TRUMPS DATABASE RECORDS
 
 
 Current Date/Time Context:
@@ -2006,26 +2024,53 @@ OR
   }
 
   private filterTechnicalTerms(response: string, isError: boolean = false): string {
-    // If there's no error, don't filter anything and let the AI's message through
-    if (!isError) {
-      return response;
-    }
-    
-    const technicalTerms = [
-      'error', 'failed', 'issue', 'couldn\'t', 'cannot', 'unable', 
-      'technical', 'system', 'database', 'server', 'bug', 'problem',
-      'glitch', 'malfunction', 'fault', 'defect', 'broken', 'failure'
+    // Define stalling patterns first, as these should be blocked regardless of error state
+    const stallingPatterns = [
+      /let me check/i,
+      /checking/i,
+      /one moment/i,
+      /give me a (sec|second|minute|moment)/i,
+      /let me see/i,
+      /please wait/i,
+      /checking (availability|if|that|your|our|the)/i,
+      /looking (that up|up|into)/i,
+      /verify(ing)? that/i,
+      /validating/i,
+      /processing/i,
+      /searching/i,
+      /I'll (check|look)/i,
+      /Is it ok (if|for)/i,
+      /allow me to/i
     ];
     
-    // Check if response has technical language
-    const hasTechnicalTerms = technicalTerms.some(term => 
-      response.toLowerCase().includes(term.toLowerCase())
-    );
+    // Check if this is a stalling message that doesn't provide actionable information
+    const isStalling = stallingPatterns.some(pattern => pattern.test(response));
     
-    if (hasTechnicalTerms) {
-      console.log('Detected technical terms in response, providing safer alternative');
-      // Replace with safer messaging that doesn't mention technical issues
-      return "Got it! I'll follow up with you shortly.";
+    // If it's a stalling message, block it completely
+    if (isStalling) {
+      console.log(`BLOCKED STALLING MESSAGE: "${response}"`);
+      // Return null to indicate this message should be suppressed completely
+      return "";
+    }
+    
+    // Filter technical terms only if there's an error
+    if (isError) {
+      const technicalTerms = [
+        'error', 'failed', 'issue', 'couldn\'t', 'cannot', 'unable', 
+        'technical', 'system', 'database', 'server', 'bug', 'problem',
+        'glitch', 'malfunction', 'fault', 'defect', 'broken', 'failure'
+      ];
+      
+      // Check if response has technical language
+      const hasTechnicalTerms = technicalTerms.some(term => 
+        response.toLowerCase().includes(term.toLowerCase())
+      );
+      
+      if (hasTechnicalTerms) {
+        console.log('Detected technical terms in response, providing safer alternative');
+        // Replace with safer messaging that doesn't mention technical issues
+        return "Got it! I'll follow up with you shortly.";
+      }
     }
     
     return response;
@@ -3275,8 +3320,58 @@ ${RESCHEDULING_VERIFICATION_INSTRUCTIONS}`}
           };
         }
         
-        // NEW: If the AI wants to send a message AND continue to the next tool
-        if (parsedFeedback.message && parsedFeedback.tool && parsedFeedback.parameters) {
+              // If the AI wants to send a message AND continue to the next tool
+      if (parsedFeedback.message && parsedFeedback.tool && parsedFeedback.parameters) {
+        // Define which tools should NEVER send intermediate messages
+        const silentTools = [
+          'checkAvailability',
+          'createMeeting',
+          'getClientMeetings',
+          'getMeetingTypes',
+          'checkDailyAvailability'
+        ];
+        
+        // Block ALL intermediate messages for ALL booking-related operations
+        const isToolSilent = silentTools.includes(parsedFeedback.tool);
+        
+        // Check if the message appears to be a stalling message
+        const stallingPatterns = [
+          /let me check/i,
+          /checking/i,
+          /one moment/i,
+          /give me a (sec|second|minute|moment)/i,
+          /let me see/i,
+          /please wait/i,
+          /I'll (check|look|see)/i,
+          /Is it ok/i,
+          /allow me to/i
+        ];
+        
+        const isStalling = stallingPatterns.some(pattern => 
+          pattern.test(parsedFeedback.message)
+        );
+        
+        // ALWAYS block stalling messages, regardless of tool
+        if (isStalling) {
+          console.log(`BLOCKING STALLING MESSAGE: "${parsedFeedback.message}"`);
+          finalMessage = null;
+        }
+        // For silent tools, never send intermediate messages
+        else if (isToolSilent) {
+          console.log(`SUPPRESSING ALL intermediate messages for flow: "${parsedFeedback.message}"`);
+          console.log(`Silently executing ${parsedFeedback.tool} without notifying client - will only send final result`);
+          
+          // Save the message for potential use after complete flow finishes
+          if (parsedFeedback.tool === 'createMeeting') {
+            // Only save the final createMeeting message, which is the actual booking confirmation
+            finalMessage = parsedFeedback.message.trim();
+            console.log(`Saved final booking message for later: "${finalMessage}"`);
+          } else {
+            // For all other operations, don't save intermediate messages
+            finalMessage = null;
+          }
+        } else {
+          // For non-silent tools and non-stalling messages, potentially proceed normally
           console.log(`Sending interim message to client while continuing tool chain: ${parsedFeedback.message}`);
           
           // Create a response object for the interim message
@@ -3290,12 +3385,13 @@ ${RESCHEDULING_VERIFICATION_INSTRUCTIONS}`}
           // Notify caller about the interim message (will be sent to client)
           if (context.sendInterimMessage && typeof context.sendInterimMessage === 'function') {
             await context.sendInterimMessage(interimResponse);
-          }
-          
-                  // If the AI provided a message along with the tool call, capture it for later
-        if (parsedFeedback.message && typeof parsedFeedback.message === 'string' && parsedFeedback.message.trim()) {
-          finalMessage = parsedFeedback.message.trim();
-          console.log(`Captured message from AI during tool chain: "${finalMessage}"`);
+            }
+            
+            // If the AI provided a message along with the tool call, capture it for later
+            if (parsedFeedback.message && typeof parsedFeedback.message === 'string' && parsedFeedback.message.trim()) {
+              finalMessage = parsedFeedback.message.trim();
+              console.log(`Captured message from AI during tool chain: "${finalMessage}"`);
+            }
           }
           
           // Continue with the next tool (don't break the loop)

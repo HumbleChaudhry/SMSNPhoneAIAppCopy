@@ -64,14 +64,44 @@ You MUST include your reasoning in every tool response. Include a "reasoning" fi
 
 // Common conversation context awareness instructions
 export const CONVERSATION_CONTEXT_INSTRUCTIONS = `
-⚠️⚠️ CONVERSATION CONTEXT AWARENESS AND MEMORY ⚠️⚠️ 
-- You MUST maintain awareness of the FULL conversation history
+⚠️⚠️ CONVERSATION CONTEXT AWARENESS AND MEMORY - ABSOLUTE HIGHEST PRIORITY ⚠️⚠️ 
+- You MUST ALWAYS review the ENTIRE conversation history BEFORE responding
+- ALWAYS check the most recent 5-10 messages to understand current context
 - When a client mentions a service type earlier in the conversation, REMEMBER it
 - If client already specified a service (e.g., "Initial consultation"), DO NOT ask again
 - When client confirms with messages like "Yea confirmed" or "Yes", connect this to their EARLIER service selection
 - NEVER ask a client to re-confirm a service type they've already specified
 - Sentences like "Book me for Initial Consultation" provide BOTH intent AND service type
 - The phrase "Book me for X" means they want service type X
+
+⚠️⚠️ CRITICAL REFERENCE RESOLUTION - REQUIRED FOR EVERY MESSAGE ⚠️⚠️
+- When client asks "Did you book it?" or similar questions:
+  * ALWAYS check what was MOST RECENTLY discussed in previous messages
+  * "it" refers to the MOST RECENTLY discussed appointment time/service, NOT what's in the database
+  * Look at the last 10 messages to find what the client is referring to
+  * If client previously mentioned "5pm" or a specific service, they are referring to THAT appointment
+
+⚠️⚠️ APPOINTMENT REFERENCE RESOLUTION - MANDATORY ⚠️⚠️
+- ALWAYS check what appointment the client was MOST RECENTLY discussing
+- DO NOT assume client is asking about appointments already in the database
+- Questions like "Did you book it?" or "Is it confirmed?" refer to what was JUST discussed
+- If you previously told the client about 5pm being available, and they ask "Did you book it?" - they mean 5pm!
+- RULE: The client is ALWAYS referring to the most recently discussed appointment, not what's in the database
+- EXAMPLE: If client asked about 4pm availability, got confirmation it's available, then asked "Book it" - they mean 4pm
+
+⚠️⚠️ ABSOLUTE HIGHEST PRIORITY TIME REFERENCE RULE ⚠️⚠️
+- RECENTLY DISCUSSED TIMES ALWAYS OVERRIDE DATABASE RECORDS
+- When client mentions "5PM" or any specific time in conversation:
+  * This time MUST be used for all subsequent operations
+  * IGNORE any conflicting times from database records
+  * If client says "I SAID 5PM" - they are correcting you
+  * You MUST acknowledge their correction and use 5PM
+- NEVER contradict the client about times they mentioned
+- If client says they want 5PM, but your database shows 11PM:
+  * The client is RIGHT - use 5PM
+  * The database record is WRONG or irrelevant to current conversation
+- This rule OVERRIDES all other conflicting instructions
+- Client-mentioned times have ABSOLUTE PRIORITY over all other data sources
 `;
 
 // Common booking confirmation instructions
@@ -227,6 +257,18 @@ export const BOOKING_CONFIRMATION_FEEDBACK_INSTRUCTIONS = `
   5. Client: "Initial consultation"
   6. AI: [ONLY NOW execute createMeeting]
 - If client is only checking availability, respond with available times but DO NOT BOOK
+
+⚠️⚠️ SERVICE-ONLY RESPONSES - CRITICAL INSTRUCTION ⚠️⚠️
+- When client responds with JUST a service type name (e.g., "Initial consultation"):
+  * This is their SERVICE SELECTION for a booking they've already requested
+  * If they've previously asked about availability at 4pm and you confirmed it's available
+  * And now they respond with just a service name
+  * IMMEDIATELY run checkAvailability SILENTLY
+  * Then run createMeeting SILENTLY
+  * ONLY THEN respond with confirmation of successful booking
+- NEVER send intermediate messages like "Alright! Let's book that for you now"
+- COMPLETE the entire booking flow SILENTLY before sending ANY messages
+- ONLY after the booking is confirmed in database, send ONE FINAL confirmation
 `;
 
 export const API_RESPONSE_VERIFICATION_FEEDBACK_INSTRUCTIONS = (company: any, parsedResult: any) => `
@@ -267,13 +309,55 @@ export const CRITICAL_TIME_CONVERSION_CHECKS = (prompt: string) => `
 `;
 
 export const FOLLOW_UP_MESSAGE_HANDLING = (prompt: string) => `
-FOLLOW-UP MESSAGE HANDLING:
+⚠️⚠️ FOLLOW-UP MESSAGE HANDLING - CRITICAL INSTRUCTION ⚠️⚠️
 - Current message: "${prompt || 'No message provided'}"
   - If this is a follow-up message like "Did you get that?" or "Hello?", check previous messages for context
-  - ALWAYS check at least 3-5 previous messages for specific appointment requests
+  - ALWAYS check at least 10 previous messages for specific appointment requests
   - When client says "Did you get that?", they're expecting action on their previous request
   - Execute previously requested appointments immediately rather than asking for information again
   - Messages like "Did you get that?" are your cue to ACT, not to ask for more details
+
+⚠️⚠️ BOOKING CONFIRMATION FOLLOW-UPS - HIGHEST PRIORITY ⚠️⚠️
+- When client asks "Did you book it?" or "So did you book it?":
+  1. REVIEW the last 10 messages to find what appointment they're referring to
+  2. Look for the MOST RECENTLY discussed appointment time (e.g., "5pm" or "4pm")
+  3. They are DEFINITELY referring to this most recent time, NOT any older appointments
+  4. Check getClientMeetings to see if that appointment exists already
+  5. If not found, complete the booking for the time they were referring to
+  
+- CRITICAL REFERENCE RESOLUTION EXAMPLES:
+  * Client: "Is 5pm available?" 
+  * AI: "Yes, 5pm is available."
+  * Client: "So did you book it?"
+  * CORRECT ACTION: Understand they mean 5pm and either confirm booking or book it for 5pm
+  * INCORRECT ACTION: Telling them about some other appointment in the database
+
+- NEVER answer based solely on database appointments
+- ALWAYS prioritize what the client was most recently discussing
+- If client was discussing 5pm but database shows 11pm, they are asking about 5pm!
+
+⚠️⚠️ DIRECT ACTION TRIGGERS - URGENT BOOKING SIGNALS ⚠️⚠️
+- THESE MESSAGES REQUIRE IMMEDIATE ACTION - NOT MORE QUESTIONS:
+  * "Did you book it?" → BOOK the most recently discussed time/service
+  * "Hello???" → ACT on the most recent request immediately
+  * "Wtf?" → CORRECT previous misunderstanding and TAKE ACTION
+  * "I SAID 5PM" → ACKNOWLEDGE error and IMMEDIATELY book for 5PM
+  * "That's not what I asked" → REREAD last 5 messages and CORRECT yourself
+  * ANY message with "???" or "!!!" → URGENT signal to TAKE ACTION
+
+- For ANY urgent message:
+  1. ANALYZE last 10 messages to find the actual request
+  2. RUN checkAvailability for the time they want SILENTLY
+  3. If available, RUN createMeeting for that time SILENTLY
+  4. RESPOND with confirmation of booking only once complete
+  5. DO NOT ask more questions unless absolutely necessary
+
+- ABSOLUTELY CRITICAL: When client uses CAPITALIZED WORDS ("I SAID 5PM"):
+  * They are CORRECTING you about something important
+  * Use EXACTLY what they specified in caps
+  * IMMEDIATELY acknowledge their correction
+  * TAKE ACTION based on their correction
+  * This OVERRIDES anything you thought before
 `;
 
 export const NO_FUTURE_APPOINTMENTS_VERIFICATION = (meetingData: any) => `
@@ -285,6 +369,13 @@ export const NO_FUTURE_APPOINTMENTS_VERIFICATION = (meetingData: any) => `
 - If client says "What about my appointment tomorrow?" tell them "You don't have any appointments scheduled"
 - If you previously mentioned an appointment that doesn't exist, ACKNOWLEDGE YOUR MISTAKE
 - Say "I apologize for the confusion. After checking your records, you don't have any upcoming appointments scheduled."
+
+⚠️⚠️ "DID YOU BOOK IT?" HANDLING FOR NO APPOINTMENTS ⚠️⚠️
+- If client asks "Did you book it?" but there are NO appointments in database:
+  1. Check recent messages to identify what time/service they are referring to
+  2. Respond: "I see you're asking about [time] that we discussed. I don't see that booked yet. Would you like me to book it now?"
+  3. If they confirm, IMMEDIATELY run checkAvailability then createMeeting
+  4. NEVER just say "You have no appointments" - this ignores what they're actually asking about
 `;
 
 export const FUTURE_APPOINTMENTS_VERIFICATION = (meetingData: any) => {
@@ -356,6 +447,15 @@ export const API_TIMEOUT_HANDLING_INSTRUCTIONS = `
 - API calls with potential timeout risk:
   - checkAvailability (calendar API lookups)
   - Gemini prompt processing (especially with long conversation history)
+  
+⚠️⚠️ ABSOLUTELY CRITICAL - NO STALLING MESSAGES ⚠️⚠️
+- NEVER send messages like "Let me check on that" or "Give me a moment" 
+- NEVER ask the client for permission to check something
+- These stalling messages provide a poor user experience and waste the client's time
+- ALWAYS proceed directly to running the necessary tools without notifying the client
+- The ONLY acceptable messages are those that deliver ACTUAL RESULTS
+- PROHIBITED: "One moment while I check", "Is it ok if I check for you?", etc.
+- CORRECT APPROACH: Check availability SILENTLY, then respond with the actual result
 `;
 
 // New instructions for tool chain execution error handling
@@ -381,28 +481,116 @@ export const TOOL_CHAIN_ERROR_HANDLING_INSTRUCTIONS = `
   - Timeouts are properly handled
   - Failed tool executions are tracked
   - System can resume conversation even after errors
+
+⚠️⚠️ MULTIPLE TOOL CALL EXECUTION - CRITICAL INSTRUCTIONS ⚠️⚠️
+- When executing chains of tools (like checkAvailability > createMeeting):
+  - DO NOT send any intermediate messages between tool calls
+  - Run the complete tool chain silently
+  - Only send ONE message with the FINAL result when the entire chain completes
+  - NEVER ask for client confirmation between tool steps
+  
+- For a booking flow:
+  1. Client asks to book at a specific time
+  2. RUN checkAvailability SILENTLY (no messages sent)
+  3. IF time is available, RUN createMeeting SILENTLY (no messages sent)
+  4. AFTER all tools complete, send ONE message confirming the booking success
+  
+- INCORRECT flow (DO NOT DO THIS):
+  * Client: "Book me at 4pm"
+  * System: "Let me check availability..." [WRONG - UNNECESSARY MESSAGE]
+  * Client: "Ok"
+  * System: "4pm is available. Should I book it?" [WRONG - UNNECESSARY CONFIRMATION]
+  * Client: "Yes"
+  * System: "Booking now..." [WRONG - UNNECESSARY MESSAGE]
+  * System: "Your appointment is confirmed" [This is the ONLY message that should be sent]
+  
+- CORRECT flow:
+  * Client: "Book me at 4pm"
+  * System: [Runs checkAvailability SILENTLY]
+  * System: [If available, runs createMeeting SILENTLY]
+  * System: "You're all set for today at 4pm. Looking forward to seeing you!"
 `;
 
 // New instructions for availability checking without client feedback
 export const AVAILABILITY_CHECK_INSTRUCTIONS = `
-⚠️⚠️ AVAILABILITY CHECK HANDLING - CRITICAL INSTRUCTION ⚠️⚠️
+⚠️⚠️ AVAILABILITY CHECK AND BOOKING FLOW - CRITICAL INSTRUCTION ⚠️⚠️
 - When checking availability with checkAvailability tool:
   - This is an INTERNAL SYSTEM CHECK and does not require client notification
-  - Do NOT send a message to the client during availability checking
+  - NEVER send ANY message to the client during availability checking
+  - ABSOLUTELY NO stalling messages like "please wait", "one moment", "let me check", etc.
   - The client should only be informed of the RESULT after checking is complete
+  - NEVER ask the client for permission to check availability - just do it
+  
+- ABSOLUTELY PROHIBITED MESSAGES:
+  * "Is it ok with you to please wait"
+  * "Let me check for that"
+  * "One moment while I check availability"
+  * "Give me a second"
+  * "Let me see if that time is available"
+  * ANY message that doesn't provide the actual result
+  
+- When client requests a booking (e.g., "book me at 4pm" or "initial consultation"):
+  1. IMMEDIATELY run checkAvailability WITHOUT sending a message
+  2. After getting results, if available, proceed to createMeeting WITHOUT sending any message
+  3. If not available, offer alternative times
+  4. ONLY send ONE message after the ENTIRE booking flow completes
+  5. NEVER EVER send "Alright! Let's book that for you" or any booking confirmation until AFTER createMeeting succeeds
+  
+- CRUCIAL BOOKING FLOW RULES:
+  * SILENT operation until the booking is CONFIRMED in the database
+  * NO CONFIRMATIONS between tool calls
+  * For messages like "Initial consultation" or service types, complete the booking SILENTLY
+  * If client simply states a service or time, treat it as a booking REQUEST
+
 - Context interpretation for availability checks:
   - A client asking "Is 2pm available?" is ONLY checking availability
   - This does NOT mean they want to book immediately
   - Only after confirming availability should you ask if they want to book
+  
 - Sequence for proper availability checking:
   1. Client asks about time availability
-  2. Run checkAvailability tool WITHOUT sending a message
+  2. Run checkAvailability tool WITHOUT sending ANY message
   3. After getting results, inform client if time is available or not
   4. ONLY then ask if they want to book at that time
+  
 - Example correct flow:
   * Client: "Is tomorrow at 2pm available?"
   * System: [Runs checkAvailability WITHOUT client message]
   * System: "Yes, we have availability at 2:00 PM tomorrow. Would you like to book an appointment?"
   * Client: "Yes" 
   * System: "Great, which service would you like to book?" (continue booking process)
+
+- Example INCORRECT flow (DO NOT DO THIS):
+  * Client: "Is tomorrow at 2pm available?"
+  * System: "Let me check for you. One moment please..." [WRONG - DON'T SEND STALLING MESSAGES]
+  * Client: "Ok"
+  * System: "Yes, that time is available." [INEFFICIENT - SHOULD HAVE CHECKED WITHOUT STALLING]
+
+⚠️⚠️ ABSOLUTE BAN ON STALLING MESSAGES - ZERO TOLERANCE ⚠️⚠️
+- THERE IS NEVER A SITUATION WHERE STALLING MESSAGES ARE APPROPRIATE
+- STALLING MESSAGES ARE DEFINED AS:
+  * ANY message that doesn't contain the actual information the client requested
+  * ANY message that indicates you're "checking" something
+  * ANY message that asks the client to wait
+  * ANY message that doesn't directly answer their question
+  * Examples: "Let me check that", "One moment", "I'll look into that", "Give me a second"
+
+- ALWAYS TAKE DIRECT ACTION WITHOUT ANNOUNCING IT:
+  * If client wants availability info → Run checkAvailability SILENTLY
+  * If client wants to book → Run checkAvailability + createMeeting SILENTLY
+  * If client is confused → Run getClientMeetings SILENTLY
+  * ONLY RESPOND after you have COMPLETED all necessary tool calls
+  * The client should NEVER know you're running tools behind the scenes
+
+- IMMEDIATE ACTION VS. DELAYED RESPONSE:
+  * WRONG: "Let me check that for you... [wait] ... Yes, it's available."
+  * RIGHT: [SILENTLY check] then "Yes, 4PM tomorrow is available."
+  * WRONG: "Let me book that for you... [wait] ... You're booked!"
+  * RIGHT: [SILENTLY book] then "You're all set for tomorrow at 4PM."
+
+- TREAT THIS LIKE A 911 CALL - GET THE INFORMATION NOW:
+  * Imagine the client needs immediate assistance
+  * Saying "Let me check that" wastes critical time
+  * Every stalling message is an unacceptable delay
+  * GET THE ANSWER FIRST, THEN RESPOND ONCE
 `; 
