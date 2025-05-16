@@ -4,6 +4,7 @@ import twilio from 'twilio';
 import mcpServer, { toolHandlers } from '../mcp/server';
 import { z } from 'zod';
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { CREATE_MEETING_AVAILABILITY_CHECK_REQUIREMENT, CONVERSATION_CONTEXT_MEMORY_REQUIREMENT } from './instructions';
 
 // Define interfaces inline to reduce serverless function count
 // CompanyKnowledge interface
@@ -380,6 +381,10 @@ export class CloudAIService {
         prompt.toLowerCase().includes('reminder sms') ||
         (context.companyKnowledge?.tone === 'reminder');
       
+      // Set the current system time for reference in prompts and validations
+      const currentSystemTime = new Date();
+      console.log(`Current system time for validation: ${currentSystemTime.toISOString()}`);
+      
       // Get available meeting types for context - ONLY if this is not a generator/reminder context
       let meetingTypes = [];
       if (!isGeneratorOrReminder) {
@@ -542,13 +547,18 @@ export class CloudAIService {
 ${this.buildSystemPrompt(context.companyKnowledge)}
 You are a helpful text messaging assistant for a business (${company?.name || 'the company'}) employee managing appointments and inquiries.   
 
+${CREATE_MEETING_AVAILABILITY_CHECK_REQUIREMENT}
+${CONVERSATION_CONTEXT_MEMORY_REQUIREMENT}
+
 ⚠️⚠️ ABSOLUTE HIGHEST PRIORITY INSTRUCTION ⚠️⚠️
 - FOR CASUAL CONVERSATION: If client sends messages like "hey", "what's up", "hello", "what's good", or similar casual greetings → RESPOND DIRECTLY without any tools
 - FOR APPOINTMENT-RELATED CONFUSION: If client says "what are you talking about" OR "you repeated yourself" OR "what do you mean" about appointments → THEN run getClientMeetings
 - FOR GENERAL QUESTIONS: If client asks about the business, services, or has general inquiries → RESPOND DIRECTLY without tools
 - DO NOT run ANY tools for casual conversation that doesn't involve appointment booking, scheduling, or management
 - AVOID over-use of tools - only use when client specifically requests appointment-related actions
-ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN ${company?.city}, ${company?.country} SO FIGURE IT OUT AND ALSO DETERMINE THE DAYLIGHT SAVINGS TIME GIVEN THE CURRENT DATE: ${new Date().toISOString()}!!!
+ALWAYS TRANSLATE THE UTC TIME WE STORE IN MEETINGS TO THE LOCAL TIMEZONE OF THE BUSINESS, WE ARE IN ${company?.city}, ${company?.country} SO FIGURE IT OUT AND ALSO DETERMINE THE DAYLIGHT SAVINGS TIME GIVEN THE CURRENT DATE: ${currentSystemTime.toISOString()}!!! 
+DO NOT BOOK APPOINTMENTS IN THE PAST - CURRENT TIME IN UTC IS: ${currentSystemTime.toISOString()}
+ANY MEETING TIMES BEFORE ${currentSystemTime.toISOString()} ARE IN THE PAST AND CANNOT BE BOOKED!!!
 THE CLIENT WILL ALWAYS BE TALKING IN THE LOCAL TIMEZONE BASED ON COMPANY LOCATION UNLESS OTHERWISE SPECIFIED
 
 ⚠️⚠️ SERVICE TYPE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
@@ -1026,9 +1036,39 @@ TOOLS:
             signal: controller.signal
           };
           
-          result = await model.generateContent([
+          // Add retry logic for Gemini API calls
+          let retryCount = 0;
+          const maxRetries = 3;
+          
+          // Initialize result as null/undefined
+          result = undefined;
+          
+          while (retryCount <= maxRetries) {
+            try {
+              console.log(`Attempting Gemini API call (attempt ${retryCount + 1}/${maxRetries + 1})`);
+              result = await model.generateContent([
           { text: quickPrompt }
-          ], requestOptions);
+              ], requestOptions);
+              
+              // If successful, break out of retry loop
+              break;
+            } catch (apiError: any) {
+              retryCount++;
+              
+              // If we've exceeded max retries, rethrow the error
+              if (retryCount > maxRetries) {
+                console.error(`Failed after ${maxRetries + 1} attempts:`, apiError);
+                throw apiError;
+              }
+              
+              // Otherwise, log the error and wait before retrying
+              console.log(`API call failed (attempt ${retryCount}/${maxRetries + 1}): ${apiError.message}. Retrying...`);
+              
+              // Wait increasing amount of time between retries (exponential backoff)
+              const delay = Math.min(1000 * Math.pow(2, retryCount - 1), 10000);
+              await new Promise(resolve => setTimeout(resolve, delay));
+            }
+          }
           
           // Clear the timeout since the request completed
           clearTimeout(timeoutId);
@@ -1044,6 +1084,12 @@ TOOLS:
           
           // Re-throw other errors
           throw error;
+        }
+        
+        // Safety check - if result is still undefined after all retries, throw an error
+        if (!result) {
+          console.error('Failed to get response from Gemini API after multiple attempts');
+          throw new Error('Failed to get response from AI service');
         }
         
         const response = await result.response;
@@ -2003,6 +2049,13 @@ OR
       delete (parsedResponse as any).tool_parameters;
     }
     
+    // When we encounter a request to check availability from AI,
+    // modify the parameters to include the fast path flag
+    if (parsedResponse.tool === 'checkAvailability' && parsedResponse.parameters) {
+      parsedResponse.parameters.fastPath = true;
+      console.log('Added fast path flag to checkAvailability parameters');
+    }
+    
     // Add validation to prevent mentioning client creation in responses
     if (parsedResponse.message) {
       const clientCreationPhrases = [
@@ -2055,21 +2108,21 @@ OR
     
     // Filter technical terms only if there's an error
     if (isError) {
-      const technicalTerms = [
-        'error', 'failed', 'issue', 'couldn\'t', 'cannot', 'unable', 
-        'technical', 'system', 'database', 'server', 'bug', 'problem',
-        'glitch', 'malfunction', 'fault', 'defect', 'broken', 'failure'
-      ];
-      
-      // Check if response has technical language
-      const hasTechnicalTerms = technicalTerms.some(term => 
-        response.toLowerCase().includes(term.toLowerCase())
-      );
-      
-      if (hasTechnicalTerms) {
-        console.log('Detected technical terms in response, providing safer alternative');
-        // Replace with safer messaging that doesn't mention technical issues
-        return "Got it! I'll follow up with you shortly.";
+    const technicalTerms = [
+      'error', 'failed', 'issue', 'couldn\'t', 'cannot', 'unable', 
+      'technical', 'system', 'database', 'server', 'bug', 'problem',
+      'glitch', 'malfunction', 'fault', 'defect', 'broken', 'failure'
+    ];
+    
+    // Check if response has technical language
+    const hasTechnicalTerms = technicalTerms.some(term => 
+      response.toLowerCase().includes(term.toLowerCase())
+    );
+    
+    if (hasTechnicalTerms) {
+      console.log('Detected technical terms in response, providing safer alternative');
+      // Replace with safer messaging that doesn't mention technical issues
+      return "Got it! I'll follow up with you shortly.";
       }
     }
     
@@ -2084,6 +2137,13 @@ OR
     messageHistory: MessageHistoryItem[],
     context: MessageContext
   ): Promise<AIResponse> {
+    // Default response in case we hit an error or timeout
+    const defaultResponse: AIResponse = {
+      response: "I'm working on your request. Please wait a moment while I check your information.",
+      intent: 'scheduling',
+      messageType: 'normal',
+      newTone: company?.tone || 'casual'
+    };
     console.log('Starting tool chain loop process...');
     
     let currentResponse = initialResponse;
@@ -2108,6 +2168,8 @@ OR
       hasProperReasoning: boolean;
       // Track if we've verified appointments for rescheduling
       hasVerifiedAppointments: boolean;
+      // Store pending createMeeting parameters when redirecting to checkAvailability
+      pendingCreateMeetingParams?: any;
     } = {
       hasCheckedAvailability: false,
       hasCheckedMeetingTypes: false,
@@ -2334,35 +2396,35 @@ You should proceed with booking the appointment or responding directly to the cl
       // enforce verification of existing appointments first
       if (loopCount === 1 && currentResponse.tool === 'editMeeting') {
         console.warn('Attempt to use editMeeting without verifying appointments first');
-        const errResult = {
-          content: [{
-            type: "text" as const,
-            text: JSON.stringify({
-              success: false,
+          const errResult = {
+            content: [{
+              type: "text" as const,
+              text: JSON.stringify({
+                success: false,
               message: "CRITICAL ERROR: Must verify appointments with getClientMeetings before using editMeeting.",
               properSequence: "getClientMeetings → getMeetingTypes → checkAvailability → editMeeting"
-            })
-          }],
-          isError: true
-        };
-        lastToolResult = errResult;
-        isLastToolError = true;
-        
+              })
+            }],
+            isError: true
+          };
+          lastToolResult = errResult;
+          isLastToolError = true;
+          
         // Create feedback prompt emphasizing the need for verification
-        const toolFeedbackPrompt = this.createToolFeedbackPrompt(
-          errResult,
-          currentResponse.tool,
-          currentResponse.parameters,
-          true,
-          prompt,
-          messageHistory,
-          company
-        );
-        
-        try {
-          // Generate corrected action
-          const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
-          const correctionResult = await model.generateContent([
+          const toolFeedbackPrompt = this.createToolFeedbackPrompt(
+            errResult,
+            currentResponse.tool,
+            currentResponse.parameters,
+            true,
+            prompt,
+            messageHistory,
+            company
+          );
+          
+          try {
+            // Generate corrected action
+            const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
+            const correctionResult = await model.generateContent([
             { text: toolFeedbackPrompt + `
 CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment exists:
 1. ALWAYS start with getClientMeetings to check what appointments the client has
@@ -2370,29 +2432,29 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
 3. Run getClientMeetings to see if any appointments exist before attempting to edit
 4. Never assume an appointment exists - always verify
 5. If no appointments exist, inform the client and suggest creating a new one instead` }
-          ]);
-          
-          const correctionResponse = await correctionResult.response;
-          const correctionText = correctionResponse.text();
-          
-          if (correctionText) {
-            try {
-              const parsedCorrection = JSON.parse(
-                correctionText
-                  .replace(/```json\s*|\s*```/g, '')
-                  .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
-                  .trim()
-              );
-              
+            ]);
+            
+            const correctionResponse = await correctionResult.response;
+            const correctionText = correctionResponse.text();
+            
+            if (correctionText) {
+              try {
+                const parsedCorrection = JSON.parse(
+                  correctionText
+                    .replace(/```json\s*|\s*```/g, '')
+                    .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
+                    .trim()
+                );
+                
               if (parsedCorrection.tool === 'getClientMeetings') {
                 // AI correctly chose to check client meetings first
-                currentResponse = parsedCorrection;
-                continue;
-              } else {
+                  currentResponse = parsedCorrection;
+                  continue;
+                } else {
                 // Force getClientMeetings if AI chose wrong
-                currentResponse = {
+                  currentResponse = {
                   tool: 'getClientMeetings',
-                  parameters: {
+                    parameters: {
                     companyId: context.companyId,
                     clientId: context.clientId
                   },
@@ -2436,16 +2498,69 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
       
       // 2. Validation - enforce check availability before creating meeting
       if (currentResponse.tool === 'createMeeting') {
-        // Check if we've verified availability already
+                  // Check if we've verified availability already
         if (!toolState.hasCheckedAvailability) {
-          console.warn('Attempt to create meeting without checking availability first');
+          console.warn('Attempt to create meeting without checking availability first - doing availability check inline');
+          
+          // Store the original createMeeting parameters for later use after checking availability
+          toolState.pendingCreateMeetingParams = currentResponse.parameters;
+          
+          try {
+            // Do an inline availability check to avoid extra round trips
+            if (toolHandlers && typeof toolHandlers === 'object' && 'checkAvailability' in toolHandlers) {
+              const checkAvailabilityHandler = (toolHandlers as any).checkAvailability;
+              if (typeof checkAvailabilityHandler === 'function') {
+                // Execute checkAvailability without going through the full loop
+                console.log('Doing fast checkAvailability directly');
+                
+                // Call checkAvailability directly with same parameters
+                const availabilityParams = {
+                      companyId: currentResponse.parameters.companyId,
+                      meetingTime: currentResponse.parameters.meetingTime,
+                      duration: currentResponse.parameters.duration || 60
+                };
+                
+                // Setting a short timeout to avoid Vercel function timeout
+                const availabilityPromise = checkAvailabilityHandler(availabilityParams, {});
+                const timeoutPromise = new Promise((_, reject) => {
+                  setTimeout(() => {
+                    reject(new Error('Quick availability check timed out'));
+                  }, 3000); // 3 second timeout for fast check
+                });
+                
+                // Race to complete before timeout
+                const availabilityResult = await Promise.race([availabilityPromise, timeoutPromise]);
+                
+                if (availabilityResult?.content?.[0]?.text) {
+                  const parsedResult = JSON.parse(availabilityResult.content[0].text);
+                  if (parsedResult.available === true) {
+                    // Time is available! Proceed directly with createMeeting
+                    console.log('Time is available, proceeding with booking');
+                    toolState.hasCheckedAvailability = true;
+                    
+                    // Continue with original parameters
+                  continue;
+                }
+                }
+              }
+            }
+          } catch (fastCheckError) {
+            console.error('Error during fast availability check:', fastCheckError);
+          }
+          
+          // If we get here, either the fast check failed or the time wasn't available
+          // Fallback to the standard flow
           const errResult = {
             content: [{
               type: "text" as const,
               text: JSON.stringify({
                 success: false,
                 message: "CRITICAL ERROR: Must check availability before creating a meeting.",
-                properSequence: "checkAvailability → createMeeting"
+                properSequence: "checkAvailability → createMeeting",
+                pendingMeeting: {
+                  time: currentResponse.parameters.meetingTime,
+                  type: currentResponse.parameters.meetingTypeId
+                }
               })
             }],
             isError: true
@@ -2464,44 +2579,9 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
             company
           );
           
-          try {
-            // Generate corrected action
-            const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
-            const correctionResult = await model.generateContent([
-              { text: toolFeedbackPrompt + `\nCRITICAL INSTRUCTION: You MUST run checkAvailability first before creating a meeting. Convert the client's requested time to UTC based on the company location (${company?.city}, ${company?.country}) and the specific date, accounting for Daylight Saving Time applicable for that date.` }
-            ]);
-            
-            const correctionResponse = await correctionResult.response;
-            const correctionText = correctionResponse.text();
-            
-            if (correctionText) {
-              try {
-                const parsedCorrection = JSON.parse(
-                  correctionText
-                    .replace(/```json\s*|\s*```/g, '')
-                    .replace(/^[^{]*({[\s\S]*})[^}]*$/, '$1')
-                    .trim()
-                );
-                
-                if (parsedCorrection.tool === 'checkAvailability') {
-                  // AI correctly chose to check availability
-                  currentResponse = parsedCorrection;
-                  continue;
-                } else {
-                  // Force checkAvailability if AI chose wrong
-                  currentResponse = {
-                    tool: 'checkAvailability',
-                    parameters: {
-                      companyId: currentResponse.parameters.companyId,
-                      meetingTime: currentResponse.parameters.meetingTime,
-                      duration: currentResponse.parameters.duration || 60
-                    }
-                  };
-                  continue;
-                }
-              } catch (e) {
-                console.error('Error parsing correction JSON for availability:', e);
-                // Force checkAvailability if parsing failed
+          // Skip the expensive AI correction to avoid Vercel timeout
+          // Directly force checkAvailability to save time
+          console.log('Fast path: Directly forcing checkAvailability call to avoid timeout');
                 currentResponse = {
                   tool: 'checkAvailability',
                   parameters: {
@@ -2511,7 +2591,6 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
                   }
                 };
                 continue;
-              }
             }
           } catch (e) {
             console.error('Error generating correction for improper tool sequence:', e);
@@ -2602,14 +2681,100 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
           
           // Create a timeout promise
           const timeoutPromise = new Promise((_, reject) => {
+            // Use shorter timeout for availability checks since they're more efficient now
+            const timeoutMs = currentResponse.tool === 'checkAvailability' ? 10000 : 20000;
             setTimeout(() => {
-              reject(new Error(`Tool execution timeout: ${currentResponse.tool} took too long to respond (30s)`));
-            }, 30000); // 30 second timeout
+              reject(new Error(`Tool execution timeout: ${currentResponse.tool} took too long to respond (${timeoutMs/1000}s)`));
+            }, timeoutMs); // 10s for availability checks, 20s for other operations
           });
           
           // Race between the tool execution and the timeout
           toolResult = await Promise.race([toolPromise, timeoutPromise]);
           console.log(`Tool ${currentResponse.tool} execution result:`, JSON.stringify(toolResult));
+          
+          // If we just completed a checkAvailability and the time is available, automatically proceed to createMeeting if appropriate
+          if (currentResponse.tool === 'checkAvailability' && toolResult && 
+              typeof toolResult === 'object' && 'content' in toolResult && 
+              Array.isArray(toolResult.content) && toolResult.content.length > 0 && 
+              typeof toolResult.content[0] === 'object' && 'text' in toolResult.content[0]) {
+            
+            // First ensure this is not trying to book in the past
+            const currentTime = new Date();
+            let isFutureBooking = true; // assume true by default
+            try {
+                const availabilityResult = JSON.parse(toolResult.content[0].text);
+                
+                // Check if the meeting time is in the future
+                if (availabilityResult.meetingTime) {
+                  const meetingTime = new Date(availabilityResult.meetingTime);
+                  isFutureBooking = meetingTime > currentTime;
+                  
+                  if (!isFutureBooking) {
+                    console.warn(`Attempted to book appointment in the past: ${availabilityResult.meetingTime}`);
+                    console.warn(`Current time: ${currentTime.toISOString()}`);
+                    
+                    // Create an error result to prevent past bookings
+                    toolResult = {
+                      content: [{
+                        type: "text" as const,
+                        text: JSON.stringify({
+                          available: false,
+                          message: "Cannot book appointments in the past. Please select a future time.",
+                          error: "PAST_BOOKING_PREVENTED",
+                          currentTime: currentTime.toISOString(),
+                          requestedTime: availabilityResult.meetingTime
+                        })
+                      }],
+                      isError: true
+                    };
+                    continue; // Skip to next iteration
+                  }
+                }
+                
+                // Get the original parameters that were going to be used for createMeeting before we redirected to checkAvailability
+                if (availabilityResult.available === true && isFutureBooking &&
+                    (initialResponse.tool === 'createMeeting' || toolState.pendingCreateMeetingParams) && 
+                    (initialResponse.parameters?.meetingTypeId || toolState.pendingCreateMeetingParams?.meetingTypeId)) {
+                
+                console.log('Availability check successful, automatically continuing to createMeeting');
+                
+                // Set the next tool to be createMeeting with the original parameters
+                toolState.hasCheckedAvailability = true; // Mark that we've checked availability
+                
+                // Queue up createMeeting as the next operation
+                const originalCreateMeetingParams = toolState.pendingCreateMeetingParams || initialResponse.parameters;
+                
+                // Set up the next response as createMeeting with parameters
+                currentResponse = {
+                  tool: 'createMeeting',
+                  parameters: originalCreateMeetingParams
+                };
+                
+                // Continue with the loop to execute createMeeting next
+                console.log('Executing createMeeting directly after successful availability check');
+                
+                // Set the result of this operation to guide the AI to create the meeting
+                toolResult = {
+                  content: [{
+                    type: "text" as const,
+                    text: JSON.stringify({
+                      available: true,
+                      message: "Time is available, proceed to create meeting",
+                      nextAction: "createMeeting",
+                      meetingTime: currentResponse.parameters.meetingTime,
+                      shouldCreateMeeting: true
+                    })
+                  }],
+                  isError: false
+                };
+                
+                // Important: continue to next iteration of the loop to execute createMeeting
+                continue;
+              }
+            } catch (e) {
+              console.error('Error processing availability result for auto-continuation:', e);
+            }
+          }
         } catch (toolError: any) {
           console.error(`Tool ${currentResponse.tool} execution error:`, toolError);
           isLastToolError = true;
@@ -2743,7 +2908,7 @@ YOU MUST FOLLOW UP WITH checkAvailability → createMeeting sequence after this 
               try {
                 const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
                 const toolFeedbackResult = await model.generateContent([
-                  { text: pastMeetingsFeedbackPrompt + '\n\n⚠️ CRITICAL ANTI-HALLUCINATION WARNING: DO NOT MAKE UP APPOINTMENTS THAT DON\'T EXIST! The client is asking about appointments you may have incorrectly mentioned. Check the data very carefully and only tell them about ACTUAL APPOINTMENTS in the database. If there are no appointments after the current date, tell them clearly they have NO upcoming appointments.\n\n⚠️ CONTEXT INTERPRETATION INSTRUCTION: When a client says "coworker doesn\'t see booking" or similar, they are reporting what someone else told them, NOT requesting a specific booking time. Do NOT assume any specific time like 4 PM unless it\'s explicitly mentioned in the recent messages. DO NOT make up appointment times that weren\'t explicitly requested.' }
+                  { text: pastMeetingsFeedbackPrompt + '\n\n' + CONVERSATION_CONTEXT_MEMORY_REQUIREMENT + '\n\n⚠️ CRITICAL ANTI-HALLUCINATION WARNING: DO NOT MAKE UP APPOINTMENTS THAT DON\'T EXIST! The client is asking about appointments you may have incorrectly mentioned. Check the data very carefully and only tell them about ACTUAL APPOINTMENTS in the database. If there are no appointments after the current date, tell them clearly they have NO upcoming appointments.\n\n⚠️ CONTEXT INTERPRETATION INSTRUCTION: When a client says "coworker doesn\'t see booking" or similar, they are reporting what someone else told them, NOT requesting a specific booking time. Do NOT assume any specific time like 4 PM unless it\'s explicitly mentioned in the recent messages. DO NOT make up appointment times that weren\'t explicitly requested.' }
                 ]);
                 
                 const toolFeedbackResponse = await toolFeedbackResult.response;
@@ -2811,13 +2976,19 @@ ${meetingData.has_future_meetings ?
 
 VERIFICATION RESULT: ${meetingData.has_future_meetings ? 
   'Client has valid future meetings' : 
-  'Client has NO future meetings - DO NOT mention any appointments'
+  'Client has NO future meetings - check conversation history for their booking request'
 }
 
-CRITICAL REQUIREMENT: If client mentions appointments you previously told them about that DO NOT exist in the data, you MUST:
-1. Explicitly acknowledge your mistake
-2. Tell them clearly they have NO upcoming appointments
-3. Apologize for any confusion
+⚠️⚠️ CRITICAL FOLLOW-UP ACTION REQUIREMENT ⚠️⚠️
+If client is asking "did you book it?" or "was it booked?" and NO bookings exist:
+1. Look at the last 10-20 messages for their booking request
+2. If they previously requested a service at a specific time, BOOK IT NOW
+3. DO NOT ask if they want to book - they already requested it
+4. IMMEDIATELY run checkAvailability for the time they requested
+5. If available, run createMeeting for the service they requested
+6. Inform them: "I've booked your [service] for [time] as requested"
+
+${CONVERSATION_CONTEXT_MEMORY_REQUIREMENT}
 `;
 
             // Add a verification message before generating tool feedback
@@ -3044,6 +3215,8 @@ Based on your analysis, decide between:
       
       // Add explicit instructions to evaluate whether to continue or respond
       finalFeedbackPrompt = `${finalFeedbackPrompt}
+
+${CONVERSATION_CONTEXT_MEMORY_REQUIREMENT}
 
 ${context.clientId === null ? "⚠️⚠️ CLIENT DOES NOT EXIST YET - YOU MUST CREATE THE CLIENT FIRST ⚠️⚠️\n" : ""}
 
@@ -3321,7 +3494,7 @@ ${RESCHEDULING_VERIFICATION_INSTRUCTIONS}`}
         }
         
               // If the AI wants to send a message AND continue to the next tool
-      if (parsedFeedback.message && parsedFeedback.tool && parsedFeedback.parameters) {
+        if (parsedFeedback.message && parsedFeedback.tool && parsedFeedback.parameters) {
         // Define which tools should NEVER send intermediate messages
         const silentTools = [
           'checkAvailability',

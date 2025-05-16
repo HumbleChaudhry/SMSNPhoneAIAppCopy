@@ -1298,6 +1298,10 @@ Available resources:
 // Helper function to check availability
 async function checkAvailability(params: CheckAvailabilityParams) {
   try {
+    // Set a flag for fast-path availability checking
+    const fastPathCheck = params.fastPath === true;
+    console.log(`Using ${fastPathCheck ? 'fast-path' : 'standard'} availability check`);
+    
     // Handle the case where date and time are provided separately
     let meetingTimeStr: string | undefined = params.meetingTime;
     
@@ -1336,7 +1340,30 @@ async function checkAvailability(params: CheckAvailabilityParams) {
 
       console.log(`Checking availability for time range: ${startTimeISO} to ${endTimeISO}`);
 
-      // Check for overlapping meetings
+      // Fast path optimization: Use a COUNT query instead of returning full records
+      // This is much more efficient for the database and reduces data transfer
+      if (fastPathCheck) {
+        const { count, error } = await supabase
+          .from('meetings')
+          .select('id', { count: 'exact', head: true }) // Only get count, not records
+          .eq('company_id', params.companyId)
+          .eq('status', 'scheduled')
+          .gte('meeting_time', startTimeISO)
+          .lt('meeting_time', endTimeISO);
+          
+        if (error) {
+          console.error('Error in fast path availability check:', error);
+          throw error;
+        }
+        
+        return {
+          available: count === 0,
+          existingMeetings: count,
+          meetingTime: startTimeISO // Return the parsed meeting time for downstream use
+        };
+      }
+      
+      // Standard path - get the actual meetings (used when we need details)
       const { data: existingMeetings } = await supabase
         .from('meetings')
         .select('*')
@@ -1347,7 +1374,8 @@ async function checkAvailability(params: CheckAvailabilityParams) {
 
       return {
         available: !existingMeetings?.length,
-        existingMeetings: existingMeetings?.length || 0
+        existingMeetings: existingMeetings?.length || 0,
+        meetingTime: startTimeISO // Return the parsed meeting time for downstream use
       };
     } catch (error: any) {
       console.error('Error checking availability:', error);
@@ -1366,6 +1394,7 @@ const checkAvailabilitySchema = {
   date: z.string().optional(),
   time: z.string().optional(),
   duration: z.number().optional(),
+  fastPath: z.boolean().optional(), // Add fastPath option
 };
 
 const createMeetingSchema = {
@@ -1386,6 +1415,7 @@ type CheckAvailabilityParams = {
   date?: string;
   time?: string;
   duration?: number;
+  fastPath?: boolean; // Add fastPath option
 };
 
 type CheckDailyAvailabilityParams = {

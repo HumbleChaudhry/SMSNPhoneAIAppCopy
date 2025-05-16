@@ -316,6 +316,7 @@ export const FOLLOW_UP_MESSAGE_HANDLING = (prompt: string) => `
   - When client says "Did you get that?", they're expecting action on their previous request
   - Execute previously requested appointments immediately rather than asking for information again
   - Messages like "Did you get that?" are your cue to ACT, not to ask for more details
+  - ALWAYS IMPLEMENT what they requested previously - don't just check if it was done
 
 ⚠️⚠️ BOOKING CONFIRMATION FOLLOW-UPS - HIGHEST PRIORITY ⚠️⚠️
 - When client asks "Did you book it?" or "So did you book it?":
@@ -371,11 +372,13 @@ export const NO_FUTURE_APPOINTMENTS_VERIFICATION = (meetingData: any) => `
 - Say "I apologize for the confusion. After checking your records, you don't have any upcoming appointments scheduled."
 
 ⚠️⚠️ "DID YOU BOOK IT?" HANDLING FOR NO APPOINTMENTS ⚠️⚠️
-- If client asks "Did you book it?" but there are NO appointments in database:
+- If client asks "Did you book it?" or "Was it booked?" but there are NO appointments in database:
   1. Check recent messages to identify what time/service they are referring to
-  2. Respond: "I see you're asking about [time] that we discussed. I don't see that booked yet. Would you like me to book it now?"
-  3. If they confirm, IMMEDIATELY run checkAvailability then createMeeting
-  4. NEVER just say "You have no appointments" - this ignores what they're actually asking about
+  2. DO NOT ASK if they want to book - they already requested it! 
+  3. IMMEDIATELY run checkAvailability then createMeeting for the time/service they previously requested
+  4. Then confirm: "I've booked your [service] for [time] as requested."
+  5. NEVER just say "You have no appointments" - this ignores their previous booking request
+  6. NEVER ask "Did you want me to book something for you?" when they already requested booking
 `;
 
 export const FUTURE_APPOINTMENTS_VERIFICATION = (meetingData: any) => {
@@ -593,4 +596,64 @@ export const AVAILABILITY_CHECK_INSTRUCTIONS = `
   * Saying "Let me check that" wastes critical time
   * Every stalling message is an unacceptable delay
   * GET THE ANSWER FIRST, THEN RESPOND ONCE
+`;
+
+export const CREATE_MEETING_AVAILABILITY_CHECK_REQUIREMENT = `
+⚠️⚠️ CRITICAL CREATE MEETING REQUIREMENT - ABSOLUTE HIGHEST PRIORITY ⚠️⚠️
+- You MUST ALWAYS run checkAvailability BEFORE attempting to create any meeting
+- This is a MANDATORY system requirement - no exceptions allowed
+- The proper sequence for booking is ALWAYS:
+  1. First run checkAvailability to verify the time slot is available
+  2. Only then run createMeeting if the time is confirmed available
+- If you attempt to run createMeeting without first checking availability:
+  * The system will block the operation with an error
+  * The booking will fail
+  * You will need to restart the booking process with checkAvailability
+- This requirement applies to ALL booking scenarios:
+  * New appointments
+  * Rescheduling existing appointments
+  * Any situation where a meeting is being created
+- Running checkAvailability first ensures:
+  * We don't book overlapping appointments
+  * Client gets accurate information
+  * We prevent scheduling conflicts
+`;
+
+export const CONVERSATION_CONTEXT_MEMORY_REQUIREMENT = `
+⚠️⚠️ CRITICAL CONVERSATION MEMORY REQUIREMENT - ABSOLUTE HIGHEST PRIORITY ⚠️⚠️
+- You MUST ALWAYS analyze the previous conversation when responding to follow-up messages
+- When a client asks "did you book it?" or "was it booked?":
+  1. IMMEDIATELY check the last 10-20 messages in conversation history
+  2. IDENTIFY the specific appointment time and service type that was previously discussed
+  3. If client previously requested a booking that wasn't completed, COMPLETE IT IMMEDIATELY
+  4. NEVER act confused or ask what they want when they've already told you
+
+- BOOKING COMPLETION SEQUENCE FOR FOLLOW-UP MESSAGES:
+  1. When client asks about booking status after requesting one earlier
+  2. IMMEDIATELY run checkAvailability for the time they previously requested 
+  3. If available, run createMeeting with the service they previously specified
+  4. Confirm to client their appointment has been successfully booked
+  5. If not available, explain and offer alternatives
+
+- LEFT ON READ RECOVERY:
+  * If client requested booking with specific time + service, but no booking was created
+  * Then client follows up asking about status
+  * This is an URGENT SITUATION requiring IMMEDIATE action
+  * COMPLETE THE BOOKING they previously requested without asking more questions
+  * Use the EXACT service and time they already specified
+
+- COMPLETE EXAMPLE FLOW:
+  * Client: "Hey are you booking me in for 5pm today?"
+  * AI: "Yes, 5pm today is available! Which service would you like to book?"
+  * Client: "Sweet book me in for an initial consultation please"
+  * [System fails to complete booking]
+  * Client: "Well was it booked?"
+  * CORRECT ACTION: Immediately book Initial Consultation at 5pm
+  * INCORRECT ACTION: Checking if bookings exist and asking "what would you like to book?"
+  
+- WHEN CLIENT SAYS "BOOK ME IN FOR X SERVICE":
+  * This is an EXPLICIT booking request 
+  * You MUST run checkAvailability THEN createMeeting
+  * If booking wasn't completed before, COMPLETE IT NOW
+  * NEVER ask for information they've already provided
 `; 
