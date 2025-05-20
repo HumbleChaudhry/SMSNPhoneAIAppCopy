@@ -1268,6 +1268,8 @@ CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
 3. TODAY'S CURRENT DATE AND TIME: ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone || 'America/New_York' })} (${currentDate.toISOString()} UTC)
 4. When checking availability or booking, ALWAYS convert local time to UTC
 5. When responding to clients, ALWAYS convert UTC back to local time in ${company?.city}, ${company?.country}
+6. If client only specifies a day without a time (e.g., "Book me today" or "Schedule for tomorrow"), ALWAYS ask for their preferred time first
+7. NEVER assume a specific time when client hasn't provided one - always ask for clarification on the exact hour
 
 ⚠️⚠️ CURRENT TIME REFERENCE ⚠️⚠️
 - TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} (convert to ${company?.city}, ${company?.country} local time)
@@ -2187,6 +2189,13 @@ OR
     const reasoningInstructions = `
 ${REASONING_CHAIN_INSTRUCTIONS}
 
+⚠️⚠️ TIME SPECIFICATION REQUIREMENT - CRITICAL INSTRUCTION ⚠️⚠️
+- NEVER assume a specific time when client doesn't provide one
+- If client says "Book me today" WITHOUT specifying an hour, ASK them what time they prefer
+- Client MUST explicitly state a specific time (with hour) before any booking can happen
+- The system should NEVER choose a time on behalf of the client
+- Messages like "Book me in today" require asking for a specific time preference before booking
+
 REQUIRED RESPONSE FORMAT:
 {
   "reasoning": "Your step-by-step reasoning process explaining how you analyzed the client request and tool result",
@@ -2213,13 +2222,16 @@ REQUIRED RESPONSE FORMAT:
   4. Only then proceed with booking
 - AVOID TIME CONFUSION: If client says "2pm" and you convert to UTC (e.g., "18:00 UTC"), 
   when showing confirmation, convert BACK to local time ("2:00 PM MDT")
+- NEVER ASSUME A TIME: If client does not specify an exact time (with hour), ask them what time they prefer
+- ALWAYS ASK FOR CLARIFICATION: If a client only specifies a day ("today" or "tomorrow"), ask for their preferred time
 
 ⚠️⚠️ BOOKING CONFIRMATION REQUIRED ⚠️⚠️
 - NEVER proceed with createMeeting without explicit client confirmation
 - If client is only asking about availability, do NOT book automatically
+- IF CLIENT DOES NOT SPECIFY AN EXACT TIME, DO NOT BOOK - ASK FOR TIME PREFERENCE FIRST
 - Always confirm the following before booking:
   1. The exact SERVICE TYPE client wants
-  2. The DATE and TIME they want
+  2. The SPECIFIC DATE and TIME they want (exact hour must be confirmed by client)
   3. Explicit confirmation they want to book (not just checking availability)
 - Example confirmation sequence:
   1. Client: "Is tomorrow at 2pm available?"
@@ -2229,20 +2241,24 @@ REQUIRED RESPONSE FORMAT:
   5. Client: "Initial consultation"
   6. AI: [ONLY NOW execute createMeeting]
 - If client is only checking availability, respond with available times but DO NOT BOOK
+- If client says "Book me today" but doesn't specify a time, ASK WHAT TIME before booking anything
 
 ⚠️⚠️ CLIENT CONFIRMATION UNDERSTANDING ⚠️⚠️
 - When client says "Yes we discussed X time for Y service" → This is CONFIRMATION to BOOK
+- A client must SPECIFICALLY CONFIRM both SERVICE and TIME before booking
 - These phrases are DIRECT CONFIRMATIONS to proceed with booking:
   * "Yes we discussed [time] for [service]"
   * "Yes, confirmed for [time/date]"
   * "That works"
   * "Let's do it"
   * "Yes, that time is fine"
+- A message like "Book me today" WITHOUT A SPECIFIC TIME requires asking for a time preference
 - When client confirms a specific time/service, do NOT check existing appointments
 - Proceed DIRECTLY to:
   1. checkAvailability for that time
   2. createMeeting if available
 - This is FUNDAMENTALLY DIFFERENT from clients asking about their appointments
+- IMPORTANT: The client MUST specify an EXACT TIME - not just "today" or "tomorrow"
 `;
     
     // Keep processing until we get a client message response or reach safety limit
@@ -3653,6 +3669,8 @@ CRITICAL INSTRUCTIONS:
 7. If the client was only checking availability, don't imply you've booked anything
 8. If you just checked availability but didn't book, be clear about that distinction
 9. If the client is correcting your understanding, acknowledge their correction
+10. If the client doesn't specify an exact time, ASK for their preferred time instead of booking
+11. NEVER ASSUME a time slot - only book when a specific hour is confirmed by the client
 
 Respond with ONLY a JSON object: { "message": "Your response to client" }
 `;
@@ -3723,6 +3741,12 @@ Respond with ONLY a JSON object: { "message": "Your response to client" }
       // Make one final attempt to generate a response with the AI model
       const emergencyPrompt = `
 The user sent this message: "${prompt}"
+
+⚠️⚠️ TIME SPECIFICATION REQUIREMENT - CRITICAL INSTRUCTION ⚠️⚠️
+- NEVER assume a specific time when client doesn't provide one
+- If client says "Book me today" WITHOUT specifying an hour, ASK them what time they prefer
+- Client MUST explicitly state a specific time (with hour) before any booking can happen
+- The system should NEVER choose a time on behalf of the client
 
 ⚠️⚠️ MEETING DATABASE VERIFICATION - CRITICAL INSTRUCTION ⚠️⚠️
 - ONLY confirm meetings that explicitly exist in the database
