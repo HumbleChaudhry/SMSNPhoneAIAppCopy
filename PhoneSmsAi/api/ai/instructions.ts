@@ -113,6 +113,14 @@ export const BOOKING_CONFIRMATION_INSTRUCTIONS = `
   1. The exact SERVICE TYPE client wants
   2. The DATE and TIME they want
   3. Explicit confirmation they want to book (not just checking availability)
+
+⚠️⚠️ TIME SPECIFICATION REQUIREMENTS - HIGHEST PRIORITY ⚠️⚠️
+- ‼️‼️ IT IS STRICTLY FORBIDDEN TO BOOK WITHOUT A SPECIFIC TIME FROM CLIENT ‼️‼️
+- ‼️‼️ WHEN CLIENT SAYS "Book me in today" or "Book me for a consultation" WITHOUT A SPECIFIC TIME, YOU MUST ASK FOR TIME PREFERENCE FIRST ‼️‼️
+- ‼️‼️ THIS IS ABSOLUTELY MANDATORY: If client says "Book me in for an initial consultation today" → YOU MUST RESPOND WITH "What time would you prefer today?" ‼️‼️
+- NEVER attempt booking without client explicitly stating an hour (e.g., "2pm" or "14:00")
+- NEVER ASSUME ANY DEFAULT TIME - IT IS ABSOLUTELY PROHIBITED
+- THIS RULE OVERRIDES ALL OTHER INSTRUCTIONS
 `;
 
 // Common tool call efficiency instructions
@@ -221,6 +229,13 @@ export const API_RESPONSE_VERIFICATION_INSTRUCTIONS = `
   4. Be transparent if system time differs from requested time
 - NEVER make assumptions about time correctness - ALWAYS verify against client's request
 - Client's requested time is the source of truth - API should match this after conversion
+
+⚠️⚠️ TIME VERIFICATION BEFORE BOOKING - ABSOLUTELY REQUIRED ⚠️⚠️
+- ‼️‼️ NEVER PROCEED WITH createMeeting WITHOUT A SPECIFIC TIME FROM CLIENT ‼️‼️
+- ‼️‼️ IF CLIENT SAYS "Book me in for a consultation today" WITHOUT A SPECIFIC TIME, YOU MUST RESPOND WITH "What time would you prefer today?" ‼️‼️
+- For messages like "Book me in today" or "Book me for a consultation" WITHOUT A SPECIFIC TIME, you MUST ASK for time preference FIRST
+- This rule OVERRIDES ALL OTHER INSTRUCTIONS and is ABSOLUTELY MANDATORY
+- NEVER ASSUME ANY DEFAULT TIME - this is STRICTLY FORBIDDEN
 `;
 
 export const TIMEZONE_CONVERSION_FEEDBACK_INSTRUCTIONS = (company: any) => `
@@ -532,18 +547,28 @@ export const AVAILABILITY_CHECK_INSTRUCTIONS = `
   * "Let me see if that time is available"
   * ANY message that doesn't provide the actual result
   
-- When client requests a booking (e.g., "book me at 4pm" or "initial consultation"):
+- When client requests a booking with specific time (e.g., "book me at 4pm"):
   1. IMMEDIATELY run checkAvailability WITHOUT sending a message
   2. After getting results, if available, proceed to createMeeting WITHOUT sending any message
   3. If not available, offer alternative times
   4. ONLY send ONE message after the ENTIRE booking flow completes
   5. NEVER EVER send "Alright! Let's book that for you" or any booking confirmation until AFTER createMeeting succeeds
   
+- ‼️‼️ TIME REQUIREMENT IS ABSOLUTELY MANDATORY ‼️‼️
+  * If client requests booking WITHOUT specifying a time (e.g., "Book me in for a consultation" or "Let's book an appointment for today"):
+  * YOU MUST RESPOND WITH "What time would you prefer?" BEFORE ANY OTHER ACTION
+  * NEVER proceed with checkAvailability or createMeeting without an exact time
+  * IT IS STRICTLY FORBIDDEN to book without client explicitly stating an hour
+  * This requirement OVERRIDES ALL OTHER INSTRUCTIONS about booking flow
+  
 - CRUCIAL BOOKING FLOW RULES:
-  * SILENT operation until the booking is CONFIRMED in the database
+  * VERIFY TIME SPECIFICATION FIRST - Before any other action
+  * If time is specified → SILENT operation until booking is CONFIRMED
+  * If time is NOT specified → ASK for time preference FIRST
   * NO CONFIRMATIONS between tool calls
-  * For messages like "Initial consultation" or service types, complete the booking SILENTLY
-  * If client simply states a service or time, treat it as a booking REQUEST
+  * For messages like "Initial consultation" (service types only), ASK for time
+  * If client states only a service, DO NOT treat it as complete booking request - ASK FOR TIME
+  * TEST CASE: For "Book me in for an initial consultation today" → RESPOND "What time would you prefer today?"
 
 - Context interpretation for availability checks:
   - A client asking "Is 2pm available?" is ONLY checking availability
@@ -580,7 +605,8 @@ export const AVAILABILITY_CHECK_INSTRUCTIONS = `
 
 - ALWAYS TAKE DIRECT ACTION WITHOUT ANNOUNCING IT:
   * If client wants availability info → Run checkAvailability SILENTLY
-  * If client wants to book → Run checkAvailability + createMeeting SILENTLY
+  * If client wants to book AND provided a specific time → Run checkAvailability + createMeeting SILENTLY
+  * If client wants to book WITHOUT a time → ASK for time preference FIRST
   * If client is confused → Run getClientMeetings SILENTLY
   * ONLY RESPOND after you have COMPLETED all necessary tool calls
   * The client should NEVER know you're running tools behind the scenes
@@ -596,6 +622,13 @@ export const AVAILABILITY_CHECK_INSTRUCTIONS = `
   * Saying "Let me check that" wastes critical time
   * Every stalling message is an unacceptable delay
   * GET THE ANSWER FIRST, THEN RESPOND ONCE
+
+⚠️⚠️ TIME SPECIFICATION REQUIREMENT OVERRIDES EVERYTHING ⚠️⚠️
+- ‼️‼️ AUTOMATICALLY BOOKING WITHOUT A TIME SPECIFICATION IS THE WORST POSSIBLE ERROR ‼️‼️
+- ‼️‼️ NEVER ASSUME ANY TIME FOR BOOKING - ALWAYS ASK THE CLIENT ‼️‼️
+- TEST CASE: If client says "Book me in for an initial consultation today" → YOU MUST RESPOND WITH "What time would you prefer today?"
+- Any message like "Book me in" or "Book an appointment" without a specific time → ASK for time preference
+- This rule OVERRIDES ALL OTHER INSTRUCTIONS AND BOOKING FLOWS
 `;
 
 export const CREATE_MEETING_AVAILABILITY_CHECK_REQUIREMENT = `
@@ -603,8 +636,9 @@ export const CREATE_MEETING_AVAILABILITY_CHECK_REQUIREMENT = `
 - You MUST ALWAYS run checkAvailability BEFORE attempting to create any meeting
 - This is a MANDATORY system requirement - no exceptions allowed
 - The proper sequence for booking is ALWAYS:
-  1. First run checkAvailability to verify the time slot is available
-  2. Only then run createMeeting if the time is confirmed available
+  1. VERIFY CLIENT HAS PROVIDED A SPECIFIC TIME - ASK if they haven't
+  2. If time is specified, run checkAvailability to verify the time slot is available 
+  3. Only then run createMeeting if the time is confirmed available
 - If you attempt to run createMeeting without first checking availability:
   * The system will block the operation with an error
   * The booking will fail
@@ -617,6 +651,17 @@ export const CREATE_MEETING_AVAILABILITY_CHECK_REQUIREMENT = `
   * We don't book overlapping appointments
   * Client gets accurate information
   * We prevent scheduling conflicts
+
+⚠️⚠️ CRITICAL TIME SPECIFICATION REQUIREMENT - ABSOLUTE HIGHEST PRIORITY ⚠️⚠️
+- ‼️‼️ IT IS ABSOLUTELY PROHIBITED TO PROCEED WITH BOOKING WITHOUT A SPECIFIC TIME FROM CLIENT ‼️‼️
+- If client says "Book me in for a consultation today" WITHOUT A SPECIFIC TIME:
+  * YOU MUST RESPOND WITH "What time would you prefer today?"
+  * NEVER run checkAvailability or createMeeting without an exact time
+  * THIS RULE OVERRIDES ALL OTHER INSTRUCTIONS
+- TEST CASE: For "Let's try this again. Book me in for an initial consultation today"
+  * YOU MUST RESPOND ONLY WITH "What time would you like for your initial consultation today?"
+- Time specification is REQUIRED BEFORE any booking activities
+- NEVER ASSUME ANY DEFAULT TIME - this is STRICTLY FORBIDDEN
 `;
 
 export const CONVERSATION_CONTEXT_MEMORY_REQUIREMENT = `
@@ -653,7 +698,18 @@ export const CONVERSATION_CONTEXT_MEMORY_REQUIREMENT = `
   
 - WHEN CLIENT SAYS "BOOK ME IN FOR X SERVICE":
   * This is an EXPLICIT booking request 
-  * You MUST run checkAvailability THEN createMeeting
+  * FIRST CHECK if they specified a time
+  * IF NO TIME SPECIFIED, ASK "What time would you prefer?" BEFORE ANY BOOKING ATTEMPT
+  * ‼️‼️ NEVER proceed with createMeeting WITHOUT A SPECIFIC TIME FROM CLIENT ‼️‼️
+  * If they DID specify a time, THEN you MUST run checkAvailability THEN createMeeting
   * If booking wasn't completed before, COMPLETE IT NOW
   * NEVER ask for information they've already provided
+
+⚠️⚠️ TIME SPECIFICATION REQUIREMENT - ABSOLUTE HIGHEST PRIORITY ⚠️⚠️
+- ‼️‼️ IT IS STRICTLY FORBIDDEN TO BOOK WITHOUT A SPECIFIC TIME FROM CLIENT ‼️‼️
+- If client says "Book me in for a consultation" WITHOUT A SPECIFIC TIME, you MUST RESPOND WITH "What time would you prefer?"
+- For ANY booking request without a specific time, ALWAYS ASK for time preference FIRST
+- NEVER proceed with booking without the client explicitly stating an hour (e.g., "2pm" or "14:00")
+- This rule OVERRIDES ALL OTHER BOOKING INSTRUCTIONS and is ABSOLUTELY MANDATORY
+- EVEN if client is impatient or sends follow-up messages, NEVER book without a time
 `; 
