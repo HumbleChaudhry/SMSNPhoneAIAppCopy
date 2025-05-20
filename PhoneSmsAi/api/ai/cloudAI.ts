@@ -2146,7 +2146,7 @@ OR
     };
     console.log('Starting tool chain loop process...');
     
-    let currentResponse = initialResponse;
+    let currentResponse: ParsedAIResponse = initialResponse;
     let loopCount = 0;
     const MAX_LOOPS = 10; // Safety limit
     let lastToolResult: any = null;
@@ -2582,29 +2582,15 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
           // Skip the expensive AI correction to avoid Vercel timeout
           // Directly force checkAvailability to save time
           console.log('Fast path: Directly forcing checkAvailability call to avoid timeout');
-                currentResponse = {
-                  tool: 'checkAvailability',
-                  parameters: {
-                    companyId: currentResponse.parameters.companyId,
-                    meetingTime: currentResponse.parameters.meetingTime,
-                    duration: currentResponse.parameters.duration || 60
-                  }
-                };
-                continue;
+          currentResponse = {
+            tool: 'checkAvailability',
+            parameters: {
+              companyId: currentResponse.parameters.companyId,
+              meetingTime: currentResponse.parameters.meetingTime,
+              duration: currentResponse.parameters.duration || 60
             }
-          } catch (e) {
-            console.error('Error generating correction for improper tool sequence:', e);
-            // Force checkAvailability if AI generation failed
-            currentResponse = {
-              tool: 'checkAvailability',
-              parameters: {
-                companyId: currentResponse.parameters.companyId,
-                meetingTime: currentResponse.parameters.meetingTime,
-                duration: currentResponse.parameters.duration || 60
-              }
-            };
-            continue;
-          }
+          };
+          continue;
         }
         
         // Validate meeting type ID and ensure all required parameters are present
@@ -2642,7 +2628,11 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
       }
       
       // Execute the current tool
-      const handler = toolHandlers[currentResponse.tool];
+      if (!currentResponse || !currentResponse.tool) {
+        console.log("Missing response or tool, skipping to next iteration");
+        continue;
+      }
+      const handler = toolHandlers[currentResponse.tool as keyof typeof toolHandlers] as (params: any, extra: any) => Promise<any>;
       if (!handler) {
         console.error(`Tool ${currentResponse.tool} not found in toolHandlers`);
         isLastToolError = true;
@@ -3797,8 +3787,11 @@ ONLY provide a plain text response without any JSON formatting.
           newTone: company?.tone || 'casual'
         };
       }
-    } catch (error) {
+        } catch (error) {
       console.error('Emergency response generation failed:', error);
+      
+      // Return a default response in case of errors
+      return defaultResponse;
     }
     
     // Default response if no tool execution
