@@ -89,21 +89,31 @@ const toolHandlers = {
 
   checkDailyAvailability: async (params: CheckDailyAvailabilityParams, extra: any) => {
     try {
-      // Get company data for timezone
-      const { data: companyData } = await supabase
-        .from('companies')
-        .select('city, country, business_hours')
-        .eq('id', params.companyId)
+      // Get company data for timezone using the security definer function
+      const { data: companyData, error: companyError } = await supabase
+        .rpc('find_company_by_id', { company_id_param: params.companyId })
         .single();
       
-      if (!companyData) {
+      if (companyError || !companyData) {
+        console.error('Error fetching company with security definer:', companyError);
         throw new Error('Company not found');
       }
       
+      // Cast companyData to the expected type to satisfy TypeScript
+      const typedCompanyData = companyData as {
+        id: string;
+        name: string;
+        city: string;
+        country: string;
+        business_hours: any;
+      };
+      
+      console.log('✅ Using security definer to find company:', { id: typedCompanyData.id, name: typedCompanyData.name });
+      
       // Get timezone using our utility
       const timezone = getTimezoneFromLocation(
-        companyData?.city || "", 
-        companyData?.country || ""
+        typedCompanyData?.city || "", 
+        typedCompanyData?.country || ""
       );
       
       // Parse the date parameter
@@ -130,9 +140,9 @@ const toolHandlers = {
       
       // Get business hours for the day of week
       const dayOfWeek = startOfDay.weekdayLong?.toLowerCase() || 'monday';
-      const businessHours = companyData.business_hours && 
-                            typeof companyData.business_hours === 'object' ? 
-                            companyData.business_hours[dayOfWeek] : null;
+      const businessHours = typedCompanyData.business_hours && 
+                            typeof typedCompanyData.business_hours === 'object' ? 
+                            typedCompanyData.business_hours[dayOfWeek] : null;
       
       // Default hours if not specified
       let openTime = '09:00';
@@ -230,11 +240,22 @@ const toolHandlers = {
         timeSlots.filter(slot => slot.available) : 
         timeSlots;
       
-      // Get meeting types for the company
-      const { data: meetingTypes } = await supabase
-        .from('meeting_types')
-        .select('*')
-        .eq('company_id', params.companyId);
+      // Get meeting types for the company using the same companyId
+      let meetingTypes = [];
+      try {
+        const { data: meetingTypesData, error: meetingTypesError } = await supabase
+          .from('meeting_types')
+          .select('*')
+          .eq('company_id', params.companyId);
+        
+        if (!meetingTypesError && meetingTypesData) {
+          meetingTypes = meetingTypesData;
+        } else {
+          console.error('Error fetching meeting types:', meetingTypesError);
+        }
+      } catch (error) {
+        console.error('Exception fetching meeting types:', error);
+      }
       
       return {
         content: [{
@@ -413,17 +434,30 @@ const toolHandlers = {
         }
       }
 
-      // Get company data for timezone
-      const { data: companyData } = await supabase
-        .from('companies')
-        .select('city, country')
-        .eq('id', params.companyId)
+      // Get company data for timezone using security definer function
+      const { data: companyData, error: companyError } = await supabase
+        .rpc('find_company_by_id', { company_id_param: params.companyId })
         .single();
+      
+      if (companyError || !companyData) {
+        console.error('Error fetching company with security definer in createMeeting:', companyError);
+        throw new Error('Company not found');
+      }
+      
+      console.log('✅ Using security definer to find company for createMeeting');
+      
+      // Cast companyData to the expected type to satisfy TypeScript
+      const typedCompanyData = companyData as {
+        id: string;
+        name: string;
+        city: string;
+        country: string;
+      };
 
       // Replace the manual timezone determination with our utility function
       const timezone = getTimezoneFromLocation(
-        companyData?.city || "", 
-        companyData?.country || ""
+        typedCompanyData?.city || "", 
+        typedCompanyData?.country || ""
       );
       
       // Use the convertToUTC function from our utility
