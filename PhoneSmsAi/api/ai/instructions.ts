@@ -500,6 +500,29 @@ export const TOOL_CHAIN_ERROR_HANDLING_INSTRUCTIONS = `
   - Failed tool executions are tracked
   - System can resume conversation even after errors
 
+⚠️⚠️ ERROR MESSAGES ARE NOT STALLING MESSAGES ⚠️⚠️
+- IMPORTANT: Error handling messages are DIFFERENT from stalling messages
+- When a tool fails or returns an error, you MUST provide a helpful response
+- These ALLOWED error responses include:
+  * "I'm unable to check availability right now due to a system error. Can we try for a different day?"
+  * "Our scheduling system is having trouble. Could you tell me which day you're interested in?"
+  * "I couldn't complete that operation. Let's try a different approach."
+- NEVER leave the client without a response after an error
+- Error messages should:
+  * Acknowledge the issue without technical details
+  * Provide a clear path forward
+  * Ask specific questions to help resolve the issue
+
+⚠️⚠️ AVAILABILITY ERROR HANDLING - REQUIRED ⚠️⚠️
+- If checkAvailability or checkDailyAvailability fails:
+  * DO respond with a clear error message
+  * DO ask what day or time the client is interested in
+  * DO suggest alternative actions
+  * Example good response: "I'm having trouble checking our schedule right now. What day were you hoping to come in?"
+  * Example good response: "Our scheduling system is experiencing an issue. Can you tell me which day you're looking for?"
+`;
+
+export const MULTIPLE_TOOL_CALL_EXECUTION_INSTRUCTIONS = `
 ⚠️⚠️ MULTIPLE TOOL CALL EXECUTION - CRITICAL INSTRUCTIONS ⚠️⚠️
 - When executing chains of tools (like checkAvailability > createMeeting):
   - DO NOT send any intermediate messages between tool calls
@@ -595,13 +618,19 @@ export const AVAILABILITY_CHECK_INSTRUCTIONS = `
   * System: "Yes, that time is available." [INEFFICIENT - SHOULD HAVE CHECKED WITHOUT STALLING]
 
 ⚠️⚠️ ABSOLUTE BAN ON STALLING MESSAGES - ZERO TOLERANCE ⚠️⚠️
-- THERE IS NEVER A SITUATION WHERE STALLING MESSAGES ARE APPROPRIATE
+- STALLING MESSAGES ARE STRICTLY PROHIBITED DURING NORMAL OPERATION
 - STALLING MESSAGES ARE DEFINED AS:
-  * ANY message that doesn't contain the actual information the client requested
-  * ANY message that indicates you're "checking" something
-  * ANY message that asks the client to wait
-  * ANY message that doesn't directly answer their question
+  * ANY message that indicates you're "checking" something during normal operation
+  * ANY message that asks the client to wait when no error has occurred
   * Examples: "Let me check that", "One moment", "I'll look into that", "Give me a second"
+  
+⚠️⚠️ LEGITIMATE ERROR HANDLING - ALLOWED AND REQUIRED ⚠️⚠️
+- When a genuine error occurs (API failure, database error, etc.), you MUST provide a clear error message
+- LEGITIMATE ERROR MESSAGES ARE ALLOWED and should be:
+  * Clear about what went wrong
+  * Helpful with next steps
+  * Example: "I couldn't find any available times for today due to a system error. Would you like to try for tomorrow instead?"
+  * Example: "We're having trouble with our scheduling system right now. Can you please tell me what day you're interested in?"
 
 - ALWAYS TAKE DIRECT ACTION WITHOUT ANNOUNCING IT:
   * If client wants availability info → Run checkAvailability SILENTLY

@@ -1279,6 +1279,16 @@ ${RESCHEDULING_VERIFICATION_INSTRUCTIONS}
 - NEVER ASSUME ANY DEFAULT TIME - IT IS ABSOLUTELY PROHIBITED
 - THIS RULE IS CRITICALLY IMPORTANT AND OVERRIDES ALL OTHER INSTRUCTIONS
 
+⚠️⚠️⚠️ ERROR HANDLING VS STALLING MESSAGES - CRITICAL DISTINCTION ⚠️⚠️⚠️
+- ERROR MESSAGES ARE ALLOWED AND REQUIRED when tools actually fail or timeouts occur
+- If checkAvailability or similar tools fail with an error, DO provide a clear error message like:
+  * "I'm having trouble checking our system right now. What day were you looking for?"
+  * "Our scheduling system is experiencing an issue. Could you tell me which day you're interested in?"
+- NEVER leave the client without a response after an error occurs
+- The difference between STALLING messages (prohibited) and ERROR messages (required):
+  * STALLING: "Let me check that for you..." (when no error has occurred) - NEVER DO THIS
+  * ERROR: "I couldn't check availability due to a system error. Can we try another time?" - THIS IS REQUIRED
+
 CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
 1. IF A CLIENT MENTIONS A SPECIFIC TIME OR DATE (e.g., "tomorrow at 2pm" or "Friday at noon"), USE EXACTLY THAT TIME CONVERTED TO UTC FROM ${company?.city}, ${company?.country} time
 2. DO NOT MAKE UP OR CHANGE TIMES - use EXACTLY what the client specified
