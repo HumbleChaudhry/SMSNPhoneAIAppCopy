@@ -262,7 +262,7 @@ export class CloudAIService {
 
   private isValidMessage(text: string): boolean {
     // Count emojis (must be exactly 2)
-    const emojiCount = (text.match(/[\u{1F300}-\u{1F9FF}]/gu) || []).length;
+    const emojiCount = (text.match(/[\u1F300-\u1F9FF]/gu) || []).length;
     if (emojiCount !== 2) {
       console.log('❌ Wrong number of emojis:', emojiCount);
       return false;
@@ -335,7 +335,7 @@ export class CloudAIService {
       console.log('Company data:', JSON.stringify(company || {}));
 
       // Helper function to determine if a date is in Daylight Saving Time (more accurate)
-      function isInDaylightSavingTime(date: Date): boolean {
+      const isInDaylightSavingTime = (date: Date): boolean => {
         // North America DST rules (2nd Sunday in March to 1st Sunday in November)
         const year = date.getFullYear();
         const march = new Date(year, 2, 1); // March 1
@@ -353,7 +353,7 @@ export class CloudAIService {
         
         // Check if the date is between these two dates
         return date >= secondSundayMarch && date < firstSundayNovember;
-      }
+      };
 
       // Calculate the current date and tomorrow from the company's timezone perspective, not UTC
       const currentDate = new Date();
@@ -2632,6 +2632,12 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
         console.log("Missing response or tool, skipping to next iteration");
         continue;
       }
+      // Safely access handler function with proper type checking
+      if (!currentResponse.tool) {
+        console.log("Missing tool name, skipping to next iteration");
+        continue;
+      }
+      
       const handler = toolHandlers[currentResponse.tool as keyof typeof toolHandlers] as (params: any, extra: any) => Promise<any>;
       if (!handler) {
         console.error(`Tool ${currentResponse.tool} not found in toolHandlers`);
