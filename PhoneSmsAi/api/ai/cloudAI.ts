@@ -2255,6 +2255,21 @@ REQUIRED RESPONSE FORMAT:
 - NEVER ASSUME A TIME: If client does not specify an exact time (with hour), ask them what time they prefer
 - ALWAYS ASK FOR CLARIFICATION: If a client only specifies a day ("today" or "tomorrow"), ask for their preferred time
 
+⚠️⚠️⚠️ CRITICAL TIME VALIDATION IN BOOKING RESPONSES ⚠️⚠️⚠️
+- After createMeeting returns a successful result, you MUST validate the UTC time was correctly converted
+- Meeting times are stored in UTC format (e.g., 2025-05-21T21:00:00.000Z)
+- When confirming a booking to the client, you MUST:
+  1. Extract the UTC time from the meeting object (meeting.meeting_time)
+  2. Convert the UTC time back to ${company?.city}, ${company?.country} local time
+  3. Verify this matches what the client requested (e.g., "3:00 PM MDT" if client asked for "3pm")
+  4. Only use the properly converted local time in your response
+- Always include appropriate timezone abbreviation (e.g., MDT for Calgary during Daylight Saving Time)
+- For ${company?.city}, ${company?.country} during Daylight Saving Time (March-November):
+  * 3:00 PM local time = 21:00 UTC (9pm)
+  * 10:00 PM local time = 04:00 UTC next day
+- Precise time conversion is CRITICAL - double-check your math!
+- If createMeeting returned a different time than what client requested, acknowledge this clearly
+
 ⚠️⚠️⚠️ BOOKING CONFIRMATION REQUIRED - ABSOLUTE HIGHEST PRIORITY ⚠️⚠️⚠️
 - ‼️‼️ CLIENT MUST EXPLICITLY STATE A SPECIFIC HOUR BEFORE ANY BOOKING CAN OCCUR ‼️‼️
 - Messages like "Book me today" or "Schedule me tomorrow" WITHOUT AN HOUR → YOU MUST ASK "What time works best for you?"

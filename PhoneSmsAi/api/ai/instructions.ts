@@ -254,6 +254,18 @@ export const TIMEZONE_CONVERSION_FEEDBACK_INSTRUCTIONS = (company: any) => `
   4. Only then proceed with booking
 - AVOID TIME CONFUSION: If client says "2pm" and you convert to UTC (e.g., "18:00 UTC"), 
   when showing confirmation, convert BACK to local time ("2:00 PM MDT")
+
+⚠️⚠️⚠️ SPECIFIC CONVERSION EXAMPLES FOR ${company?.city.toUpperCase()} ⚠️⚠️⚠️
+- When client asks for "3pm" in ${company?.city}, ${company?.country}:
+  * DURING DST (March-November): Convert to 21:00 UTC (not 22:00 UTC)
+  * OUTSIDE DST (November-March): Convert to 22:00 UTC
+- After booking, verify that meeting_time in the result matches expected UTC time
+- When showing confirmation to client, convert meeting_time back to local time
+- Common time conversion errors to avoid:
+  * 3:00 PM MDT is 21:00 UTC (9pm UTC), not 22:00 UTC
+  * 4:00 PM MDT is 22:00 UTC (10pm UTC), not 23:00 UTC
+- If system stored a different UTC time than expected, acknowledge this in your response
+- ALWAYS include timezone designation in responses (e.g., "3:00 PM MDT" not just "3:00 PM")
 `;
 
 export const BOOKING_CONFIRMATION_FEEDBACK_INSTRUCTIONS = `
