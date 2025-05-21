@@ -926,11 +926,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       toNumber: parsedBody.To, // Add the Twilio number as toNumber
     };
 
-    // Generate AI response
+    // Generate AI response with timeout handling
     console.log('Generating AI response...');
     let aiResponse;
+    
+    // Set a timeout for the entire AI response generation process
+    const AI_TIMEOUT = 8000; // 8 seconds timeout
+    const timeoutPromise = new Promise<null>((_, reject) => {
+      setTimeout(() => {
+        reject(new Error('AI response generation timed out after ' + AI_TIMEOUT + 'ms'));
+      }, AI_TIMEOUT);
+    });
+    
     try {
-      aiResponse = await generateAIResponseForMessage(
+      // Race against the timeout
+      const responsePromise = generateAIResponseForMessage(
         messageBody,
         fromNumber,
         clientData,
@@ -938,6 +948,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         formattedMessageHistory,
         parsedBody.To
       );
+      
+      aiResponse = await Promise.race([responsePromise, timeoutPromise.then(() => null)]);
+      
+      // Check if the result is null (indicating timeout won)
+      if (aiResponse === null) {
+        throw new Error('AI response generation timed out after ' + AI_TIMEOUT + 'ms');
+      }
       
       console.log('AI response generated:', { 
         responseLength: aiResponse?.response?.length,
@@ -950,10 +967,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } catch (error) {
       console.error('Error generating AI response:', error);
       
-      // Flag this conversation for human attention (without sending fallback message)
+              // Flag this conversation for human attention (without sending fallback message)
       try {
-        // Update the client record to indicate AI is disabled
-        if (clientData && clientData.id && !clientData.id.startsWith('unknown-')) {
+        // Determine if error was a timeout
+        const isTimeout = error instanceof Error && error.message && error.message.includes('timed out');
+        
+        // For timeout errors, don't disable AI completely since this could be temporary
+        if (!isTimeout && clientData && clientData.id && !clientData.id.startsWith('unknown-')) {
           await supabase
             .from('clients')
             .update({
@@ -963,6 +983,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             .eq('id', clientData.id);
           
           console.log('🚫 AI disabled for client due to error');
+        } else if (isTimeout) {
+          console.log('⏱️ Timeout occurred but not disabling AI permanently');
         }
         
         // Store flag in database to mark this client as needing human attention
@@ -973,14 +995,59 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               needs_human_attention: true,
               error_reason: String(error).substring(0, 255),
               flagged_at: new Date().toISOString(),
-              ai_disabled: true
+              ai_disabled: !isTimeout, // Only set AI disabled for non-timeout errors
+              is_timeout: isTimeout
             },
             status: 'error',
             needs_human: true
           })
           .eq('id', messageData.id);
         
-        console.log('⚠️ Conversation flagged for human attention due to AI error');
+        console.log(`⚠️ Conversation flagged for human attention due to ${isTimeout ? 'timeout' : 'AI error'}`);
+        
+        // Try to send a timeout message to the user if this was a timeout
+        if (isTimeout) {
+          try {
+            // Create Twilio client
+            const twilioClient = twilio(
+              process.env.EXPO_PUBLIC_TWILIO_ACCOUNT_SID_LIVE!,
+              process.env.EXPO_PUBLIC_TWILIO_AUTH_TOKEN_LIVE!
+            );
+            
+            // Send a timeout message
+            const timeoutMessage = "I'm processing your request. A team member will get back to you shortly.";
+            const messageOptions = {
+              to: fromNumber,
+              from: parsedBody.To,
+              body: timeoutMessage
+            };
+            
+            const twilioResponse = await twilioClient.messages.create(messageOptions);
+            console.log('✅ Timeout notification sent:', twilioResponse.sid);
+            
+            // Store the outgoing message
+            await supabase
+              .from('messages')
+              .insert({
+                body: timeoutMessage,
+                client_id: clientData.id && !clientData.id.startsWith('unknown-') ? clientData.id : null,
+                company_id: clientData.company_id,
+                direction: 'outbound',
+                message_id: twilioResponse.sid,
+                status: 'sent',
+                to_number: fromNumber,
+                from_number: parsedBody.To,
+                is_ai_response: false,
+                needs_human: true,
+                metadata: {
+                  is_timeout_message: true,
+                  needs_human_attention: true
+                }
+              });
+          } catch (twilioError) {
+            console.error('Error sending timeout message:', twilioError);
+          }
+        }
         
         // Send notification for human attention
         await sendHumanAttentionNotification(clientData, company.name);

@@ -2178,6 +2178,11 @@ OR
     };
     console.log('Starting tool chain loop process...');
     
+    // Add timeout handling to prevent Vercel function timeouts
+    const startTime = Date.now();
+    const MAX_EXECUTION_TIME = 7000; // 7 seconds max (leaving buffer for error handling)
+    let timeoutExceeded = false;
+    
     let currentResponse: ParsedAIResponse = initialResponse;
     let loopCount = 0;
     const MAX_LOOPS = 10; // Safety limit
@@ -2315,8 +2320,46 @@ REQUIRED RESPONSE FORMAT:
 - IMPORTANT: The client MUST specify an EXACT TIME - not just "today" or "tomorrow"
 `;
     
+    // Define timeout handler function to ensure we don't exceed Vercel's 10-second limit
+    const checkTimeoutAndExit = () => {
+      const currentTime = Date.now();
+      if (currentTime - startTime > MAX_EXECUTION_TIME) {
+        console.warn(`⚠️ Execution time limit exceeded (${MAX_EXECUTION_TIME}ms), terminating tool chain loop early`);
+        timeoutExceeded = true;
+        
+        // Create an appropriate response for timeout
+        const currentToolName = currentResponse.tool || "unknown";
+        return {
+          response: `I'm working on your request for ${currentToolName}. Please wait a moment.`,
+          intent: 'scheduling' as const,
+          messageType: 'normal' as const,
+          newTone: company?.tone || 'casual'
+        };
+      }
+      return null;
+    };
+    
     // Keep processing until we get a client message response or reach safety limit
     while (currentResponse.tool && currentResponse.parameters && loopCount < MAX_LOOPS) {
+      // Check if we're approaching the timeout limit
+      const timeoutResponse = checkTimeoutAndExit();
+      if (timeoutResponse) {
+        // Flag this conversation for human attention asynchronously
+        try {
+          if (context.clientId) {
+            // Call the sendInterimMessage function if it exists in the context
+            if (context.sendInterimMessage && typeof context.sendInterimMessage === 'function') {
+              await context.sendInterimMessage(timeoutResponse);
+              console.log('Sent interim message before timeout');
+            }
+          }
+        } catch (notifyError) {
+          console.error('Error notifying about timeout:', notifyError);
+        }
+        
+        return timeoutResponse;
+      }
+      
       loopCount++;
       console.log(`Tool chain loop #${loopCount}: Executing ${currentResponse.tool}`);
 
