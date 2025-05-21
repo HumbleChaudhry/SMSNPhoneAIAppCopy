@@ -826,4 +826,12 @@ export const TIME_CORRECTION_HANDLING = (company: any) => `
     3. The correct timezone for ${company?.city}, ${company?.country}
   * For 4pm in ${company?.city} during DST: Convert to 22:00 UTC (not 23:00 UTC)
   * Verify all UTC conversions are accurate after corrections
+
+- BOOKING CONFIRMATION DATE CONTEXT:
+  * When confirming a booking, ALWAYS maintain date context from the conversation
+  * If client is booking for TOMORROW, your confirmation must use "tomorrow" not "today"
+  * ALWAYS double-check system-returned date parameters (formattedDate, isToday, isTomorrow)
+  * If booking confirmation shows wrong date (e.g., "today" instead of "tomorrow"), CORRECT IT
+  * CRITICAL: booking for 3pm TOMORROW must never be confirmed as "today at 3pm" or with today's date
+  * When in doubt, explicitly confirm with date+time: "You're all set for tomorrow at 3:00 PM MDT"
 `; 

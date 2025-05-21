@@ -502,20 +502,40 @@ const toolHandlers = {
       // Use luxon directly for timezone conversion since we have it imported
       const localMeetingDateTime = DateTime.fromISO(meeting.meeting_time).setZone(timezone);
       
+      // Get current date in the company's timezone for date context comparison
+      const nowInCompanyTZ = DateTime.now().setZone(timezone);
+      const tomorrowInCompanyTZ = nowInCompanyTZ.plus({ days: 1 });
+      
       // Log the conversion for debugging purposes
       console.log(`UTC Time: ${meeting.meeting_time}`);
       console.log(`Local Time: ${localMeetingDateTime.toISO()}`);
       console.log(`Local Timezone: ${timezone}`);
+      console.log(`Current Date in Company TZ: ${nowInCompanyTZ.toISODate()}`);
+      console.log(`Meeting Date in Company TZ: ${localMeetingDateTime.toISODate()}`);
       
-      // Format the date and time properly in the company's local timezone
-      const timeString = formatTimeInTimezone(meeting.meeting_time, timezone, 'h:mm a');
-      const dateString = formatTimeInTimezone(meeting.meeting_time, timezone, 'EEEE, MMMM d');
+      // Format the time
+      const timeString = localMeetingDateTime.toFormat('h:mm a');
+      
+      // Determine if this meeting is for "today" or "tomorrow" in company timezone
+      let dateString = '';
+      const isSameDay = localMeetingDateTime.hasSame(nowInCompanyTZ, 'day');
+      const isTomorrow = localMeetingDateTime.hasSame(tomorrowInCompanyTZ, 'day');
+      
+      if (isSameDay) {
+        dateString = 'today';
+      } else if (isTomorrow) {
+        dateString = 'tomorrow';
+      } else {
+        // For other dates, use full format
+        dateString = localMeetingDateTime.toFormat('EEEE, MMMM d');
+      }
       
       // Include timezone abbreviation for clarity
       const tzAbbr = localMeetingDateTime.toFormat('ZZZZ');
       const formattedTimeWithTZ = `${timeString} ${tzAbbr}`;
       
       console.log(`Formatted time with timezone: ${formattedTimeWithTZ}`);
+      console.log(`Date context: ${dateString}`);
 
       return {
         content: [{
@@ -527,7 +547,9 @@ const toolHandlers = {
             formattedDate: dateString,
             serviceName: meetingType?.name || 'Car Wash',
             duration: meetingType?.duration || 60,
-            meetingTime: meeting.meeting_time // Include the raw UTC time
+            meetingTime: meeting.meeting_time, // Include the raw UTC time
+            isToday: isSameDay,
+            isTomorrow: isTomorrow
           })
         }]
       };
