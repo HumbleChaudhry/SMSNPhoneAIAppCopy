@@ -2207,6 +2207,17 @@ OR
       hasVerifiedAppointments: boolean;
       // Store pending createMeeting parameters when redirecting to checkAvailability
       pendingCreateMeetingParams?: any;
+      // Store the last validated meeting time to maintain context between messages
+      lastValidatedMeetingTime?: string;
+      // Store conversation context from previous messages
+      lastConversationContext?: {
+        requestedTime?: string;
+        requestedDate?: string;
+        requestedService?: string;
+        lastToolName?: string;
+        lastToolResult?: any;
+        checkedUtcTime?: string;
+      }
     } = {
       hasCheckedAvailability: false,
       hasCheckedMeetingTypes: false,
@@ -2215,7 +2226,11 @@ OR
       needsResponse: true, // Always ensure a response by default
       isUrgentBookingRequest: false, // Let the AI determine urgency without pattern matching
       hasProperReasoning: false,
-      hasVerifiedAppointments: false
+      hasVerifiedAppointments: false,
+      lastConversationContext: {
+        lastToolName: '',
+        lastToolResult: null
+      }
     };
     
     console.log('Starting tool chain loop process...');
@@ -2611,7 +2626,18 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
       
       // 2. Validation - enforce check availability before creating meeting
       if (currentResponse.tool === 'createMeeting') {
-                  // Check if we've verified availability already
+        // Check if we should use the previously validated meeting time from a previous message
+        if (toolState.lastValidatedMeetingTime && 
+            (!currentResponse.parameters.meetingTime || 
+             currentResponse.parameters.meetingTime !== toolState.lastValidatedMeetingTime)) {
+          
+          console.log(`Restoring previously validated meeting time: ${toolState.lastValidatedMeetingTime} instead of ${currentResponse.parameters.meetingTime}`);
+          
+          // The AI might have forgotten the time that was previously confirmed, restore it
+          currentResponse.parameters.meetingTime = toolState.lastValidatedMeetingTime;
+        }
+                  
+        // Check if we've verified availability already
         if (!toolState.hasCheckedAvailability) {
           console.warn('Attempt to create meeting without checking availability first - doing availability check inline');
           
@@ -2650,6 +2676,16 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
                     // Time is available! Proceed directly with createMeeting
                     console.log('Time is available, proceeding with booking');
                     toolState.hasCheckedAvailability = true;
+                    
+                    // Store the validated meeting time in UTC format to maintain context between messages
+                    toolState.lastValidatedMeetingTime = currentResponse.parameters.meetingTime;
+                    
+                    // Store context about what we're booking
+                    if (toolState.lastConversationContext) {
+                      toolState.lastConversationContext.checkedUtcTime = currentResponse.parameters.meetingTime;
+                      toolState.lastConversationContext.lastToolName = 'checkAvailability';
+                      toolState.lastConversationContext.lastToolResult = parsedResult;
+                    }
                     
                     // Continue with original parameters
                   continue;
@@ -2785,6 +2821,22 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
         
         // Execute the tool with timeout
         try {
+          // Check for conversation context that needs to be maintained
+          // Store information about what we're about to execute
+          if (toolState.lastConversationContext) {
+            toolState.lastConversationContext.lastToolName = currentResponse.tool;
+            
+            // Specifically for checkAvailability and createMeeting, preserve time information
+            if (currentResponse.tool === 'checkAvailability') {
+              toolState.lastConversationContext.checkedUtcTime = currentResponse.parameters.meetingTime;
+              console.log(`Storing meeting time context: ${currentResponse.parameters.meetingTime}`);
+            } else if (currentResponse.tool === 'createMeeting') {
+              // If we're creating a meeting, log what exact time we're using
+              console.log(`Creating meeting with time: ${currentResponse.parameters.meetingTime}`);
+              console.log(`Using previously validated time: ${toolState.lastValidatedMeetingTime || 'none'}`);
+            }
+          }
+
           // Create a promise for the tool execution
           const toolPromise = handler(currentResponse.parameters, {});
           
@@ -3252,12 +3304,26 @@ ${CONVERSATION_CONTEXT_MEMORY_REQUIREMENT}
       }
       
       // Create feedback prompt with full context
+      // First, attach context about any previously validated meeting time
+      let contextualizedPrompt = prompt;
+      
+      if (toolState.lastValidatedMeetingTime) {
+        const contextNote = `\n\nIMPORTANT CONTEXT: A time of ${toolState.lastValidatedMeetingTime} was previously validated and should be used for any booking. This time was confirmed in a previous message.`;
+        contextualizedPrompt = contextualizedPrompt + contextNote;
+        console.log('Adding time context to prompt for maintaining time between messages');
+      }
+      
+      if (toolState.lastConversationContext?.checkedUtcTime) {
+        const contextNote = `\n\nCONVERSATION CONTEXT: The client previously confirmed a time that converted to ${toolState.lastConversationContext.checkedUtcTime} in UTC.`;
+        contextualizedPrompt = contextualizedPrompt + contextNote;
+      }
+      
       const toolFeedbackPrompt = this.createToolFeedbackPrompt(
         toolResult,
         currentResponse.tool || "",
         currentResponse.parameters,
         toolResult?.isError || false,
-        prompt,
+        contextualizedPrompt,
         messageHistory,
         company
       ) + '\n\n' + TIME_CORRECTION_HANDLING(company);
