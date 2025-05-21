@@ -4,7 +4,14 @@ import twilio from 'twilio';
 import mcpServer, { toolHandlers } from '../mcp/server';
 import { z } from 'zod';
 import { GoogleGenerativeAI } from "@google/generative-ai";
-import { CREATE_MEETING_AVAILABILITY_CHECK_REQUIREMENT, CONVERSATION_CONTEXT_MEMORY_REQUIREMENT } from './instructions';
+import { 
+  CREATE_MEETING_AVAILABILITY_CHECK_REQUIREMENT, 
+  CONVERSATION_CONTEXT_MEMORY_REQUIREMENT,
+  TIMEZONE_CONVERSION_FEEDBACK_INSTRUCTIONS,
+  REASONING_CHAIN_INSTRUCTIONS,
+  PAST_MEETINGS_INSTRUCTIONS,
+  TIME_CORRECTION_HANDLING
+} from './instructions';
 
 // Define interfaces inline to reduce serverless function count
 // CompanyKnowledge interface
@@ -3215,7 +3222,7 @@ ${CONVERSATION_CONTEXT_MEMORY_REQUIREMENT}
         prompt,
         messageHistory,
         company
-      );
+      ) + '\n\n' + TIME_CORRECTION_HANDLING(company);
       
       // Determine if we need to add special instructions for sequence issues
       let finalFeedbackPrompt = toolFeedbackPrompt;

@@ -74,6 +74,19 @@ export const CONVERSATION_CONTEXT_INSTRUCTIONS = `
 - Sentences like "Book me for Initial Consultation" provide BOTH intent AND service type
 - The phrase "Book me for X" means they want service type X
 
+⚠️⚠️ TEMPORAL CONTEXT PRESERVATION - ABSOLUTELY CRITICAL ⚠️⚠️
+- MAINTAIN date references (today/tomorrow/next week) throughout the ENTIRE conversation
+- When "tomorrow" is established as the booking date, ALL subsequent time references apply to TOMORROW
+- When "today" is established as the booking date, ALL subsequent time references apply to TODAY
+- Date context PERSISTS until EXPLICITLY changed by the client
+- If discussing booking for TOMORROW at 3pm, and client says "No I meant 4pm", this is STILL for TOMORROW
+- When client corrects ONLY the time, DO NOT change the date context
+- Date references have CONVERSATION-LEVEL persistence and apply to ALL subsequent messages
+- Context order of priority:
+  1. Explicit date+time mentions ("tomorrow at 4pm")
+  2. Explicit time corrections with implied date ("No, 4pm!")
+  3. Previously established date context with new time
+
 ⚠️⚠️ CRITICAL REFERENCE RESOLUTION - REQUIRED FOR EVERY MESSAGE ⚠️⚠️
 - When client asks "Did you book it?" or similar questions:
   * ALWAYS check what was MOST RECENTLY discussed in previous messages
@@ -102,6 +115,20 @@ export const CONVERSATION_CONTEXT_INSTRUCTIONS = `
   * The database record is WRONG or irrelevant to current conversation
 - This rule OVERRIDES all other conflicting instructions
 - Client-mentioned times have ABSOLUTE PRIORITY over all other data sources
+
+⚠️⚠️ TIME CORRECTION WITHIN CONVERSATION CONTEXT ⚠️⚠️
+- When a client corrects a time while discussing a future appointment:
+  * EXAMPLE: Discussing booking for TOMORROW at 3pm
+  * Client says: "No I said 4pm!"
+  * CORRECT RESPONSE: "I apologize. You're right - 4pm tomorrow it is."
+  * INCORRECT RESPONSE: "Do you want 4pm today?"
+- ALWAYS maintain the date/day context when time corrections occur
+- Time corrections apply within the CURRENT TEMPORAL CONTEXT of the conversation
+- If the conversation has established "tomorrow" as the booking day, time corrections apply to TOMORROW
+- If correcting an appointment that was already booked incorrectly:
+  * Verify what the client actually wanted (both time AND date)
+  * Acknowledge the error explicitly
+  * Fix ONLY what needs correction (often just the time, not the date)
 `;
 
 // Common booking confirmation instructions
@@ -753,4 +780,50 @@ export const CONVERSATION_CONTEXT_MEMORY_REQUIREMENT = `
 - NEVER proceed with booking without the client explicitly stating an hour (e.g., "2pm" or "14:00")
 - This rule OVERRIDES ALL OTHER BOOKING INSTRUCTIONS and is ABSOLUTELY MANDATORY
 - EVEN if client is impatient or sends follow-up messages, NEVER book without a time
+`;
+
+export const TIME_CORRECTION_HANDLING = (company: any) => `
+⚠️⚠️ TIME CORRECTION HANDLING - CRITICAL INSTRUCTION ⚠️⚠️
+- When client corrects a time (e.g., "No, I said 4pm!"), you MUST:
+  1. ACKNOWLEDGE their correction immediately
+  2. MAINTAIN the previously established date context (today/tomorrow)
+  3. NEVER change the date unless explicitly instructed by the client
+  4. Use the CORRECTED time with the ORIGINAL date reference
+
+- TEMPORAL CONTEXT PRESERVATION RULES:
+  * If discussing "tomorrow" and client corrects the time, it's still for TOMORROW
+  * If discussing "today" and client corrects the time, it's still for TODAY
+  * The date context PERSISTS across the entire conversation until explicitly changed
+  * When client says "No, X time" they are ONLY correcting the TIME, not the DATE
+
+- EXAMPLES OF CORRECT HANDLING:
+  * Context: Discussing booking for tomorrow at 3pm
+  * Client: "No, I said 4pm!"
+  * CORRECT: "I apologize. To confirm, you want to book for 4pm tomorrow (${company?.city}, ${company?.country} time)?"
+  * INCORRECT: "Would you like to book for 4pm today?"
+
+  * Context: Discussing appointment for next Tuesday at 10am
+  * Client: "I meant 11am"
+  * CORRECT: "Thanks for the correction. I'll book you for 11am next Tuesday."
+  * INCORRECT: "Would you like to book for 11am tomorrow?"
+
+- FULL CONTEXTUAL CONTINUITY:
+  * WHEN discussing booking for tomorrow and client specifies a service
+  * THEN client corrects the time
+  * The correction applies to the TOMORROW booking, not today
+  * Maintain ALL previous context (date, service type) while updating ONLY the corrected time
+
+- DATE INFERENCE FROM CONVERSATION:
+  * In a conversation about "tomorrow", ALL times mentioned refer to TOMORROW unless explicitly stated otherwise
+  * When client corrects a time, the correction applies within the CURRENT temporal context
+  * Day references (today/tomorrow) have CONVERSATION-LEVEL scope
+  * Time references have MESSAGE-LEVEL scope but inherit the current day context
+
+- UTC CONVERSION FOR CORRECTED TIMES:
+  * When client corrects a time, RECALCULATE the UTC conversion based on:
+    1. The corrected local time (e.g., 4pm instead of 3pm)
+    2. The preserved date context from the conversation
+    3. The correct timezone for ${company?.city}, ${company?.country}
+  * For 4pm in ${company?.city} during DST: Convert to 22:00 UTC (not 23:00 UTC)
+  * Verify all UTC conversions are accurate after corrections
 `; 
