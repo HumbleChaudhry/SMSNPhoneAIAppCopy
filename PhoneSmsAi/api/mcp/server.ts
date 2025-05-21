@@ -4,7 +4,7 @@ const { McpServer, ResourceTemplate } = require('@modelcontextprotocol/sdk/dist/
 import { z } from "zod";
 import { supabase } from "../../lib/supabase-api";
 import { DateTime } from 'luxon';
-import { getTimezoneFromLocation, convertToUTC } from "../../src/utils/timezones";
+import { getTimezoneFromLocation, convertToUTC, formatTimeInTimezone, convertToTimezone } from "../../src/utils/timezones";
 
 // Add type for McpServer
 type McpServerType = typeof McpServer;
@@ -496,18 +496,26 @@ const toolHandlers = {
         };
       }
 
-      // Format the time in a human-readable way
-      const meetingDate = new Date(meeting.meeting_time);
-      const timeString = meetingDate.toLocaleTimeString('en-US', { 
-        hour: 'numeric', 
-        minute: '2-digit',
-        hour12: true 
-      });
-      const dateString = meetingDate.toLocaleDateString('en-US', { 
-        weekday: 'long',
-        month: 'long',
-        day: 'numeric' 
-      });
+      // Format the time in a human-readable way using proper timezone conversion
+      console.log(`Converting meeting time from UTC (${meeting.meeting_time}) to local timezone (${timezone})`);
+      
+      // Use luxon directly for timezone conversion since we have it imported
+      const localMeetingDateTime = DateTime.fromISO(meeting.meeting_time).setZone(timezone);
+      
+      // Log the conversion for debugging purposes
+      console.log(`UTC Time: ${meeting.meeting_time}`);
+      console.log(`Local Time: ${localMeetingDateTime.toISO()}`);
+      console.log(`Local Timezone: ${timezone}`);
+      
+      // Format the date and time properly in the company's local timezone
+      const timeString = formatTimeInTimezone(meeting.meeting_time, timezone, 'h:mm a');
+      const dateString = formatTimeInTimezone(meeting.meeting_time, timezone, 'EEEE, MMMM d');
+      
+      // Include timezone abbreviation for clarity
+      const tzAbbr = localMeetingDateTime.toFormat('ZZZZ');
+      const formattedTimeWithTZ = `${timeString} ${tzAbbr}`;
+      
+      console.log(`Formatted time with timezone: ${formattedTimeWithTZ}`);
 
       return {
         content: [{
@@ -515,7 +523,7 @@ const toolHandlers = {
           text: JSON.stringify({
             success: true,
             meeting,
-            formattedTime: timeString,
+            formattedTime: formattedTimeWithTZ,
             formattedDate: dateString,
             serviceName: meetingType?.name || 'Car Wash',
             duration: meetingType?.duration || 60,
@@ -1359,6 +1367,17 @@ async function checkAvailability(params: CheckAvailabilityParams) {
       if (isNaN(meetingTime.getTime())) {
         throw new Error('Invalid date format');
       }
+      
+      // Add additional validation for timezone correctness
+      // Parse the date with DateTime for better timezone handling
+      const parsedDateTime = DateTime.fromISO(meetingTimeStr);
+      if (!parsedDateTime.isValid) {
+        console.error('Meeting time is not a valid ISO string:', meetingTimeStr);
+        throw new Error('Invalid meeting time format');
+      }
+      
+      // Verify the hour to catch potential timezone issues
+      console.log(`Parsed meeting hour (UTC): ${parsedDateTime.hour}`);
       
       // If we get here, we know meetingTime is valid
       console.log(`Valid meeting time: ${meetingTime.toISOString()}`);
