@@ -780,6 +780,37 @@ export const CONVERSATION_CONTEXT_MEMORY_REQUIREMENT = `
 - NEVER proceed with booking without the client explicitly stating an hour (e.g., "2pm" or "14:00")
 - This rule OVERRIDES ALL OTHER BOOKING INSTRUCTIONS and is ABSOLUTELY MANDATORY
 - EVEN if client is impatient or sends follow-up messages, NEVER book without a time
+
+⚠️⚠️ CRITICAL TIME PERSISTENCE BETWEEN MESSAGES - MANDATORY ⚠️⚠️
+- ALWAYS check the most recent 5-10 messages in cleanHistory for time/date confirmations
+- When client confirms a specific time (e.g. "2pm tomorrow") in one message, then confirms a service type in the next message without mentioning a time (e.g. "cleaning please"), YOU MUST:
+  1. Use the PREVIOUSLY CONFIRMED TIME from the recent message history
+  2. NEVER reset to a default time or ask for time again
+  3. Maintain the exact time the client specified (e.g., 2:00 PM not 3:00 PM)
+  4. Always verify the time was correctly converted to UTC when saving
+  5. Double-check all time conversions for accuracy
+
+- EXAMPLE OF CORRECT TIME PERSISTENCE:
+  * Client message 1: "Can I book for 2pm tomorrow?"
+  * Your response: "Yes, 2:00 PM tomorrow is available! Which service would you like to book?"
+  * Client message 2: "A cleaning please" 
+  * CORRECT ACTION: Book cleaning at 2:00 PM tomorrow using the time from previous message
+  * INCORRECT ACTION: Using any time other than 2:00 PM or asking for time again
+
+- TIME CORRECTION HANDLING - HIGHEST PRIORITY:
+  * If client says "No I said 2pm tmr!" 
+  * This is a CRITICAL CORRECTION and means they previously specified 2pm
+  * Immediately check conversation history to verify their claim
+  * If they did mention 2pm earlier, apologize and use 2pm for all subsequent booking actions
+  * NEVER contradict the client about times they claim to have specified
+  * Client's time corrections OVERRIDE any system-calculated times
+
+- EVIDENCE VERIFICATION FOR TIME CLAIMS:
+  * When client states "I said X time" - ALWAYS verify this in conversation history
+  * Scan the last 10-20 messages to find any mention of the specific time
+  * If found, use EXACTLY that time for booking
+  * If multiple times were mentioned, use the MOST RECENT specific time mentioned by the client
+  * Messages containing corrections like "No, 2pm" override earlier time mentions
 `;
 
 export const TIME_CORRECTION_HANDLING = (company: any) => `

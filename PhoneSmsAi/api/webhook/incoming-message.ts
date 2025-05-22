@@ -931,7 +931,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let aiResponse;
     
     // Set a timeout for the entire AI response generation process
-    const AI_TIMEOUT = 8000; // 8 seconds timeout
+    const AI_TIMEOUT = 180000; // 3 minutes timeout (increased from 8 seconds)
     const timeoutPromise = new Promise<null>((_, reject) => {
       setTimeout(() => {
         reject(new Error('AI response generation timed out after ' + AI_TIMEOUT + 'ms'));
