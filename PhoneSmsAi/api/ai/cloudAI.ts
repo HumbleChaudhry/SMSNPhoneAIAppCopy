@@ -1028,25 +1028,11 @@ TOOLS:
         
         // Create an AbortController with a timeout
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => {
-          controller.abort();
-          console.log('Gemini API request timed out after 60 seconds');
-        }, 60000); // 60 second timeout
+        const         timeoutId = setTimeout(() => {          controller.abort();          console.log('Gemini API request timed out after 5 seconds');        }, 5000); // 5 second timeout - optimized for fast response
         
         let result;
         try {
-          // Configure request options based on available API
-          const requestOptions = {
-            // Add the signal from AbortController
-            signal: controller.signal
-          };
-          
-          // Add retry logic for Gemini API calls
-          let retryCount = 0;
-          const maxRetries = 3;
-          
-          // Initialize result as null/undefined
-          result = undefined;
+                    // Configure request options based on available API          const requestOptions = {            // Add the signal from AbortController            signal: controller.signal          };                    // Add retry logic for Gemini API calls - reduced for speed          let retryCount = 0;          const maxRetries = 1;                    // Initialize result as null/undefined          result = undefined;
           
           while (retryCount <= maxRetries) {
             try {
@@ -1069,8 +1055,7 @@ TOOLS:
               // Otherwise, log the error and wait before retrying
               console.log(`API call failed (attempt ${retryCount}/${maxRetries + 1}): ${apiError.message}. Retrying...`);
               
-              // Wait increasing amount of time between retries (exponential backoff)
-              const delay = Math.min(1000 * Math.pow(2, retryCount - 1), 10000);
+                            // Wait minimal time between retries for speed              const delay = 200; // Very fast retry delay
               await new Promise(resolve => setTimeout(resolve, delay));
             }
           }
@@ -1084,7 +1069,7 @@ TOOLS:
           // Check if this was an abort error
           if (error.name === 'AbortError') {
             console.error('API request timed out');
-            throw new Error('API request timed out after 60 seconds');
+            throw new Error('API request timed out after 5 seconds');
           }
           
           // Re-throw other errors
@@ -1261,9 +1246,7 @@ TOOLS:
     const toolCallEfficiencyNote = TOOL_CALL_EFFICIENCY_INSTRUCTIONS;
 
     return `
-You are an AI assistant for ${knowledge.about || 'a business'}. 
-
-${REASONING_CHAIN_INSTRUCTIONS}
+You are an AI assistant for ${knowledge.about || 'a business'}. ⚠️⚠️⚠️ SPEED AND EFFICIENCY PRIORITY ⚠️⚠️⚠️- RESPOND QUICKLY AND DECISIVELY - you have limited time to process requests- BE CONCISE in your reasoning - keep analysis brief but accurate- MINIMIZE TOOL CALLS - only use tools when absolutely necessary- MAKE QUICK DECISIONS based on available information- AVOID LENGTHY EXPLANATIONS - be direct and helpful${REASONING_CHAIN_INSTRUCTIONS}
 
 ${RESCHEDULING_VERIFICATION_INSTRUCTIONS}
 
@@ -2185,7 +2168,7 @@ OR
     
     let currentResponse: ParsedAIResponse = initialResponse;
     let loopCount = 0;
-    const MAX_LOOPS = 10; // Safety limit
+    const MAX_LOOPS = 4; // Reduced for faster execution
     let lastToolResult: any = null;
     let isLastToolError = false;
     let finalMessage: string | null = null;
