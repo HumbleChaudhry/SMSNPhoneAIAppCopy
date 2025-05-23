@@ -300,19 +300,20 @@ export class CloudAIService {
         console.log('First message timestamp:', messageHistory[0].timestamp);
       }
       
-      // Process message history in chronological order (oldest to newest)
+      // Process message history - keep recent messages for AI context
       const cleanHistory = messageHistory
         .filter(msg => msg && typeof msg.body === 'string' && msg.body.trim().length > 0)
         .slice() // Create a copy of the array to avoid modifying the original
-        .reverse() // Reverse to make oldest messages first, newest last
         .map((msg, index) => ({
           direction: msg.direction,
           body: msg.body.replace(/<[^>]+>|```[\s\S]*?```/g, '').trim(),
           timestamp: msg.timestamp, // Use the timestamp directly from the message
-          index: index // Now index 0 is oldest message, increasing indexes are newer messages
+          index: index // Index for reference
         }));
         
-      console.log('Clean history (showing first 5 messages - oldest first):', JSON.stringify(cleanHistory.slice(0, 5).map(m => ({
+      // For AI context, show recent messages (but maintain chronological order in full history)
+      const recentHistoryForLogging = cleanHistory.slice(0, 5); // Most recent messages first
+      console.log('Clean history (showing first 5 messages - most recent first):', JSON.stringify(recentHistoryForLogging.map(m => ({
         direction: m.direction,
         body: m.body,
         timestamp: m.timestamp,
@@ -2175,7 +2176,7 @@ OR
     
     // Add timeout handling to prevent Vercel function timeouts
     const startTime = Date.now();
-    const MAX_EXECUTION_TIME = 7000; // 7 seconds max (leaving buffer for error handling)
+    const MAX_EXECUTION_TIME = 18000; // 18 seconds max (leaving 2 seconds buffer for error handling)
     let timeoutExceeded = false;
     
     let currentResponse: ParsedAIResponse = initialResponse;

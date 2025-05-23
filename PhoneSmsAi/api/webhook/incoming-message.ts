@@ -931,7 +931,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let aiResponse;
     
     // Set a timeout for the entire AI response generation process
-    const AI_TIMEOUT = 7000; // 7 seconds - optimized for Vercel serverless limits
+    const AI_TIMEOUT = 20000; // 20 seconds - increased for more processing time
     const timeoutPromise = new Promise<null>((_, reject) => {
       setTimeout(() => {
         reject(new Error('AI response generation timed out after ' + AI_TIMEOUT + 'ms'));
@@ -967,13 +967,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     } catch (error) {
       console.error('Error generating AI response:', error);
       
-              // Flag this conversation for human attention (without sending fallback message)
-      try {
-        // Determine if error was a timeout
-        const isTimeout = error instanceof Error && error.message && error.message.includes('timed out');
+      // Check if error was a timeout
+      const isTimeout = error instanceof Error && error.message && error.message.includes('timed out');
+      
+      if (isTimeout) {
+        console.log('⏱️ Timeout occurred but not disabling AI permanently');
+        console.log('⚠️ Conversation flagged for human attention due to timeout');
         
-        // For timeout errors, don't disable AI completely since this could be temporary
-        if (!isTimeout && clientData && clientData.id && !clientData.id.startsWith('unknown-')) {
+        // Flag for human attention without sending a message
+        await sendHumanAttentionNotification(clientData, company.name);
+        
+        // Return early without sending any message to client
+        return res.status(200).send('<Response></Response>');
+      } else {
+        // For non-timeout errors, don't disable AI completely since this could be temporary
+        if (clientData && clientData.id && !clientData.id.startsWith('unknown-')) {
           await supabase
             .from('clients')
             .update({
@@ -983,8 +991,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             .eq('id', clientData.id);
           
           console.log('🚫 AI disabled for client due to error');
-        } else if (isTimeout) {
-          console.log('⏱️ Timeout occurred but not disabling AI permanently');
         }
         
         // Store flag in database to mark this client as needing human attention
@@ -995,8 +1001,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               needs_human_attention: true,
               error_reason: String(error).substring(0, 255),
               flagged_at: new Date().toISOString(),
-              ai_disabled: !isTimeout, // Only set AI disabled for non-timeout errors
-              is_timeout: isTimeout
+              ai_disabled: false, // Only set AI disabled for non-timeout errors
+              is_timeout: false
             },
             status: 'error',
             needs_human: true
@@ -1051,8 +1057,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         
         // Send notification for human attention
         await sendHumanAttentionNotification(clientData, company.name);
-      } catch (notifyError) {
-        console.error('Failed to flag conversation for human attention:', notifyError);
       }
       
       // Return early without sending any message
