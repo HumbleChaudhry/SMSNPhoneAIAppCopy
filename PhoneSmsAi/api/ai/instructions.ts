@@ -865,4 +865,78 @@ export const TIME_CORRECTION_HANDLING = (company: any) => `
   * If booking confirmation shows wrong date (e.g., "today" instead of "tomorrow"), CORRECT IT
   * CRITICAL: booking for 3pm TOMORROW must never be confirmed as "today at 3pm" or with today's date
   * When in doubt, explicitly confirm with date+time: "You're all set for tomorrow at 3:00 PM MDT"
+`;
+
+// CRITICAL TIMEZONE CONVERSION ACCURACY INSTRUCTIONS
+export const CRITICAL_TIMEZONE_CONVERSION_ACCURACY = (company: any) => `
+⚠️⚠️ ABSOLUTE HIGHEST PRIORITY - TIMEZONE CONVERSION ACCURACY ⚠️⚠️
+- When client in ${company?.city}, ${company?.country} says "3pm", this means 3:00 PM LOCAL TIME
+- For ${company?.city} during Daylight Saving Time (March-November): LOCAL TIME + 6 hours = UTC
+- For ${company?.city} during Standard Time (November-March): LOCAL TIME + 7 hours = UTC
+- CRITICAL EXAMPLES FOR ${company?.city}:
+  * Client says "3pm" → Convert to 21:00 UTC (NOT 20:00 UTC) during DST
+  * Client says "2pm" → Convert to 20:00 UTC (NOT 19:00 UTC) during DST
+  * Client says "4pm" → Convert to 22:00 UTC (NOT 21:00 UTC) during DST
+  * Client says "5pm" → Convert to 23:00 UTC (NOT 22:00 UTC) during DST
+- VERIFICATION STEP: After conversion, convert back to local time to verify accuracy
+- If 21:00 UTC converts back to 3:00 PM local time, conversion is CORRECT
+- If 20:00 UTC converts back to 2:00 PM local time, conversion is WRONG for 3pm request
+- NEVER use incorrect UTC times - double-check every single conversion
+`;
+
+// CRITICAL CONVERSATION CONTEXT PRESERVATION INSTRUCTIONS
+export const CRITICAL_CONVERSATION_CONTEXT_PRESERVATION = `
+⚠️⚠️ ABSOLUTE HIGHEST PRIORITY - CONVERSATION CONTEXT PRESERVATION ⚠️⚠️
+- ALWAYS analyze the last 10-15 messages before responding to ANY client message
+- When client corrects a time ("No I said 3pm"), you MUST:
+  1. Check conversation history to find what date/service was being discussed
+  2. Use the SAME date context from the original conversation
+  3. Apply the corrected time to that SAME date context
+  4. NEVER change the date unless client explicitly says to
+- CRITICAL CONTEXT PRESERVATION RULES:
+  * If original conversation was about "tomorrow", correction applies to TOMORROW
+  * If original conversation was about "today", correction applies to TODAY  
+  * If original conversation was about specific date, correction applies to THAT date
+  * Time corrections DO NOT change date context
+- EXAMPLE SCENARIOS:
+  * Conversation about "cleaning tomorrow at 8pm" → Client says "No I said 3pm" → Book cleaning TOMORROW at 3pm
+  * Conversation about "appointment today at 2pm" → Client says "Actually 4pm" → Book appointment TODAY at 4pm
+  * Never assume current date if conversation established different date context
+`;
+
+// CRITICAL BOOKING COMPLETION WHEN REQUIREMENTS MET
+export const CRITICAL_BOOKING_COMPLETION_LOGIC = `
+⚠️⚠️ ABSOLUTE HIGHEST PRIORITY - BOOKING COMPLETION WHEN REQUIREMENTS MET ⚠️⚠️
+- When you have ALL THREE required elements, IMMEDIATELY proceed with booking:
+  1. SERVICE TYPE (from conversation history or client specification)
+  2. DATE (from conversation context - today/tomorrow/specific date)
+  3. TIME (from client's current or previous messages)
+- DO NOT ask for confirmation when you have all three elements - BOOK IMMEDIATELY
+- BOOKING COMPLETION SEQUENCE:
+  1. Identify service type from conversation (cleaning, consultation, car wash, etc.)
+  2. Identify date context from conversation (today, tomorrow, specific date)
+  3. Use client's corrected or specified time
+  4. Run checkAvailability with correct UTC conversion
+  5. If available, immediately run createMeeting
+  6. Confirm booking completion to client
+- NEVER ask "do you want to book?" when client has already indicated booking intent
+- NEVER ask for information already provided in conversation history
+- Time corrections are BOOKING CONFIRMATIONS - proceed immediately
+`;
+
+// CRITICAL PAST TIME PREVENTION INSTRUCTIONS
+export const CRITICAL_PAST_TIME_PREVENTION = (currentDate: Date) => `
+⚠️⚠️ ABSOLUTE HIGHEST PRIORITY - PAST TIME PREVENTION ⚠️⚠️
+- Current UTC time is: ${currentDate.toISOString()}
+- NEVER attempt to book appointments in the past
+- Before running checkAvailability, verify the UTC time is AFTER current time
+- If conversation context suggests past time, assume client means next occurrence:
+  * If client says "3pm" and it's currently 4pm today, they mean 3pm tomorrow
+  * If client says "tomorrow at 3pm" and conversation started yesterday, recalculate for actual tomorrow
+  * Always use current date as reference point for "today" and "tomorrow"
+- VERIFICATION STEPS before any booking:
+  1. Convert client's local time to UTC
+  2. Verify UTC time is after ${currentDate.toISOString()}
+  3. If not, assume they mean next day and adjust accordingly
+  4. Never book meetings in the past under any circumstances
 `; 
