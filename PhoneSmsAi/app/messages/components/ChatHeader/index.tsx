@@ -10,6 +10,8 @@ import { ChatTheme, Client } from '../../types';
 import { useCallStore } from '../../../../src/stores/CallStore';
 import CallScreen from '../../../components/call/CallScreen';
 import { supabase } from '../../../../lib/supabase';
+import { useMessageStore } from '../../../../src/stores/MessageStore';
+import { useClientStore } from '../../../../src/stores/ClientStore';
 
 interface ChatHeaderProps {
   client: Client | null;
@@ -104,24 +106,113 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
     if (!client || isUnsavedContact) return;
 
     try {
-      // Update client preferences to re-enable AI
-      const updatedPreferences = {
-        ...(client.preferences || {}),
-        aiAutoResponseEnabled: true
-      };
-
-      // Update client in database
-      await supabase
-        .from('clients')
-        .update({
-          preferences: updatedPreferences
+      console.log('Clearing human attention status for client:', client.id);
+      
+      // IMMEDIATE UI UPDATE - update local state first for instant feedback
+      useMessageStore.setState((state) => ({
+        messages: state.messages.map((msg) => {
+          // Clear human attention flags from messages for this conversation
+          const isThisConversation = 
+            (msg.client_id === client.id) ||
+            (msg.from_number === client.phone) ||
+            (msg.to_number === client.phone);
+            
+          if (isThisConversation && ((msg as any).needs_human || 
+              (msg.metadata && ((msg.metadata as any).needs_human_attention || (msg.metadata as any).intent === 'needs_human')))) {
+            
+            const updatedMetadata = msg.metadata ? { ...msg.metadata } : undefined;
+            if (updatedMetadata) {
+              delete (updatedMetadata as any).needs_human_attention;
+              if ((updatedMetadata as any).intent === 'needs_human') {
+                delete (updatedMetadata as any).intent;
+              }
+            }
+            
+            return {
+              ...msg,
+              ...(msg as any).needs_human !== undefined && { needs_human: false },
+              metadata: updatedMetadata
+            } as any;
+          }
+          return msg;
         })
-        .eq('id', client.id);
+      }));
 
-      // Call the provided callback to update UI
+      // Update client store immediately
+      useClientStore.setState((state) => ({
+        clients: state.clients.map((c) => 
+          c.id === client.id 
+            ? { 
+                ...c, 
+                preferences: { 
+                  ...(c.preferences || {}), 
+                  aiAutoResponseEnabled: true 
+                } 
+              }
+            : c
+        )
+      }));
+
+      // Call the provided callback to update parent component immediately
       if (onClearHumanAttention) {
         onClearHumanAttention();
       }
+
+      // Background database operations - don't await these to keep UI responsive
+      Promise.all([
+        // Update client preferences
+        supabase
+          .from('clients')
+          .update({
+            preferences: {
+              ...(client.preferences || {}),
+              aiAutoResponseEnabled: true
+            }
+          })
+          .eq('id', client.id),
+
+        // Clear needs_human flags
+        supabase
+          .from('messages')
+          .update({ needs_human: false })
+          .or(`and(from_number.eq.${client.phone}),and(to_number.eq.${client.phone}),and(client_id.eq.${client.id})`)
+          .eq('needs_human', true),
+
+        // Get and update messages with human attention metadata
+        (async () => {
+          const { data: messagesWithMetadata } = await supabase
+            .from('messages')
+            .select('id, metadata')
+            .or(`and(from_number.eq.${client.phone}),and(to_number.eq.${client.phone}),and(client_id.eq.${client.id})`)
+            .not('metadata', 'is', null);
+
+          if (messagesWithMetadata) {
+            const updatePromises = messagesWithMetadata
+              .filter(msg => msg.metadata && 
+                (msg.metadata.needs_human_attention || msg.metadata.intent === 'needs_human'))
+              .map(msg => {
+                const updatedMetadata = { ...msg.metadata };
+                delete updatedMetadata.needs_human_attention;
+                if (updatedMetadata.intent === 'needs_human') {
+                  delete updatedMetadata.intent;
+                }
+                
+                return supabase
+                  .from('messages')
+                  .update({ metadata: updatedMetadata })
+                  .eq('id', msg.id);
+              });
+
+            return Promise.all(updatePromises);
+          }
+        })()
+      ]).then(() => {
+        console.log('Human attention cleared successfully in database');
+      }).catch((error) => {
+        console.error('Error clearing human attention in database:', error);
+        // Don't revert UI state - user experience is more important than perfect consistency
+      });
+      
     } catch (error) {
       console.error('Error clearing human attention status:', error);
     }
@@ -145,7 +236,7 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
         />
 
         <TouchableOpacity
-          style={[styles.headerTextContainer, needsHumanAttention && styles.headerTextContainerNarrower]}
+          style={styles.headerTextContainer}
           onPress={() => {
             if (isUnsavedContact) {
               setShowUnsavedModal(true);
@@ -175,17 +266,6 @@ const ChatHeader: React.FC<ChatHeaderProps> = ({
           style={styles.phoneButton}
           onPress={handleCallPress}
         />
-        
-        {/* Show resolve button if needs human attention */}
-        {needsHumanAttention && (
-          <IconButton
-            icon="account-check"
-            iconColor="white"
-            size={24}
-            style={[styles.phoneButton, styles.humanAttentionButton]}
-            onPress={handleClearHumanAttention}
-          />
-        )}
       </View>
 
       {/* Only show profile modal for saved clients */}

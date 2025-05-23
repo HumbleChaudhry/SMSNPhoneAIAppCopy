@@ -41,6 +41,7 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
     // Default to true if not set and not needing human attention
     client?.preferences?.aiAutoResponseEnabled !== false && !needsHumanAttention
   );
+  const [isClearingHumanAttention, setIsClearingHumanAttention] = useState(false);
 
   // Dismiss keyboard when modal becomes visible
   useEffect(() => {
@@ -107,10 +108,20 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
   };
 
   // Handle clearing human attention status
-  const handleClearHumanAttention = () => {
-    if (onClearHumanAttention) {
-      onClearHumanAttention();
-      onDismiss(); // Close the modal after clearing
+  const handleClearHumanAttention = async () => {
+    if (!onClearHumanAttention || isClearingHumanAttention) return;
+    
+    setIsClearingHumanAttention(true);
+    
+    try {
+      await onClearHumanAttention();
+      // Close immediately for responsive UX
+      setIsClearingHumanAttention(false);
+      onDismiss();
+    } catch (error) {
+      console.error('Error in ProfileModal clearing human attention:', error);
+      setIsClearingHumanAttention(false);
+      // Don't close modal on error so user can try again
     }
   };
 
@@ -186,9 +197,11 @@ const ProfileModal: React.FC<ProfileModalProps> = ({
               mode="contained" 
               onPress={handleClearHumanAttention}
               style={styles.clearHumanAttentionButton}
-              buttonColor="#e74c3c"
+              buttonColor={isClearingHumanAttention ? "#27ae60" : "#e74c3c"}
+              disabled={isClearingHumanAttention}
+              loading={isClearingHumanAttention}
             >
-              Resolve & Re-enable AI
+              {isClearingHumanAttention ? "Cleared! ✓" : "Resolve & Re-enable AI"}
             </Button>
           </View>
         )}

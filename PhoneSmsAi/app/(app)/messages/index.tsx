@@ -101,7 +101,7 @@ export default function MessagesScreen() {
   );
 
   // Add this function to check if a conversation needs human attention
-  const checkNeedsHumanAttention = (messages: ExtendedMessage[]): boolean => {
+  const checkNeedsHumanAttention = useCallback((messages: ExtendedMessage[]): boolean => {
     // Sort messages by creation time (newest first)
     const sortedMessages = [...messages].sort((a, b) => 
       new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -130,7 +130,7 @@ export default function MessagesScreen() {
     }
     
     return false;
-  };
+  }, []); // Memoize for performance
 
   const conversations = useMemo(() => {
     console.log('===== Building Conversations =====');
@@ -625,6 +625,42 @@ export default function MessagesScreen() {
       readSubscription.unsubscribe();
     };
   }, []);
+
+  // Add this effect to ensure real-time updates for human attention status
+  useEffect(() => {
+    // Set up subscription to listen for message updates that affect human attention
+    const subscription = supabase
+      .channel('human_attention_updates')
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'messages',
+        },
+        () => {
+          // Refresh data when messages are updated
+          Promise.all([fetchMessages(), fetchClients()]).catch(console.error);
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'clients',
+        },
+        () => {
+          // Refresh clients when client preferences are updated
+          fetchClients().catch(console.error);
+        }
+      )
+      .subscribe();
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [fetchMessages, fetchClients]);
 
   // Make the showToast function completely empty
   const showToast = (message: string) => {

@@ -1590,16 +1590,16 @@ function ChatDetailScreen() {
 
     // Check if any message has the needs_human flag or needs_human_attention in metadata
     for (const msg of sortedMessages) {
-      if (msg.needs_human) return true;
+      if ((msg as any).needs_human) return true;
       
       if (msg.metadata) {
-        if (msg.metadata.needs_human_attention) return true;
-        if (msg.metadata.intent === 'needs_human') return true;
+        if ((msg.metadata as any).needs_human_attention) return true;
+        if ((msg.metadata as any).intent === 'needs_human') return true;
       }
     }
     
     return false;
-  }, [displayMessages]);
+  }, [displayMessages, messages]); // Add messages as dependency for more reactive updates
 
   // Add a function to clear human attention status
   const clearHumanAttention = async () => {
@@ -1608,27 +1608,76 @@ function ChatDetailScreen() {
     try {
       console.log('Clearing human attention status for conversation:', id);
       
-      // Update client preferences
-      const updatedPreferences = {
-        ...(client.preferences || {}),
-        aiAutoResponseEnabled: true
-      };
+      // IMMEDIATE LOCAL STATE UPDATE - don't wait for database
+      // This will cause instant UI updates across all components
       
-      // Update in the database
-      await supabase
-        .from('clients')
-        .update({
-          preferences: updatedPreferences
+      // Update message store immediately
+      useMessageStore.setState((state) => ({
+        messages: state.messages.map((msg) => {
+          // Check if this message belongs to current conversation
+          const isThisConversation = 
+            (msg.client_id === id) ||
+            (typeof id === 'string' && id.startsWith('+') && 
+             ((msg.from_number === id) || (msg.to_number === id)));
+            
+          if (isThisConversation && ((msg as any).needs_human || 
+              (msg.metadata && ((msg.metadata as any).needs_human_attention || (msg.metadata as any).intent === 'needs_human')))) {
+            
+            const updatedMetadata = msg.metadata ? { ...msg.metadata } : undefined;
+            if (updatedMetadata) {
+              delete (updatedMetadata as any).needs_human_attention;
+              if ((updatedMetadata as any).intent === 'needs_human') {
+                delete (updatedMetadata as any).intent;
+              }
+            }
+            
+            return {
+              ...msg,
+              ...(msg as any).needs_human !== undefined && { needs_human: false },
+              metadata: updatedMetadata
+            } as any;
+          }
+          return msg;
         })
-        .eq('id', client.id);
+      }));
+
+      // Update client store immediately
+      useClientStore.setState((state) => ({
+        clients: state.clients.map((c) => 
+          c.id === client.id 
+            ? { 
+                ...c, 
+                preferences: { 
+                  ...(c.preferences || {}), 
+                  aiAutoResponseEnabled: true 
+                } 
+              }
+            : c
+        )
+      }));
       
-      // Refresh the client in store
-      await useClientStore.getState().fetchClients();
+      // Background database operations - don't block UI
+      Promise.all([
+        supabase
+          .from('clients')
+          .update({
+            preferences: {
+              ...(client.preferences || {}),
+              aiAutoResponseEnabled: true
+            }
+          })
+          .eq('id', client.id),
+        
+        // Also refresh stores to ensure consistency (background operation)
+        useClientStore.getState().fetchClients(),
+        fetchMessages()
+      ]).then(() => {
+        console.log('Human attention status cleared successfully in database');
+      }).catch((error) => {
+        console.error('Error clearing human attention status in database:', error);
+        // Don't revert UI - user experience is priority
+      });
       
-      // Refresh messages
-      await fetchMessages();
-      
-      console.log('Human attention status cleared successfully');
     } catch (error) {
       console.error('Error clearing human attention status:', error);
     }

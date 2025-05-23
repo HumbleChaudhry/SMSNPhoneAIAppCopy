@@ -18,10 +18,6 @@ export const styles = StyleSheet.create({
     marginHorizontal: 12,
     justifyContent: 'center',
   },
-  headerTextContainerNarrower: {
-    flex: 0.8,
-    marginRight: 0,
-  },
   headerTitleContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -108,9 +104,6 @@ export const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '600',
-  },
-  humanAttentionButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
   },
 });
 
