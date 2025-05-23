@@ -1029,7 +1029,10 @@ TOOLS:
         
         // Create an AbortController with a timeout
         const controller = new AbortController();
-        const         timeoutId = setTimeout(() => {          controller.abort();          console.log('Gemini API request timed out after 5 seconds');        }, 5000); // 5 second timeout - optimized for fast response
+        const timeoutId = setTimeout(() => {
+          controller.abort();
+          console.log('Gemini API request timed out after 15 seconds');
+        }, 15000); // 15 second timeout - increased for tool feedback processing
         
         let result;
         try {
@@ -1082,7 +1085,7 @@ TOOLS:
           // Check if this was an abort error
           if (error.name === 'AbortError') {
             console.error('API request timed out');
-            throw new Error('API request timed out after 5 seconds');
+            throw new Error('API request timed out after 15 seconds');
           }
           
           // Re-throw other errors
