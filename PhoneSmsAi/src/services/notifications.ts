@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { supabase } from '../../lib/supabase';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import Constants from 'expo-constants';
 
 // Key for storing the push token locally
 const PUSH_TOKEN_KEY = 'push_token';
@@ -36,7 +37,7 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
     try {
       // Get the token
       token = (await Notifications.getExpoPushTokenAsync({
-        projectId: process.env.EXPO_PUBLIC_PROJECT_ID,
+        projectId: Constants.expoConfig?.extra?.eas?.projectId || process.env.EXPO_PUBLIC_PROJECT_ID,
       })).data;
       
       console.log('Push token:', token);
@@ -50,8 +51,17 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
       // Store the token locally
       await AsyncStorage.setItem(PUSH_TOKEN_KEY, token);
       
-      // Store the token in Supabase
+      // Get current user for RLS policy compliance
+      const { data: { user } } = await supabase.auth.getUser();
+      
+      if (!user) {
+        console.log('No authenticated user, skipping push token storage');
+        return token; // Still return the token for local use
+      }
+      
+      // Store the token in Supabase with user_id for RLS compliance
       const { error } = await supabase.from('push_tokens').upsert({
+        user_id: user.id, // Add user_id to satisfy RLS policy
         token,
         device_id: Device.deviceName || 'unknown',
         device_name: Device.modelName || 'unknown',
@@ -64,6 +74,8 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
       
       if (error) {
         console.error('Error storing push token:', error);
+      } else {
+        console.log('Push token successfully stored in database');
       }
     } catch (error) {
       console.error('Error getting push token:', error);
