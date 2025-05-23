@@ -365,19 +365,16 @@ export class CloudAIService {
       let tomorrowDate = new Date(currentDate);
       tomorrowDate.setDate(currentDate.getDate() + 1);
       
-      // For locations with specific timezone offsets, log additional timezone info
-      if (company?.city?.toLowerCase() === 'calgary') {
-        const tzOffset = isInDaylightSavingTime(currentDate) ? -6 : -7;  // Calgary MDT is UTC-6, MST is UTC-7
-        console.log(`Calgary timezone offset: ${tzOffset} hours (${isInDaylightSavingTime(currentDate) ? 'MDT' : 'MST'})`);
-        console.log(`Current date in UTC: ${currentDate.toISOString()}`);
-        console.log(`Tomorrow date in UTC: ${tomorrowDate.toISOString()}`);
-        
-        // Calculate local time for logging purposes
-        const localCurrentHour = (currentDate.getUTCHours() + 24 + tzOffset) % 24;
-        const localTomorrowHour = (tomorrowDate.getUTCHours() + 24 + tzOffset) % 24;
-        console.log(`Current local hour in Calgary: ${localCurrentHour}`);
-        console.log(`Tomorrow local hour in Calgary: ${localTomorrowHour}`);
-      }
+      // Log current date for debugging
+      console.log(`Current date in UTC: ${currentDate.toISOString()}`);
+      console.log(`Tomorrow date in UTC: ${tomorrowDate.toISOString()}`);
+      
+      // Generic timezone info (no hardcoded locations)
+      const currentHour = currentDate.getUTCHours();
+      const tomorrowHour = tomorrowDate.getUTCHours();
+      console.log(`Current UTC hour: ${currentHour}`);
+      console.log(`Tomorrow UTC hour: ${tomorrowHour}`);
+      
 
       // Determine if this is a generator/reminder context (not scheduling)
       const isGeneratorOrReminder = 
@@ -590,16 +587,17 @@ THE CLIENT WILL ALWAYS BE TALKING IN THE LOCAL TIMEZONE BASED ON COMPANY LOCATIO
 - CONVERT ALL TIMES PROPERLY: When client says "2pm" they mean ${company?.city}, ${company?.country} LOCAL TIME
 - For ${company?.city}, ${company?.country}, carefully calculate the correct UTC offset based on date:
   * Check if date falls within Daylight Saving Time for the location
-  * Apply the correct UTC offset (UTC-6 or UTC-7 for Calgary, depending on DST)
+  * Apply the correct UTC offset for the business location based on current date: ${new Date().toISOString()}
   * Be precise with calculations - UTC time must be EXACT
 - When displaying times to client, ALWAYS convert from UTC to ${company?.city}, ${company?.country} time
-- Use consistent time format when talking to clients (e.g., "2:00 PM MDT" for Calgary)
+- Use consistent time format when talking to clients (include local timezone abbreviation for location)
 - VALIDATION STEP: Before booking, verify time conversion is correct by:
   1. Taking client's local time request (e.g., "2pm May 9")
   2. Converting to UTC for database storage
   3. Converting back to local time and CHECKING it matches original request
   4. Only then proceed with booking
 - AVOID TIME CONFUSION: If client says "2pm" and you convert to UTC (e.g., "18:00 UTC"), 
+  when showing confirmation, convert BACK to local time with proper timezone designation ("2:00 PM MDT")
   when showing confirmation, convert BACK to local time ("2:00 PM MDT")
 - NEVER send redundant messages - if you check availability and it's available, DON'T send a separate message first
 
@@ -1419,10 +1417,10 @@ ${toolCallEfficiencyNote}
 - CONVERT ALL TIMES PROPERLY: When client says "2pm" they mean ${company?.city}, ${company?.country} LOCAL TIME
 - For ${company?.city}, ${company?.country}, carefully calculate the correct UTC offset based on date:
   * Check if date falls within Daylight Saving Time for the location
-  * Apply the correct UTC offset (UTC-6 or UTC-7 for Calgary, depending on DST)
+  * Apply the correct UTC offset for the business location based on current date: ${new Date().toISOString()}
   * Be precise with calculations - UTC time must be EXACT
 - When displaying times to client, ALWAYS convert from UTC to ${company?.city}, ${company?.country} time
-- Use consistent time format when talking to clients (e.g., "2:00 PM MDT" for Calgary)
+- Use consistent time format when talking to clients (include local timezone abbreviation for location)
 - VALIDATION STEP: Before booking, verify time conversion is correct by:
   1. Taking client's local time request (e.g., "2pm May 9")
   2. Converting to UTC for database storage
