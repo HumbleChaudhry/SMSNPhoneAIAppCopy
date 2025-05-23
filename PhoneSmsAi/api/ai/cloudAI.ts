@@ -1032,7 +1032,18 @@ TOOLS:
         
         let result;
         try {
-                    // Configure request options based on available API          const requestOptions = {            // Add the signal from AbortController            signal: controller.signal          };                    // Add retry logic for Gemini API calls - reduced for speed          let retryCount = 0;          const maxRetries = 1;                    // Initialize result as null/undefined          result = undefined;
+          // Configure request options based on available API
+          const requestOptions = {
+            // Add the signal from AbortController
+            signal: controller.signal
+          };
+          
+          // Add retry logic for Gemini API calls - reduced for speed
+          let retryCount = 0;
+          const maxRetries = 1;
+          
+          // Initialize result as null/undefined
+          result = undefined;
           
           while (retryCount <= maxRetries) {
             try {
@@ -1055,7 +1066,8 @@ TOOLS:
               // Otherwise, log the error and wait before retrying
               console.log(`API call failed (attempt ${retryCount}/${maxRetries + 1}): ${apiError.message}. Retrying...`);
               
-                            // Wait minimal time between retries for speed              const delay = 200; // Very fast retry delay
+              // Wait minimal time between retries for speed
+              const delay = 200; // Very fast retry delay
               await new Promise(resolve => setTimeout(resolve, delay));
             }
           }
