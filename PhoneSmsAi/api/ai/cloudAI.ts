@@ -301,7 +301,9 @@ export class CloudAIService {
       }
       
       // Process message history - keep recent messages for AI context
-      const cleanHistory = messageHistory
+      // Truncate to recent 50 messages to avoid token limits while preserving context
+      const recentMessages = messageHistory.slice(0, 50);
+      const cleanHistory = recentMessages
         .filter(msg => msg && typeof msg.body === 'string' && msg.body.trim().length > 0)
         .slice() // Create a copy of the array to avoid modifying the original
         .map((msg, index) => ({
@@ -319,7 +321,7 @@ export class CloudAIService {
         timestamp: m.timestamp,
         index: m.index
       }))));
-      console.log(`Total conversation history: ${cleanHistory.length} messages`);
+      console.log(`Total conversation history: ${messageHistory.length} messages (using recent ${cleanHistory.length} for AI)`);
 
       // Get company data using security definer function that bypasses RLS
       let company: any = null;
@@ -1027,12 +1029,8 @@ TOOLS:
         console.log('Sending prompt to Gemini...');
         const model = this.googleAi.getGenerativeModel({ model: "gemini-2.0-flash" });
         
-        // Create an AbortController with a timeout
+        // Create an AbortController without timeout - let it run as needed
         const controller = new AbortController();
-        const timeoutId = setTimeout(() => {
-          controller.abort();
-          console.log('Gemini API request timed out after 15 seconds');
-        }, 15000); // 15 second timeout - increased for tool feedback processing
         
         let result;
         try {
@@ -1042,9 +1040,9 @@ TOOLS:
             signal: controller.signal
           };
           
-          // Add retry logic for Gemini API calls - reduced for speed
+          // Single attempt - no retries to avoid delays
           let retryCount = 0;
-          const maxRetries = 1;
+          const maxRetries = 0;
           
           // Initialize result as null/undefined
           result = undefined;
@@ -1070,22 +1068,16 @@ TOOLS:
               // Otherwise, log the error and wait before retrying
               console.log(`API call failed (attempt ${retryCount}/${maxRetries + 1}): ${apiError.message}. Retrying...`);
               
-              // Wait minimal time between retries for speed
-              const delay = 200; // Very fast retry delay
-              await new Promise(resolve => setTimeout(resolve, delay));
+              // No delay for immediate retry
             }
           }
           
-          // Clear the timeout since the request completed
-          clearTimeout(timeoutId);
         } catch (error: any) {
-          // Clear the timeout in case of error too
-          clearTimeout(timeoutId);
           
           // Check if this was an abort error
           if (error.name === 'AbortError') {
             console.error('API request timed out');
-            throw new Error('API request timed out after 15 seconds');
+            throw new Error('API request aborted');
           }
           
           // Re-throw other errors
