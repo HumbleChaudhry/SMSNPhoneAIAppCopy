@@ -1143,11 +1143,11 @@ TOOLS:
             throw new Error('No valid JSON objects found in response');
           }
         } else if (!aiResponse.startsWith('{')) {
-          console.error('Invalid response format received:', aiResponse);
+          console.log('AI provided plain text response:', aiResponse);
           return {
-            response: "I'm having trouble processing that request. Let me try again.",
+            response: this.filterTechnicalTerms(aiResponse, false),
             intent: 'auto',
-            messageType: 'error',
+            messageType: 'normal',
             newTone: 'casual'
           };
         }
@@ -1222,9 +1222,14 @@ TOOLS:
             };
           }
           
-          // If there's no message included with the tool call, add a default one
+          // If no message, flag for human attention
           if (!normalizedResponse.message || normalizedResponse.message.trim().length === 0) {
-            normalizedResponse.message = "I'm working on that for you right now!";
+            return {
+              response: "",
+              intent: "needs_human",
+              messageType: "normal",
+              newTone: "casual"
+            };
           }
           
                   return {
@@ -2173,7 +2178,7 @@ OR
   ): Promise<AIResponse> {
     // Default response in case we hit an error or timeout
     const defaultResponse: AIResponse = {
-      response: "I'm working on your request. Please wait a moment while I check your information.",
+      response: "",
       intent: 'scheduling',
       messageType: 'normal',
       newTone: company?.tone || 'casual'
@@ -2347,7 +2352,7 @@ REQUIRED RESPONSE FORMAT:
         // Create an appropriate response for timeout
         const currentToolName = currentResponse.tool || "unknown";
         return {
-          response: `I'm working on your request for ${currentToolName}. Please wait a moment.`,
+          response: ``,
           intent: 'scheduling' as const,
           messageType: 'normal' as const,
           newTone: company?.tone || 'casual'
@@ -2959,7 +2964,7 @@ CRITICAL INSTRUCTION: Before using editMeeting, you MUST verify the appointment 
             
             // For availability check timeouts, give a helpful response
             if (currentResponse.tool === "checkAvailability") {
-              const responseMessage = "I'm having trouble checking the schedule right now. When would you like to book your appointment?";
+              const responseMessage = "I'm ";
               return {
                 response: responseMessage,
                 intent: 'scheduling',
