@@ -19,11 +19,11 @@ export const TIMEZONE_INSTRUCTIONS = (company: any, currentDate: Date, tomorrowD
 - Do not ask the client for timezone information - use system location data
 
 ⚠️⚠️ DAYLIGHT SAVING TIME RULES - CRITICAL DATES ⚠️⚠️
-- North America DST period (including ${company?.city}, ${company?.country}):
-  * STARTS: Second Sunday in March (March 10, 2024)
-  * ENDS: First Sunday in November (November 3, 2024)
-  * During DST: ${company?.city} uses MDT = UTC-6 hours
-  * During Standard Time: ${company?.city} uses MST = UTC-7 hours
+- Determine daylight saving time rules for ${company?.city}, ${company?.country}:
+  * Calculate when DST starts and ends for ${company?.city}, ${company?.country}
+  * Determine the correct UTC offset during standard time and daylight saving time
+  * Apply appropriate timezone conversion based on current date and ${company?.city}, ${company?.country} location
+  * Use your knowledge of world timezones to determine correct offsets for ${company?.city}, ${company?.country}
 `;
 
 // New instructions for explicit reasoning chain before tool selection
@@ -270,29 +270,27 @@ export const TIMEZONE_CONVERSION_FEEDBACK_INSTRUCTIONS = (company: any) => `
 - CONVERT ALL TIMES PROPERLY: When client says "2pm" they mean ${company?.city}, ${company?.country} LOCAL TIME
 - For ${company?.city}, ${company?.country}, carefully calculate the correct UTC offset based on date:
   * Check if date falls within Daylight Saving Time for the location
-  * Apply the correct UTC offset (UTC-6 or UTC-7 for Calgary, depending on DST)
+  * Apply the correct UTC offset for ${company?.city}, ${company?.country} based on current date and DST rules
   * Be precise with calculations - UTC time must be EXACT
 - When displaying times to client, ALWAYS convert from UTC to ${company?.city}, ${company?.country} time
-- Use consistent time format when talking to clients (e.g., "2:00 PM MDT" for Calgary)
+- Use consistent time format when talking to clients based on ${company?.city}, ${company?.country} timezone
 - VALIDATION STEP: Before booking, verify time conversion is correct by:
   1. Taking client's local time request (e.g., "2pm May 9")
   2. Converting to UTC for database storage
   3. Converting back to local time and CHECKING it matches original request
   4. Only then proceed with booking
 - AVOID TIME CONFUSION: If client says "2pm" and you convert to UTC (e.g., "18:00 UTC"), 
-  when showing confirmation, convert BACK to local time ("2:00 PM MDT")
+  when showing confirmation, convert BACK to local time with proper timezone designation
 
-⚠️⚠️⚠️ SPECIFIC CONVERSION EXAMPLES FOR ${company?.city.toUpperCase()} ⚠️⚠️⚠️
+⚠️⚠️⚠️ DYNAMIC CONVERSION FOR ${company?.city?.toUpperCase()}, ${company?.country?.toUpperCase()} ⚠️⚠️⚠️
 - When client asks for "3pm" in ${company?.city}, ${company?.country}:
-  * DURING DST (March-November): Convert to 21:00 UTC (not 22:00 UTC)
-  * OUTSIDE DST (November-March): Convert to 22:00 UTC
-- After booking, verify that meeting_time in the result matches expected UTC time
-- When showing confirmation to client, convert meeting_time back to local time
-- Common time conversion errors to avoid:
-  * 3:00 PM MDT is 21:00 UTC (9pm UTC), not 22:00 UTC
-  * 4:00 PM MDT is 22:00 UTC (10pm UTC), not 23:00 UTC
+  * Calculate correct UTC offset based on ${company?.city}, ${company?.country} timezone rules
+  * Consider current date for daylight saving time determination
+- After booking, verify that meeting_time in the result matches expected UTC time for ${company?.city}, ${company?.country}
+- When showing confirmation to client, convert meeting_time back to ${company?.city}, ${company?.country} local time
+- Use your knowledge of world timezones to determine correct conversion for ${company?.city}, ${company?.country}
 - If system stored a different UTC time than expected, acknowledge this in your response
-- ALWAYS include timezone designation in responses (e.g., "3:00 PM MDT" not just "3:00 PM")
+- ALWAYS include appropriate timezone designation in responses for ${company?.city}, ${company?.country}
 `;
 
 export const BOOKING_CONFIRMATION_FEEDBACK_INSTRUCTIONS = `
@@ -332,34 +330,35 @@ export const API_RESPONSE_VERIFICATION_FEEDBACK_INSTRUCTIONS = (company: any, pa
   2. Convert back to ${company?.city}, ${company?.country} local time using proper DST rules
   3. Compare this converted time with what client originally requested
   4. If times don't match after conversion, recalculate using correct offset
-  5. For May 9 at 2:00 PM in Calgary (MDT), the correct UTC time would be 20:00 UTC (not 19:00)
-  6. For May 9 at 5:00 PM in Calgary (MDT), the correct UTC time would be 23:00 UTC (not 21:00)
+  5. Use your knowledge of ${company?.city}, ${company?.country} timezone to determine correct UTC conversion
+  6. Verify that the UTC time converts back to the exact local time client requested
   7. If client asked for 2:00 PM but API response shows equivalent to 1:00 PM after conversion, that's WRONG
   8. If client asked for 5:00 PM but API response shows equivalent to 3:00 PM after conversion, that's WRONG
-  9. VERIFICATION EXAMPLE 1:
+  9. VERIFICATION EXAMPLE for ${company?.city}, ${company?.country}:
      * Client requested: "May 9 at 2:00 PM"
      * API returns: "meetingTime": "2025-05-09T19:00:00Z"
-     * Converting 19:00 UTC to MDT: 19:00 - 6 = 13:00 (1:00 PM MDT)
-     * This DOESN'T match client's request for 2:00 PM
-     * Correct UTC time should be 20:00 UTC (2PM MDT + 6h offset during DST)
-  10. VERIFICATION EXAMPLE 2:
+     * Convert 19:00 UTC back to ${company?.city}, ${company?.country} local time
+     * If this doesn't equal 2:00 PM local time, the conversion is WRONG
+     * Calculate correct UTC time that converts back to exactly 2:00 PM ${company?.city}, ${company?.country} time
+  10. VERIFICATION EXAMPLE for ${company?.city}, ${company?.country}:
      * Client requested: "May 9 at 5:00 PM" 
      * API returns: "meetingTime": "2025-05-09T21:00:00Z"
-     * Converting 21:00 UTC to MDT: 21:00 - 6 = 15:00 (3:00 PM MDT)
-     * This DOESN'T match client's request for 5:00 PM
-     * Correct UTC time should be 23:00 UTC (5PM MDT + 6h offset during DST)
+     * Convert 21:00 UTC back to ${company?.city}, ${company?.country} local time
+     * If this doesn't equal 5:00 PM local time, the conversion is WRONG
+     * Calculate correct UTC time that converts back to exactly 5:00 PM ${company?.city}, ${company?.country} time
 `;
 
 export const CRITICAL_TIME_CONVERSION_CHECKS = (prompt: string) => `
 ⚠️⚠️ CRITICAL TIME CONVERSION CHECKS FOR CLIENT REQUEST: "${prompt}" ⚠️⚠️
 - If client asked for "5:00 PM" or "5 PM":
-  * During DST (Mar-Nov): Correct UTC time is 23:00 (not 21:00)
-  * Converting 21:00 UTC back to MDT gives 3:00 PM (not 5:00 PM)
-  * This is a COMMON ERROR - check your math!
+  * Use your knowledge of world timezones to determine correct UTC conversion
+  * Verify by converting back to local time - it should equal 5:00 PM
+  * Common error: incorrect UTC time that converts back to 3:00 PM instead of 5:00 PM
 - If client asked for "2:00 PM" or "2 PM":
-  * During DST (Mar-Nov): Correct UTC time is 20:00 (not 19:00)
-  * Converting 19:00 UTC back to MDT gives 1:00 PM (not 2:00 PM)
-  * This is a COMMON ERROR - check your math!
+  * Use your knowledge of world timezones to determine correct UTC conversion
+  * Verify by converting back to local time - it should equal 2:00 PM
+  * Common error: incorrect UTC time that converts back to 1:00 PM instead of 2:00 PM
+- ALWAYS double-check your timezone math by converting back to local time
 `;
 
 export const FOLLOW_UP_MESSAGE_HANDLING = (prompt: string) => `
@@ -864,24 +863,23 @@ export const TIME_CORRECTION_HANDLING = (company: any) => `
   * ALWAYS double-check system-returned date parameters (formattedDate, isToday, isTomorrow)
   * If booking confirmation shows wrong date (e.g., "today" instead of "tomorrow"), CORRECT IT
   * CRITICAL: booking for 3pm TOMORROW must never be confirmed as "today at 3pm" or with today's date
-  * When in doubt, explicitly confirm with date+time: "You're all set for tomorrow at 3:00 PM MDT"
+  * When in doubt, explicitly confirm with date+time: "You're all set for tomorrow at 3:00 PM ${company?.city}, ${company?.country} time"
 `;
 
 // CRITICAL TIMEZONE CONVERSION ACCURACY INSTRUCTIONS
 export const CRITICAL_TIMEZONE_CONVERSION_ACCURACY = (company: any) => `
 ⚠️⚠️ ABSOLUTE HIGHEST PRIORITY - TIMEZONE CONVERSION ACCURACY ⚠️⚠️
-- When client in ${company?.city}, ${company?.country} says "3pm", this means 3:00 PM LOCAL TIME
-- For ${company?.city} during Daylight Saving Time (March-November): LOCAL TIME + 6 hours = UTC
-- For ${company?.city} during Standard Time (November-March): LOCAL TIME + 7 hours = UTC
-- CRITICAL EXAMPLES FOR ${company?.city}:
-  * Client says "3pm" → Convert to 21:00 UTC (NOT 20:00 UTC) during DST
-  * Client says "2pm" → Convert to 20:00 UTC (NOT 19:00 UTC) during DST
-  * Client says "4pm" → Convert to 22:00 UTC (NOT 21:00 UTC) during DST
-  * Client says "5pm" → Convert to 23:00 UTC (NOT 22:00 UTC) during DST
-- VERIFICATION STEP: After conversion, convert back to local time to verify accuracy
-- If 21:00 UTC converts back to 3:00 PM local time, conversion is CORRECT
-- If 20:00 UTC converts back to 2:00 PM local time, conversion is WRONG for 3pm request
-- NEVER use incorrect UTC times - double-check every single conversion
+- When client in ${company?.city}, ${company?.country} says "3pm", this means 3:00 PM LOCAL TIME in ${company?.city}, ${company?.country}
+- You must determine the correct UTC offset for ${company?.city}, ${company?.country} based on current date and daylight saving rules
+- CRITICAL: Calculate the exact UTC offset for ${company?.city}, ${company?.country} considering:
+  * Current date/season for daylight saving determination
+  * Geographic location of ${company?.city}, ${company?.country}
+  * Standard vs Daylight time rules for that region
+- VERIFICATION STEP: After conversion, convert back to ${company?.city}, ${company?.country} local time to verify accuracy
+- If your UTC conversion converts back to the original local time requested, conversion is CORRECT
+- If your UTC conversion converts back to a different local time, conversion is WRONG
+- NEVER use incorrect UTC times - double-check every single conversion against ${company?.city}, ${company?.country} local time
+- Use your knowledge of world timezones and daylight saving rules for ${company?.city}, ${company?.country}
 `;
 
 // CRITICAL CONVERSATION CONTEXT PRESERVATION INSTRUCTIONS
