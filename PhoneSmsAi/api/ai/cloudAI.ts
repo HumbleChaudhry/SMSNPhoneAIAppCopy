@@ -370,7 +370,7 @@ export class CloudAIService {
       tomorrowDate.setDate(currentDate.getDate() + 1);
       
       // Log current date for debugging
-      console.log(`Current date in UTC: ${currentDate.toISOString()}`);
+      console.log(`Current date in UTC: ${new Date().toISOString()}`);
       console.log(`Tomorrow date in UTC: ${tomorrowDate.toISOString()}`);
       
       // Generic timezone info (no hardcoded locations)
@@ -1301,7 +1301,7 @@ ${RESCHEDULING_VERIFICATION_INSTRUCTIONS}
 CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
 1. IF A CLIENT MENTIONS A SPECIFIC TIME OR DATE (e.g., "tomorrow at 2pm" or "Friday at noon"), USE EXACTLY THAT TIME CONVERTED TO UTC FROM ${company?.city}, ${company?.country} time
 2. DO NOT MAKE UP OR CHANGE TIMES - use EXACTLY what the client specified
-3. TODAY'S CURRENT DATE AND TIME: ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone || 'America/New_York' })} (${currentDate.toISOString()} UTC)
+3. TODAY'S CURRENT DATE AND TIME: ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone })} (${new Date().toISOString()} UTC)
 4. When checking availability or booking, ALWAYS convert local time to UTC
 5. When responding to clients, ALWAYS convert UTC back to local time in ${company?.city}, ${company?.country}
 6. If client only specifies a day without a time (e.g., "Book me today" or "Schedule for tomorrow"), ALWAYS ask for their preferred time first
@@ -1309,10 +1309,20 @@ CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
 8. EXAMPLE: If client says "Book me in for a consultation today" → YOUR ONLY VALID RESPONSE is "What time today would work best for you?"
 
 ⚠️⚠️ CURRENT TIME REFERENCE ⚠️⚠️
-- TODAY'S DATE IS EXACTLY: ${currentDate.toISOString()} (convert to ${company?.city}, ${company?.country} local time)
-- In local time, it is currently: ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone || 'America/New_York' })}
+- TODAY'S DATE IS EXACTLY: ${new Date().toISOString()} (convert to ${company?.city}, ${company?.country} local time)
+- In local time, it is currently: ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone })}
 - All dates must be relative to TODAY, not to any other reference point
 - If meetings are from months ago, they are in the PAST and should be ignored
+
+⚠️⚠️⚠️ CRITICAL TIMEZONE DATE LOGIC - HIGHEST PRIORITY ⚠️⚠️⚠️
+- When clients say "today", "tomorrow", "yesterday" they mean LOCAL CALENDAR DATES in ${company?.city}, ${company?.country}
+- NEVER use UTC date for interpreting "today" or "tomorrow" - always use company's local timezone
+- Current situation: UTC time is ${new Date().toISOString()} but in ${company?.city}, ${company?.country} it is ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone })}
+- "Today" = current calendar date in ${company?.city}, ${company?.country} (not UTC date)
+- "Tomorrow" = next calendar date in ${company?.city}, ${company?.country} (not UTC date)
+- When UTC is past midnight but local time isn't, local calendar date is still the previous day
+- Example: If UTC shows ${new Date().toISOString()} but local time is ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone })}, then "tomorrow" means the next local calendar day
+- ALWAYS calculate date references based on company local time, then convert the final meeting time to UTC for storage
 
 ⚠️⚠️ MEETING DATABASE AWARENESS - CRITICAL INSTRUCTION ⚠️⚠️
 - ALWAYS check the meeting database BEFORE claiming a meeting exists
@@ -1659,7 +1669,7 @@ REQUIRED RESPONSE FORMAT:
         const pastCount = meetingsData.past_meetings?.length || 0;
         const currentTime = new Date();
         const localTimeOptions: Intl.DateTimeFormatOptions = {
-          timeZone: company?.timezone || 'America/New_York',
+          timeZone: company?.timezone,
           weekday: 'long',
           year: 'numeric',
           month: 'long',
@@ -2187,12 +2197,12 @@ OR
     
     // Add timeout handling to prevent Vercel function timeouts
     const startTime = Date.now();
-    const MAX_EXECUTION_TIME = 18000; // 18 seconds max (leaving 2 seconds buffer for error handling)
+    const MAX_EXECUTION_TIME = 6000; // 6 seconds max (leaving 2 seconds for final response generation within 8s AI timeout)
     let timeoutExceeded = false;
     
     let currentResponse: ParsedAIResponse = initialResponse;
     let loopCount = 0;
-    const MAX_LOOPS = 4; // Reduced for faster execution
+    const MAX_LOOPS = 3; // Reduced for faster execution
     let lastToolResult: any = null;
     let isLastToolError = false;
     let finalMessage: string | null = null;

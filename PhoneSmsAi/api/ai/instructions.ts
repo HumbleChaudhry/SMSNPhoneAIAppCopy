@@ -182,7 +182,7 @@ export const CURRENT_TIME_REFERENCE = (company: any) => {
   const currentDate = new Date();
   const currentUtcTime = currentDate.toISOString();
   const currentLocalTime = currentDate.toLocaleString('en-US', { 
-    timeZone: company?.timezone || 'America/New_York',
+    timeZone: company?.timezone,
     weekday: 'long',
     year: 'numeric',
     month: 'long',
