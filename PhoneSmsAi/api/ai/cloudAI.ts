@@ -1324,6 +1324,22 @@ CRITICAL INSTRUCTIONS ABOUT APPOINTMENTS AND TIMING:
 - Example: If UTC shows ${new Date().toISOString()} but local time is ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone })}, then "tomorrow" means the next local calendar day
 - ALWAYS calculate date references based on company local time, then convert the final meeting time to UTC for storage
 
+⚠️⚠️⚠️ SPECIFIC DATE CALCULATION FOR ${company?.city?.toUpperCase()}, ${company?.country?.toUpperCase()} ⚠️⚠️⚠️
+- RIGHT NOW in ${company?.city}, ${company?.country}: ${currentDate.toLocaleString('en-US', { timeZone: company?.timezone, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
+- When client says "today" they mean: ${currentDate.toLocaleDateString('en-US', { timeZone: company?.timezone })}
+- When client says "tomorrow" they mean: ${tomorrowDate.toLocaleDateString('en-US', { timeZone: company?.timezone })}
+- CRITICAL: If client said "tmr" or "tomorrow" they mean ${tomorrowDate.toLocaleDateString('en-US', { timeZone: company?.timezone })}, NOT ${new Date(Date.now() + 86400000).toLocaleDateString('en-US', { timeZone: 'UTC' })}
+- For booking "4pm tomorrow" in ${company?.city}, ${company?.country}: Use ${tomorrowDate.toLocaleDateString('en-US', { timeZone: company?.timezone })} at 4:00 PM local time
+- Convert local time to UTC only AFTER determining the correct local date
+
+⚠️⚠️⚠️ EXACT LOCAL DATE REFERENCE FOR CURRENT SITUATION ⚠️⚠️⚠️
+- Current UTC time: ${new Date().toISOString()}
+- Current local time in ${company?.city}, ${company?.country}: ${new Date().toLocaleString('en-US', { timeZone: company?.timezone })}
+- Today's local date in ${company?.city}, ${company?.country}: ${new Date().toLocaleDateString('en-US', { timeZone: company?.timezone })}
+- Tomorrow's local date in ${company?.city}, ${company?.country}: ${new Date(Date.now() + 86400000).toLocaleDateString('en-US', { timeZone: company?.timezone })}
+- CRITICAL RULE: When client says "tomorrow" or "tmr", they mean ${new Date(Date.now() + 86400000).toLocaleDateString('en-US', { timeZone: company?.timezone })}
+- NEVER use UTC date calculations for "today" or "tomorrow" - always use the local dates shown above
+
 ⚠️⚠️ MEETING DATABASE AWARENESS - CRITICAL INSTRUCTION ⚠️⚠️
 - ALWAYS check the meeting database BEFORE claiming a meeting exists
 - NEVER state that a meeting exists unless you've confirmed it with getClientMeetings
